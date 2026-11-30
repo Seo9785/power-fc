@@ -342,12 +342,48 @@ function viewTools(){
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ↗</span></a><a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">📞 ${esc(x[3])}</a></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
+    <div id="consentBox"></div>
     <div id="healthBox"></div>
     <div id="claimBox"></div>
     <div class="card muted">📄 보험사 공식 청구서 자동작성 · 📠 고객등록 동의서 FAX 는 양식이 모이면 추가돼요.</div>`;
-  renderClaims(); renderHealth();
+  renderClaims(); renderHealth(); renderConsent();
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
+}
+
+/* 고객등록 동의서 FAX */
+function renderConsent(){
+  const box = $('consentBox'); if (!box) return; const F = window.CONSENT_FORMS || {};
+  box.innerHTML = `<div class="card"><h2>📠 고객등록 동의서</h2>
+    <div class="muted" style="font-size:12px">보험사 양식에 고객 이름·날짜·담당자를 채워 PDF로 만들어요. <b>'동의함' 체크와 서명은 고객이 직접</b> 해야 해요.</div>
+    <label>보험사</label><select id="csIns">${Object.keys(F).map(k => `<option>${esc(k)}</option>`).join('')}</select>
+    <label>고객 이름</label><input id="csName" autocomplete="off" />
+    <label>동의일</label><input id="csDate" type="date" value="${iso(new Date())}" />
+    <div id="csInfo" class="muted" style="font-size:12px;margin-top:6px"></div>
+    <button class="btn block" id="csGo" style="margin-top:8px">동의서 PDF 만들기</button>
+    <div class="muted" style="font-size:12px;margin-top:6px">지금 있는 양식: ${esc(Object.keys(F).join(', '))} · 다른 보험사는 양식이 들어오는 대로 추가돼요</div></div>`;
+  const info = () => { const t = F[$('csIns').value] || {}; const fx = t.fax || faxOf($('csIns').value); $('csInfo').innerHTML = (fx ? `📠 보낼 FAX <b>${esc(fx)}</b>` : '📠 FAX 번호는 보험사 GA 전산에서 확인해 주세요') + (t.note ? ' · ' + esc(t.note) : ''); };
+  $('csIns').onchange = info; info();
+  $('csGo').onclick = async () => {
+    const ins = $('csIns').value, t = F[ins], d = $('csDate').value || iso(new Date()), name = $('csName').value.trim();
+    if (!name) return toast('고객 이름을 넣어 주세요');
+    const team = S.teams.find(x => x.id === S.me.team_id)?.name || '';
+    const v = { name, name2: name, relation: '본인', yyyy: d.slice(0, 4), yy: d.slice(2, 4), mm: String(Number(d.slice(5, 7))), dd: String(Number(d.slice(8, 10))), fcOrg: `에즈 파워지점 ${team}`, fcName: S.me.name };
+    v.yy2 = v.yy; v.mm2 = v.mm; v.dd2 = v.dd;
+    $('csGo').disabled = true; $('csGo').textContent = '만드는 중…';
+    try { await buildFormPdf(t, v, `동의서_${ins}_${name}_${d}.pdf`); toast('PDF를 만들었어요'); } catch (e) { toast('실패: ' + e.message); }
+    $('csGo').disabled = false; $('csGo').textContent = '동의서 PDF 만들기';
+  };
+}
+async function buildFormPdf(t, v, filename){
+  if (!window.PDFLib) await loadScript('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js');
+  if (!window.fontkit) await loadScript('https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js');
+  S.krFont = S.krFont || await (await fetch('https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/nanumgothic/NanumGothic-Regular.ttf')).arrayBuffer();
+  const doc = await PDFLib.PDFDocument.load(await (await fetch(t.file)).arrayBuffer()); doc.registerFontkit(fontkit);
+  const font = await doc.embedFont(S.krFont, { subset: true });
+  for (const [k, pos] of Object.entries(t.fields)) { if (!v[k]) continue; const P = doc.getPage(pos[2] || 0); P.drawText(String(v[k]), { x: pos[0], y: P.getHeight() - pos[1], size: t.size || 10, font }); }
+  const url = URL.createObjectURL(new Blob([await doc.save()], { type: 'application/pdf' }));
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /* 병력·고지사항 분석 (건강e음 PDF) — 폰 안에서만 처리, 저장 안 함 */
@@ -827,7 +863,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.5</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.6</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
