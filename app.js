@@ -958,7 +958,7 @@ async function viewTeamLapse(v, modeSeg, bindMode){
   const nameOf = Object.fromEntries([...people, S.me].map(p => [p.id, p]));
   const fcOf = (x) => nameOf[x.owner_id] || nameOf[x.recruiter_id];
   const rows = (data || []).filter(x => !ids || ids.includes(x.owner_id) || ids.includes(x.recruiter_id));
-  const unpaid = rows.filter(x => x.status === '정상'), lapsed = rows.filter(x => x.status === '실효');
+  const unpaid = rows.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1), lapsed = rows.filter(x => x.status === '실효');
   const list = S.lapseKind === 'unpaid' ? unpaid : lapsed;
   const by = {}; list.forEach(x => { const f = fcOf(x); const k = f ? f.id : '_'; (by[k] = by[k] || { f, items: [] }).items.push(x); });
   const groups = Object.values(by).sort((a, b) => b.items.length - a.items.length);
