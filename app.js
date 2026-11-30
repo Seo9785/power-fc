@@ -342,11 +342,51 @@ function viewTools(){
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ↗</span></a><a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">📞 ${esc(x[3])}</a></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
+    <div id="healthBox"></div>
     <div id="claimBox"></div>
     <div class="card muted">📄 보험사 공식 청구서 자동작성 · 📠 고객등록 동의서 FAX 는 양식이 모이면 추가돼요.</div>`;
-  renderClaims();
+  renderClaims(); renderHealth();
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
+}
+
+/* 병력·고지사항 분석 (건강e음 PDF) — 폰 안에서만 처리, 저장 안 함 */
+function renderHealth(res){
+  const box = $('healthBox'); if (!box) return;
+  const base = S.healthBase || iso(new Date());
+  box.innerHTML = `<div class="card"><h2>🩺 병력·고지사항 분석</h2>
+    <div class="muted" style="font-size:12px">고객이 <b>건강e음 → 진료정보 → 기본진료정보</b>를 PDF로 저장해 보내 주면 여기서 읽어요. 🔒 파일과 결과는 이 폰 화면에서만 쓰고 <b>서버에 저장하지 않아요</b>.</div>
+    <div style="display:flex;gap:8px;align-items:end;margin-top:8px"><div style="flex:1"><label>기준일 (청약 예정일)</label><input id="hbBase" type="date" value="${base}" /></div></div>
+    <label>건강e음 PDF</label><input id="hbFile" type="file" accept="application/pdf" />
+    <div id="hbOut">${res ? healthHtml(res) : ''}</div></div>`;
+  $('hbBase').onchange = (e) => { S.healthBase = e.target.value; if (S.healthRows) renderHealth(HEALTH.analyze(S.healthRows, S.healthBase)); };
+  $('hbFile').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $('hbOut').innerHTML = '<div class="empty">읽는 중… (처음엔 몇 초 걸려요)</div>';
+    try {
+      if (!window.pdfjsLib){ await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
+      if (!window.PDFLib) await loadScript('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js');
+      const buf = new Uint8Array(await f.arrayBuffer());
+      const pages = await HEALTH.readPdf(buf, pdfjsLib, null, PDFLib);
+      const rows = HEALTH.parse(pages);
+      if (!rows.length) throw new Error('진료 내역을 찾지 못했어요. 건강e음 기본진료정보 PDF가 맞는지 확인해 주세요');
+      S.healthRows = rows; renderHealth(HEALTH.analyze(rows, $('hbBase').value));
+    } catch (err) { $('hbOut').innerHTML = `<div class="empty">읽기 실패: ${esc(err.message)}</div>`; }
+  };
+  const pb = $('hbPrint'); if (pb) pb.onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('팝업을 허용해 주세요'); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>고지사항 정리</title><style>body{font-family:-apple-system,'Malgun Gothic',sans-serif;padding:24px;font-size:13px} table{border-collapse:collapse;width:100%;margin:6px 0 14px} td,th{border:1px solid #bbb;padding:5px;text-align:left} th{background:#f1f3f6} .noprint{margin-bottom:12px} @media print{.noprint{display:none}}</style></head><body><button class="noprint" onclick="print()">PDF로 저장 / 인쇄</button>${$('hbOut').innerHTML.replace(/<button[^>]*hbPrint[^>]*>.*?<\/button>/, '')}</body></html>`); w.document.close(); };
+}
+function healthHtml(a){
+  const tag = (g) => [g.major ? `<span class="tag t-bad">${esc(g.major)}</span>` : '', g.inpatient5y ? '<span class="tag t-bad">입원</span>' : '', g.bigCost5y ? '<span class="tag t-warn">고액(수술 확인)</span>' : '', g.treat7 ? '<span class="tag t-warn">7일↑ 치료</span>' : '', g.oriental ? '<span class="tag t-sub">한방</span>' : ''].join(' ');
+  const tbl = (list, empty) => list.length ? `<div class="scroll"><table><thead><tr><th>질병(코드)</th><th>기간</th><th class="num">내원</th><th class="num">본인부담</th></tr></thead><tbody>${list.map(g => `<tr><td><b>${esc(g.name || '-')}</b> <span class="muted">${esc(g.codes.join(', '))}</span><div>${tag(g)}</div><div class="muted" style="font-size:11px">${esc(g.places.slice(0, 3).join(', '))}</div></td><td style="font-size:12px">${esc(g.first.slice(2))}<br>~${esc(g.last.slice(2))}</td><td class="num">${g.visitCount}회${g.pharmCount ? `<div class="muted" style="font-size:11px">약국 ${g.pharmCount}</div>` : ''}</td><td class="num">${won(g.paid)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="muted" style="margin:4px 0 12px">${empty}</div>`;
+  return `<div style="margin-top:10px"><div class="kpi"><div><b>${a.rows.length}</b><span>진료 건</span></div><div><b style="color:${a.q3m.length ? '#d33' : 'inherit'}">${a.q3m.length}</b><span>3개월 내 질병</span></div><div><b style="color:${a.major.length ? '#d33' : 'inherit'}">${a.major.length}</b><span>중대질병</span></div></div>
+    <div class="muted" style="font-size:12px;margin:8px 0">기준일 ${esc(a.base)} · 기간 ${esc(a.rows[a.rows.length - 1].date)} ~ ${esc(a.rows[0].date)}</div>
+    <h2 style="margin-top:12px">① 최근 3개월 진료 <span class="muted">질병 확정·치료·투약 여부 고지</span></h2>${tbl(a.q3m, '없어요')}
+    <h2>② 1년 안에 같은 질병으로 2번 이상 <span class="muted">추가검사(재검사) 여부 확인</span></h2>${tbl(a.q1y, '없어요')}
+    <h2>③ 5년 안 입원·7일 이상 치료·고액 진료 <span class="muted">입원·수술·계속치료 고지</span></h2>${tbl(a.q5y, '없어요')}
+    <h2>④ 5년 안 중대질병 <span class="muted">암·뇌·심장·간경화·고혈압·당뇨 등</span></h2>${tbl(a.major, '없어요')}
+    <details><summary class="muted">전체 질병 목록 (${a.list.length}개)</summary>${tbl(a.list, '')}</details>
+    <div class="muted" style="font-size:12px;margin-top:8px">⚠️ 참고용이에요. 건강e음 '기본진료정보'에는 <b>투약 일수</b>와 <b>수술명</b>이 없어서, 30일 이상 투약은 '투약정보'로 따로 확인하고, '고액(수술 확인)'은 진료비 30만원 이상 건을 표시한 거예요. 최종 고지 판단은 상품별 질문표 기준으로 해 주세요.</div>
+    <button class="btn ghost block" id="hbPrint" style="margin-top:10px">결과 PDF로 저장</button></div>`;
 }
 
 /* 보험금 청구 접수 관리 */
@@ -787,7 +827,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.4</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.5</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
