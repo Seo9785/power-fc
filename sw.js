@@ -1,6 +1,6 @@
 // 파워지점 FC 서비스워커: 화면 파일만 저장(오프라인용), 데이터(Supabase)는 절대 저장하지 않음
-const VERSION = 'powerfc-v0.4';
-const SHELL = ['./', 'index.html', 'app.js', 'manifest.json', 'icon.svg'];
+const VERSION = 'powerfc-v0.5';
+const SHELL = ['./', 'index.html', 'app.js', 'insurers.js', 'manifest.json', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
