@@ -155,6 +155,7 @@ const ICONS = {
   ext: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
   phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 10h.01"/><path d="M12 10h.01"/><path d="M16 10h.01"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h4"/>',
   doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
 };
 const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -164,6 +165,7 @@ const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.gr
 function tabs(){
   const t = [['home', ic('home', 22), '내 업적'], ['work', ic('work', 22), '계약'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isManager()) t.push(['manage', ic('manage', 22), '팀원 관리']);
+  if (S.me && (S.me.is_owner || S.me.can_sync)) t.push(['canp', ic('calc', 22), 'CANP']);
   t.push(['more', ic('more', 22), '내 정보']);
   return t;
 }
@@ -173,7 +175,7 @@ function renderShell(){
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderShell(); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div></header><div id="view"></div>`;
-  ({ home: viewHome, work: viewWork, tools: viewTools, rank: viewRank, manage: viewManage, more: viewMore }[S.tab] || viewHome)();
+  ({ home: viewHome, work: viewWork, tools: viewTools, rank: viewRank, manage: viewManage, canp: viewCanp, more: viewMore }[S.tab] || viewHome)();
 }
 
 async function perf(range){
@@ -1090,6 +1092,114 @@ async function renderTargets(){
   };
 }
 
+/* CANP 관리 (총무·운영자) — 환산율표 업로드 + 계약별 CANP 확인·수정
+   에즈 CANP가 0인 생보 계약은 서버가 환산율표로 계산(월납×환산율÷100). 직접 고친 값은 동기화가 덮어쓰지 않음 */
+const canSync = () => !!(S.me && (S.me.is_owner || S.me.can_sync));
+const SRC_TAG = { az: ['에즈', 't-sub'], rate: ['환산율표', 't-ok'], manual: ['직접 수정', 't-warn'], none: ['환산율표에 없음', 't-bad'] };
+async function viewCanp(){
+  const v = $('view'); S.canpF = S.canpF || 'check'; S.canpQ = S.canpQ || '';
+  const ym0 = thisYM();
+  v.innerHTML = `
+    <div class="card"><div class="card-h"><h2>환산율표 올리기</h2><span class="sub">매달 새 표가 나오면</span></div>
+      <div class="grid2"><div><label>이 표의 적용월</label><input type="month" id="rtMonth" value="${S.rtMonth || ym0}" /></div>
+        <div><label>파일 (엑셀·CSV)</label><input type="file" id="rtFile" accept=".xlsx,.xls,.csv" /></div></div>
+      <div id="rtPreview"></div>
+      <div class="foot">열 이름에 <b>상품명</b>, <b>환산율</b>이 있으면 돼요 (납입기간·보험사는 있으면 같이 저장). 예전 달 표는 지워지지 않고 남아서, 계약월에 맞는 표가 자동으로 쓰여요. 올리고 나면 CANP가 0이던 생보 계약을 다시 계산해요 — 에즈 CANP·직접 고친 값은 건드리지 않아요.</div></div>
+    <div class="card"><div class="card-h"><h2>올라간 환산율표</h2></div><div id="rtList"><div class="empty">불러오는 중…</div></div></div>
+    <div class="card"><div class="card-h"><h2>계약 CANP 확인·수정</h2><span class="sub">생보</span></div>
+      <div class="seg">${[['check', '확인 필요'], ['none', '표에 없음'], ['manual', '직접 수정'], ['all', '전체']].map(([k, l]) => `<button data-cf="${k}" class="${S.canpF === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <input id="canpQ" placeholder="증권번호 · 상품명 · 계약자 · 모집인 검색" value="${esc(S.canpQ)}" />
+      <div id="canpList" style="margin-top:10px"><div class="empty">불러오는 중…</div></div></div>`;
+  $('rtMonth').onchange = (e) => S.rtMonth = e.target.value;
+  $('rtFile').onchange = (e) => readRateFile(e.target.files[0]);
+  v.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { S.canpF = b.dataset.cf; viewCanp(); });
+  let t; $('canpQ').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { S.canpQ = e.target.value.trim(); renderCanpList(); }, 350); };
+  renderRateList(); renderCanpList();
+}
+async function renderRateList(){
+  const box = $('rtList'); if (!box) return;
+  const all = []; for (let i = 0; i < 30; i++){ const r = await sb.from('canp_rates').select('effective_month,insurer').order('id').range(i * 1000, i * 1000 + 999); if (r.error) return (box.innerHTML = `<div class="err">${esc(r.error.message)}</div>`); all.push(...r.data); if (r.data.length < 1000) break; }
+  const by = {}; all.forEach(r => { by[r.effective_month] = (by[r.effective_month] || 0) + 1; });
+  const ms = Object.keys(by).sort().reverse();
+  box.innerHTML = ms.length ? `<table><thead><tr><th>적용월</th><th class="num">상품 수</th><th></th></tr></thead><tbody>${ms.map(m => `<tr><td>${m}</td><td class="num">${by[m].toLocaleString()}</td><td class="num"><button class="btn small ghost" data-rdel="${m}">지우기</button></td></tr>`).join('')}</tbody></table>`
+    : '<div class="empty">아직 올라간 표가 없어요. 위에서 이번 달 환산율표를 올려 주세요.</div>';
+  box.querySelectorAll('[data-rdel]').forEach(b => b.onclick = async () => {
+    const m = b.dataset.rdel;
+    if (!confirm(`${m} 환산율표(${by[m]}개)를 지울까요?\n이미 계산된 계약 CANP는 그대로 남아요. 다시 계산하려면 표를 다시 올리면 돼요.`)) return;
+    const { error } = await sb.from('canp_rates').delete().eq('effective_month', m);
+    if (error) toast('실패: ' + error.message); else { toast(`${m} 표를 지웠어요`); renderRateList(); }
+  });
+}
+async function readRateFile(file){
+  const box = $('rtPreview'); if (!file) return;
+  const month = $('rtMonth').value; if (!month){ toast('적용월을 먼저 골라 주세요'); return; }
+  box.innerHTML = '<div class="empty">읽는 중…</div>';
+  try {
+    if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    let rows = [];
+    for (const sn of wb.SheetNames){ // 머리글 줄을 찾아서 읽음 (위에 제목 줄이 있어도 됨)
+      const grid = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: false });
+      const hi = grid.slice(0, 15).findIndex(r => r.some(c => /상품명|상품/.test(String(c))) && r.some(c => /환산율|환산/.test(String(c))));
+      if (hi < 0) continue;
+      const H = grid[hi].map(c => String(c).replace(/\s/g, ''));
+      const ci = (re) => H.findIndex(h => re.test(h));
+      const cN = ci(/상품명/) >= 0 ? ci(/상품명/) : ci(/상품/), cR = ci(/환산율/) >= 0 ? ci(/환산율/) : ci(/환산/), cP = ci(/납입기간|납기/), cI = ci(/보험사|회사|제휴사/);
+      for (const r of grid.slice(hi + 1)){
+        const name = String(r[cN] || '').trim(); const raw = String(r[cR] || '').replace(/[,%\s]/g, ''); const rate = Number(raw);
+        if (!name || !raw || !isFinite(rate) || rate <= 0) continue;
+        rows.push({ name, period: cP >= 0 ? String(r[cP] || '').trim() : '', rate, insurer: cI >= 0 ? String(r[cI] || '').trim() : '', effective_month: month });
+      }
+      if (rows.length) break;
+    }
+    // 같은 상품명+납입기간이 파일 안에 두 번 있으면 마지막 값
+    const uniq = {}; rows.forEach(r => uniq[r.name + '|' + r.period] = r); rows = Object.values(uniq);
+    if (!rows.length){ box.innerHTML = '<div class="err">상품명·환산율 열을 못 찾았어요. 열 이름을 확인해 주세요.</div>'; return; }
+    const small = rows.filter(r => r.rate < 10).length;
+    box.innerHTML = `<div class="stat-box" style="margin-top:12px"><b>${rows.length.toLocaleString()}개 상품</b> · 적용월 ${month}
+      <div class="scroll" style="margin-top:8px"><table><thead><tr><th>상품명</th><th>납입기간</th><th class="num">환산율</th><th>보험사</th></tr></thead><tbody>${rows.slice(0, 5).map(r => `<tr><td>${esc(r.name.slice(0, 28))}</td><td>${esc(r.period)}</td><td class="num">${r.rate}%</td><td>${esc(r.insurer)}</td></tr>`).join('')}</tbody></table></div>
+      ${small ? `<div class="err">환산율이 10 미만인 상품이 ${small}개 있어요. 표가 % 단위(예: 1200)인지 배수(예: 12)인지 확인해 주세요.</div>` : ''}
+      <button class="btn block" id="rtGo">이 표 올리고 CANP 다시 계산</button></div>`;
+    $('rtGo').onclick = async () => {
+      const b = $('rtGo'); b.disabled = true;
+      for (let i = 0; i < rows.length; i += 500){
+        b.textContent = `올리는 중… ${Math.min(i + 500, rows.length)}/${rows.length}`;
+        const { error } = await sb.from('canp_rates').upsert(rows.slice(i, i + 500), { onConflict: 'name,period,effective_month' });
+        if (error){ toast('실패: ' + error.message); b.disabled = false; b.textContent = '다시 시도'; return; }
+      }
+      b.textContent = 'CANP 다시 계산 중…';
+      const { data, error } = await sb.rpc('apply_canp_rates');
+      if (error){ toast('계산 실패: ' + error.message); b.disabled = false; return; }
+      box.innerHTML = `<div class="exp-note" style="margin-top:12px">${month} 표 ${rows.length.toLocaleString()}개 저장 · 계약 ${data.rate}건 CANP 계산${data.none ? ` · 아직 표에 없는 계약 ${data.none}건 (아래 '표에 없음'에서 직접 넣을 수 있어요)` : ''}</div>`;
+      S.salLoaded = false; renderRateList(); renderCanpList();
+    };
+  } catch (e) { box.innerHTML = `<div class="err">파일을 읽지 못했어요: ${esc(e.message)}</div>`; }
+}
+async function renderCanpList(){
+  const box = $('canpList'); if (!box) return;
+  const { data, error } = await sb.rpc('canp_review', { p_filter: S.canpF, p_q: S.canpQ || null, p_limit: 200 });
+  if (error) return (box.innerHTML = `<div class="err">${esc(error.message)}</div>`);
+  if (!data.length) return (box.innerHTML = `<div class="empty">${S.canpF === 'none' ? '환산율표에 없는 계약이 없어요.' : '해당하는 계약이 없어요.'}</div>`);
+  box.innerHTML = `<div class="foot" style="margin:0 0 6px">${data.length >= 200 ? '최근 200건까지 보여요. 검색으로 좁혀 보세요.' : data.length + '건'}</div>` + data.map(x => { const [lb, cl] = SRC_TAG[x.canp_source] || SRC_TAG.none; return `
+    <div class="exp-item" data-id="${x.id}" style="align-items:flex-end">
+      <div style="min-width:0;flex:1"><div class="t1">${esc(x.recruiter || '(미연결)')} · ${esc(x.insurer)} <span class="tag ${cl}">${lb}</span>${['실효', '해지', '해약', '철회', '청약철회'].includes(x.status) ? ` <span class="tag t-sub">${esc(x.status)}</span>` : ''}</div>
+        <div class="t2" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.product || '')}</div>
+        <div class="t2">${x.contract_date} · ${esc(x.policy_no)} · 월납 ${won(x.premium)}${x.premium ? ` · 환산 ${Math.round(x.canp / x.premium * 100)}%` : ''}</div></div>
+      <div style="display:flex;gap:6px;align-items:center;flex:none"><input class="cv" inputmode="numeric" value="${x.canp || ''}" placeholder="CANP" style="width:110px;padding:8px;font-size:14px;text-align:right" />
+        <button class="btn small" data-cs="1">저장</button>${x.canp_source === 'manual' ? '<button class="btn small ghost" data-cr="1" title="환산율표 기준으로 되돌리기">자동</button>' : ''}</div></div>`; }).join('');
+  box.querySelectorAll('[data-cs]').forEach(b => b.onclick = async () => {
+    const row = b.closest('[data-id]'); const val = Number(String(row.querySelector('.cv').value).replace(/[^\d]/g, ''));
+    if (!val && !confirm('CANP를 0으로 저장할까요?')) return;
+    const { error } = await sb.rpc('set_policy_canp', { p_id: row.dataset.id, p_canp: val || 0 });
+    if (error) toast('실패: ' + error.message); else { toast('CANP를 고쳤어요 (동기화해도 유지돼요)'); S.salLoaded = false; renderCanpList(); }
+  });
+  box.querySelectorAll('[data-cr]').forEach(b => b.onclick = async () => {
+    const row = b.closest('[data-id]');
+    const { data: d, error } = await sb.rpc('set_policy_canp', { p_id: row.dataset.id, p_canp: null });
+    if (error) toast('실패: ' + error.message); else { toast(`자동으로 되돌렸어요 (CANP ${won(d.canp)})`); S.salLoaded = false; renderCanpList(); }
+  });
+}
+
 /* 내 정보 */
 function viewMore(){
   const v = $('view');
@@ -1101,7 +1211,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.0</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.1</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
