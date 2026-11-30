@@ -1098,82 +1098,34 @@ const canSync = () => !!(S.me && (S.me.is_owner || S.me.can_sync));
 const SRC_TAG = { az: ['에즈', 't-sub'], rate: ['환산율표', 't-ok'], manual: ['직접 수정', 't-warn'], none: ['환산율표에 없음', 't-bad'] };
 async function viewCanp(){
   const v = $('view'); S.canpF = S.canpF || 'check'; S.canpQ = S.canpQ || '';
-  const ym0 = thisYM();
   v.innerHTML = `
-    <div class="card"><div class="card-h"><h2>환산율표 올리기</h2><span class="sub">매달 새 표가 나오면</span></div>
-      <div class="grid2"><div><label>이 표의 적용월</label><input type="month" id="rtMonth" value="${S.rtMonth || ym0}" /></div>
-        <div><label>파일 (엑셀·CSV)</label><input type="file" id="rtFile" accept=".xlsx,.xls,.csv" /></div></div>
-      <div id="rtPreview"></div>
-      <div class="foot">열 이름에 <b>상품명</b>, <b>환산율</b>이 있으면 돼요 (납입기간·보험사는 있으면 같이 저장). 예전 달 표는 지워지지 않고 남아서, 계약월에 맞는 표가 자동으로 쓰여요. 올리고 나면 CANP가 0이던 생보 계약을 다시 계산해요 — 에즈 CANP·직접 고친 값은 건드리지 않아요.</div></div>
-    <div class="card"><div class="card-h"><h2>올라간 환산율표</h2></div><div id="rtList"><div class="empty">불러오는 중…</div></div></div>
+    <div class="card"><div class="card-h"><h2>환산율표</h2><span class="sub">AZ 상품환산율표 PDF</span></div>
+      <div id="rtList"><div class="empty">불러오는 중…</div></div>
+      <div class="foot">매달 새 표가 나오면 총무 PC의 <b>환산율올리기.bat</b>에 PDF를 끌어다 놓으세요. 표를 저장하고, 에즈 CANP가 없는 생보 계약을 자동으로 다시 계산해요 (에즈 CANP·직접 고친 값은 그대로).
+        에즈에는 납입기간이 없어서 <b>납기는 추정</b>이에요 (상품명에 납기가 있으면 그대로, 없으면 종신 10년납·그 외 20년납). 다르면 아래에서 골라 주세요.</div></div>
     <div class="card"><div class="card-h"><h2>계약 CANP 확인·수정</h2><span class="sub">생보</span></div>
       <div class="seg">${[['check', '확인 필요'], ['none', '표에 없음'], ['manual', '직접 수정'], ['all', '전체']].map(([k, l]) => `<button data-cf="${k}" class="${S.canpF === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <input id="canpQ" placeholder="증권번호 · 상품명 · 계약자 · 모집인 검색" value="${esc(S.canpQ)}" />
       <div id="canpList" style="margin-top:10px"><div class="empty">불러오는 중…</div></div></div>`;
-  $('rtMonth').onchange = (e) => S.rtMonth = e.target.value;
-  $('rtFile').onchange = (e) => readRateFile(e.target.files[0]);
   v.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { S.canpF = b.dataset.cf; viewCanp(); });
   let t; $('canpQ').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { S.canpQ = e.target.value.trim(); renderCanpList(); }, 350); };
   renderRateList(); renderCanpList();
 }
 async function renderRateList(){
   const box = $('rtList'); if (!box) return;
-  const all = []; for (let i = 0; i < 30; i++){ const r = await sb.from('canp_rates').select('effective_month,insurer').order('id').range(i * 1000, i * 1000 + 999); if (r.error) return (box.innerHTML = `<div class="err">${esc(r.error.message)}</div>`); all.push(...r.data); if (r.data.length < 1000) break; }
-  const by = {}; all.forEach(r => { by[r.effective_month] = (by[r.effective_month] || 0) + 1; });
+  const all = []; for (let i = 0; i < 40; i++){ const r = await sb.from('canp_rates').select('effective_month,insurer').order('id').range(i * 1000, i * 1000 + 999); if (r.error) return (box.innerHTML = `<div class="err">${esc(r.error.message)}</div>`); all.push(...r.data); if (r.data.length < 1000) break; }
+  const by = {}; all.forEach(r => { const o = by[r.effective_month] = by[r.effective_month] || { n: 0, ins: new Set() }; o.n++; o.ins.add(r.insurer); });
   const ms = Object.keys(by).sort().reverse();
-  box.innerHTML = ms.length ? `<table><thead><tr><th>적용월</th><th class="num">상품 수</th><th></th></tr></thead><tbody>${ms.map(m => `<tr><td>${m}</td><td class="num">${by[m].toLocaleString()}</td><td class="num"><button class="btn small ghost" data-rdel="${m}">지우기</button></td></tr>`).join('')}</tbody></table>`
-    : '<div class="empty">아직 올라간 표가 없어요. 위에서 이번 달 환산율표를 올려 주세요.</div>';
-  box.querySelectorAll('[data-rdel]').forEach(b => b.onclick = async () => {
-    const m = b.dataset.rdel;
-    if (!confirm(`${m} 환산율표(${by[m]}개)를 지울까요?\n이미 계산된 계약 CANP는 그대로 남아요. 다시 계산하려면 표를 다시 올리면 돼요.`)) return;
-    const { error } = await sb.from('canp_rates').delete().eq('effective_month', m);
-    if (error) toast('실패: ' + error.message); else { toast(`${m} 표를 지웠어요`); renderRateList(); }
-  });
+  box.innerHTML = ms.length ? `<div class="chips" style="margin-top:0">${ms.map(m => `<span class="chip" title="보험사 ${by[m].ins.size}곳">${m} <small>${by[m].n.toLocaleString()}줄</small></span>`).join('')}</div>`
+    : '<div class="empty">아직 올라간 표가 없어요.</div>';
 }
-async function readRateFile(file){
-  const box = $('rtPreview'); if (!file) return;
-  const month = $('rtMonth').value; if (!month){ toast('적용월을 먼저 골라 주세요'); return; }
-  box.innerHTML = '<div class="empty">읽는 중…</div>';
-  try {
-    if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    let rows = [];
-    for (const sn of wb.SheetNames){ // 머리글 줄을 찾아서 읽음 (위에 제목 줄이 있어도 됨)
-      const grid = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: false });
-      const hi = grid.slice(0, 15).findIndex(r => r.some(c => /상품명|상품/.test(String(c))) && r.some(c => /환산율|환산/.test(String(c))));
-      if (hi < 0) continue;
-      const H = grid[hi].map(c => String(c).replace(/\s/g, ''));
-      const ci = (re) => H.findIndex(h => re.test(h));
-      const cN = ci(/상품명/) >= 0 ? ci(/상품명/) : ci(/상품/), cR = ci(/환산율/) >= 0 ? ci(/환산율/) : ci(/환산/), cP = ci(/납입기간|납기/), cI = ci(/보험사|회사|제휴사/);
-      for (const r of grid.slice(hi + 1)){
-        const name = String(r[cN] || '').trim(); const raw = String(r[cR] || '').replace(/[,%\s]/g, ''); const rate = Number(raw);
-        if (!name || !raw || !isFinite(rate) || rate <= 0) continue;
-        rows.push({ name, period: cP >= 0 ? String(r[cP] || '').trim() : '', rate, insurer: cI >= 0 ? String(r[cI] || '').trim() : '', effective_month: month });
-      }
-      if (rows.length) break;
-    }
-    // 같은 상품명+납입기간이 파일 안에 두 번 있으면 마지막 값
-    const uniq = {}; rows.forEach(r => uniq[r.name + '|' + r.period] = r); rows = Object.values(uniq);
-    if (!rows.length){ box.innerHTML = '<div class="err">상품명·환산율 열을 못 찾았어요. 열 이름을 확인해 주세요.</div>'; return; }
-    const small = rows.filter(r => r.rate < 10).length;
-    box.innerHTML = `<div class="stat-box" style="margin-top:12px"><b>${rows.length.toLocaleString()}개 상품</b> · 적용월 ${month}
-      <div class="scroll" style="margin-top:8px"><table><thead><tr><th>상품명</th><th>납입기간</th><th class="num">환산율</th><th>보험사</th></tr></thead><tbody>${rows.slice(0, 5).map(r => `<tr><td>${esc(r.name.slice(0, 28))}</td><td>${esc(r.period)}</td><td class="num">${r.rate}%</td><td>${esc(r.insurer)}</td></tr>`).join('')}</tbody></table></div>
-      ${small ? `<div class="err">환산율이 10 미만인 상품이 ${small}개 있어요. 표가 % 단위(예: 1200)인지 배수(예: 12)인지 확인해 주세요.</div>` : ''}
-      <button class="btn block" id="rtGo">이 표 올리고 CANP 다시 계산</button></div>`;
-    $('rtGo').onclick = async () => {
-      const b = $('rtGo'); b.disabled = true;
-      for (let i = 0; i < rows.length; i += 500){
-        b.textContent = `올리는 중… ${Math.min(i + 500, rows.length)}/${rows.length}`;
-        const { error } = await sb.from('canp_rates').upsert(rows.slice(i, i + 500), { onConflict: 'name,period,effective_month' });
-        if (error){ toast('실패: ' + error.message); b.disabled = false; b.textContent = '다시 시도'; return; }
-      }
-      b.textContent = 'CANP 다시 계산 중…';
-      const { data, error } = await sb.rpc('apply_canp_rates');
-      if (error){ toast('계산 실패: ' + error.message); b.disabled = false; return; }
-      box.innerHTML = `<div class="exp-note" style="margin-top:12px">${month} 표 ${rows.length.toLocaleString()}개 저장 · 계약 ${data.rate}건 CANP 계산${data.none ? ` · 아직 표에 없는 계약 ${data.none}건 (아래 '표에 없음'에서 직접 넣을 수 있어요)` : ''}</div>`;
-      S.salLoaded = false; renderRateList(); renderCanpList();
-    };
-  } catch (e) { box.innerHTML = `<div class="err">파일을 읽지 못했어요: ${esc(e.message)}</div>`; }
+// 계산 메모 "상품명 · 종형 · 납기 · 환산율% · YYYY-MM표" → 같은 상품의 다른 종형·납기 고르기
+const rateOptCache = {};
+async function rateOptions(note){
+  const m = (note || '').match(/^(.*?) · .* · (\d{4}-\d{2})표/); if (!m) return [];
+  const key = m[1] + '|' + m[2]; if (rateOptCache[key]) return rateOptCache[key];
+  const { data } = await sb.from('canp_rates').select('variant,period,rate').eq('name', m[1]).eq('effective_month', m[2]).order('variant').order('rate');
+  return (rateOptCache[key] = (data || []).map(r => ({ ...r, name: m[1], month: m[2] })));
 }
 async function renderCanpList(){
   const box = $('canpList'); if (!box) return;
@@ -1181,22 +1133,33 @@ async function renderCanpList(){
   if (error) return (box.innerHTML = `<div class="err">${esc(error.message)}</div>`);
   if (!data.length) return (box.innerHTML = `<div class="empty">${S.canpF === 'none' ? '환산율표에 없는 계약이 없어요.' : '해당하는 계약이 없어요.'}</div>`);
   box.innerHTML = `<div class="foot" style="margin:0 0 6px">${data.length >= 200 ? '최근 200건까지 보여요. 검색으로 좁혀 보세요.' : data.length + '건'}</div>` + data.map(x => { const [lb, cl] = SRC_TAG[x.canp_source] || SRC_TAG.none; return `
-    <div class="exp-item" data-id="${x.id}" style="align-items:flex-end">
-      <div style="min-width:0;flex:1"><div class="t1">${esc(x.recruiter || '(미연결)')} · ${esc(x.insurer)} <span class="tag ${cl}">${lb}</span>${['실효', '해지', '해약', '철회', '청약철회'].includes(x.status) ? ` <span class="tag t-sub">${esc(x.status)}</span>` : ''}</div>
-        <div class="t2" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.product || '')}</div>
-        <div class="t2">${x.contract_date} · ${esc(x.policy_no)} · 월납 ${won(x.premium)}${x.premium ? ` · 환산 ${Math.round(x.canp / x.premium * 100)}%` : ''}</div></div>
-      <div style="display:flex;gap:6px;align-items:center;flex:none"><input class="cv" inputmode="numeric" value="${x.canp || ''}" placeholder="CANP" style="width:110px;padding:8px;font-size:14px;text-align:right" />
-        <button class="btn small" data-cs="1">저장</button>${x.canp_source === 'manual' ? '<button class="btn small ghost" data-cr="1" title="환산율표 기준으로 되돌리기">자동</button>' : ''}</div></div>`; }).join('');
+    <div class="exp-item" data-id="${x.id}" data-prem="${x.premium}" style="display:block">
+      <div class="t1">${esc(x.recruiter || '(미연결)')} · ${esc(x.insurer)} <span class="tag ${cl}">${lb}</span>${['실효', '해지', '해약', '철회', '청약철회'].includes(x.status) ? ` <span class="tag t-sub">${esc(x.status)}</span>` : ''}</div>
+      <div class="t2">${esc(x.product || '')}</div>
+      <div class="t2">${x.contract_date} · ${esc(x.policy_no)} · 월납 ${won(x.premium)}${x.premium && x.canp ? ` · CANP ${won(x.canp)} (${Math.round(x.canp / x.premium * 100)}%)` : ''}</div>
+      ${x.canp_note ? `<div class="t2" style="color:var(--accent)">${esc(x.canp_note)}</div>` : ''}
+      <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        ${x.canp_note ? `<select class="opt" style="flex:1;min-width:180px;padding:8px;font-size:13px"><option value="">다른 종형·납기 고르기…</option></select>` : ''}
+        <input class="cv" inputmode="numeric" value="${x.canp || ''}" placeholder="CANP 직접" style="width:120px;padding:8px;font-size:14px;text-align:right" />
+        <button class="btn small" data-cs="1">저장</button>${x.canp_source === 'manual' ? '<button class="btn small ghost" data-cr="1" title="다음 계산 때 환산율표로 다시 채움">자동으로</button>' : ''}</div></div>`; }).join('');
+  // 고르기 목록은 눌렀을 때 채움
+  box.querySelectorAll('.opt').forEach(sel => sel.onfocus = async () => {
+    if (sel.dataset.ok) return; sel.dataset.ok = 1;
+    const row = sel.closest('[data-id]'); const x = data.find(d => d.id === row.dataset.id);
+    const opts = await rateOptions(x.canp_note);
+    sel.innerHTML = '<option value="">다른 종형·납기 고르기…</option>' + opts.map((o, i) => `<option value="${i}">${esc(o.variant || '-')} · ${esc(o.period || '-')} · ${o.rate}%</option>`).join('');
+    sel.onchange = () => { const o = opts[sel.value]; if (!o) return; row.querySelector('.cv').value = Math.round(x.premium * o.rate / 100); row.dataset.note = `${o.name} · ${o.variant || '-'} · ${o.period || '-'} · ${o.rate}% · ${o.month}표 (직접 선택)`; };
+  });
   box.querySelectorAll('[data-cs]').forEach(b => b.onclick = async () => {
     const row = b.closest('[data-id]'); const val = Number(String(row.querySelector('.cv').value).replace(/[^\d]/g, ''));
     if (!val && !confirm('CANP를 0으로 저장할까요?')) return;
-    const { error } = await sb.rpc('set_policy_canp', { p_id: row.dataset.id, p_canp: val || 0 });
+    const { error } = await sb.rpc('set_policy_canp', { p_id: row.dataset.id, p_canp: val || 0, p_note: row.dataset.note || null });
     if (error) toast('실패: ' + error.message); else { toast('CANP를 고쳤어요 (동기화해도 유지돼요)'); S.salLoaded = false; renderCanpList(); }
   });
   box.querySelectorAll('[data-cr]').forEach(b => b.onclick = async () => {
     const row = b.closest('[data-id]');
-    const { data: d, error } = await sb.rpc('set_policy_canp', { p_id: row.dataset.id, p_canp: null });
-    if (error) toast('실패: ' + error.message); else { toast(`자동으로 되돌렸어요 (CANP ${won(d.canp)})`); S.salLoaded = false; renderCanpList(); }
+    const { error } = await sb.rpc('set_policy_canp', { p_id: row.dataset.id, p_canp: null });
+    if (error) toast('실패: ' + error.message); else { toast('자동으로 돌렸어요 — 다음 동기화·표 올리기 때 다시 계산돼요'); S.salLoaded = false; renderCanpList(); }
   });
 }
 
@@ -1211,7 +1174,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.1</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.2</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };

@@ -29,9 +29,10 @@ def cfg():
     return d
 
 
-def http(method, path, body=None, token=None):
+def http(method, path, body=None, token=None, extra=None):
     c = cfg()
     hdr = {"apikey": c["key"], "Content-Type": "application/json", "Authorization": "Bearer " + (token or c["key"])}
+    hdr.update(extra or {})
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     req = urllib.request.Request(c["url"].rstrip("/") + path, data=data, method=method, headers=hdr)
     try:
@@ -96,7 +97,7 @@ def months_diff(a, b):  # 'YYYY-MM' → 개월 차이
     return (yb - ya) * 12 + (mb - ma)
 
 
-def build_rows(headers, rows, products=None, match_product=None, today=None):
+def build_rows(headers, rows, matcher=None, today=None):
     today = today or datetime.date.today()
     cur = today.strftime("%Y-%m")
     c = {k: col(headers, *v) for k, v in dict(
@@ -117,11 +118,11 @@ def build_rows(headers, rows, products=None, match_product=None, today=None):
         kind = KIND.get(get(r, "kind"), "general")
         prem = to_int(get(r, "prem")) or 0
         canp = to_int(get(r, "canp")) or 0
-        src = "az" if canp > 0 else "none"
-        if kind == "life" and canp == 0 and prem > 0 and products and match_product:
-            p, _amb = match_product(get(r, "prod"), d.group(0)[:7], products)
-            if p:
-                canp = round(prem * float(p.get("rate") or 100) / 100); src = "rate"; rate_used += 1
+        src = "az" if canp > 0 else "none"; note = None
+        if kind == "life" and canp == 0 and prem > 0 and matcher is not None:   # 에즈 CANP 없음 → 앱에 올린 환산율표로 계산
+            m = matcher.match(ins, get(r, "prod"), d.group(0)[:7])
+            if m:
+                canp = round(prem * m[0] / 100); src = "rate"; note = m[1]; rate_used += 1
         recv = re.match(r"\d{4}-\d{2}-\d{2}", get(r, "recv"))
         status = STATUS.get(get(r, "stat"), get(r, "stat"))
         last = get(r, "last")[:7] if re.match(r"\d{4}-\d{2}", get(r, "last")) else None
@@ -131,17 +132,26 @@ def build_rows(headers, rows, products=None, match_product=None, today=None):
             if unpaid > 2:   # 3달 넘게 안 냈는데 '정상'이면 납입완료·일시납·납입면제로 보고 미납에서 뺀다 (진짜 미납이면 실효가 됨)
                 unpaid = 0
         out.append(dict(insurer=ins, policy_no=no, kind=kind, product=get(r, "prod")[:120], premium=prem, canp=canp,
-                        canp_source=src, contract_date=d.group(0), receipt_date=(recv.group(0) if recv else d.group(0)),
+                        canp_source=src, canp_note=note, contract_date=d.group(0), receipt_date=(recv.group(0) if recv else d.group(0)),
                         status=status, paid_count=to_int(get(r, "paid")), last_paid_month=last, unpaid_count=unpaid,
                         recruiter=get(r, "rec"), owner=get(r, "own") or get(r, "rec"), contractor=get(r, "who")))
     return out, rate_used
 
 
 def push(headers, rows, products=None, match_product=None):
-    data, rate_used = build_rows(headers, rows, products, match_product)
+    # products/match_product 는 예전(급여계산기 환산율) 방식 — 이제 앱에 올린 환산율표를 씀
+    token = login()
+    matcher = None
+    try:
+        import canp_rates
+        rates = canp_rates.load_rates(http, token)
+        if rates:
+            matcher = canp_rates.Matcher(rates)
+    except Exception as e:
+        say(f"   (환산율표를 못 불러와서 CANP 계산은 건너뛰어요: {e})")
+    data, rate_used = build_rows(headers, rows, matcher)
     if not data:
         say("[파워지점 앱] 넣을 계약이 없어요."); return
-    token = login()
     ins = upd = 0; unknown = {}
     for i in range(0, len(data), 300):  # 300건씩 나눠서
         res = http("POST", "/rest/v1/rpc/sync_policies", {"p_rows": data[i:i + 300]}, token)
