@@ -34,10 +34,12 @@ def parse_pdf(path, month):
                     continue
                 H = [_clean(h).replace(" ", "") for h in t[0]]
                 ci = lambda n: next((i for i, h in enumerate(H) if h == n), None)
-                cN, cR, cP = ci("상품명"), ci("환산율"), ci("납입기간")
+                cN, cR = ci("상품명"), ci("환산율")
+                cP = next((i for i, h in enumerate(H) if h.startswith("납입기간") or h == "납기"), None)
                 if cN is None or cR is None or "특약명" in H:
                     continue
-                cV = [i for i in (ci("종형"), ci("구분")) if i is not None]
+                # 상품명·납입기간·환산율·비고·상품군 말고 나머지 칸(종형·구분·가입금액·세부구분 등)은 '종형/구분'으로 묶음
+                cV = [i for i, h in enumerate(H) if i not in (cN, cR, cP) and h and h not in ("상품군", "보종", "비고", "상품코드")]
                 last = [None] * len(H)
                 for r in t[1:]:
                     r = list(r) + [None] * (len(H) - len(r))

@@ -3,6 +3,8 @@
 --   · policies.canp_note: 어떤 상품·종형·납기·환산율로 계산했는지 (예: "M-케어 건강보험 무배당 · 갱신형 · 20년납이상 · 850% · 2026-07표")
 --   · 에즈 데이터에는 납입기간이 없어서 납기는 추정(종신 10년납, 그 외 20년납 기준) → 총무가 앱에서 고를 수 있음
 alter table public.canp_rates add column if not exists variant text not null default '';
+alter table public.canp_rates drop constraint if exists canp_rates_rate_check;
+alter table public.canp_rates add constraint canp_rates_rate_check check (rate >= 0 and rate < 10000);   -- 0% 상품도 있음 (수수료 없음)
 alter table public.canp_rates drop constraint if exists canp_rates_name_period_effective_month_key;
 drop index if exists canp_rates_uk;
 create unique index canp_rates_uk on public.canp_rates (insurer, name, variant, period, effective_month);
