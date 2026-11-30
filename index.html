@@ -76,6 +76,12 @@
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .install{background:#eef4ff;border-radius:12px;padding:12px;font-size:13px}
   .empty{color:var(--sub);text-align:center;padding:18px;font-size:13px}
+  .stat-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fbfaf6;margin-bottom:8px}
+  .result-hero{background:linear-gradient(135deg,#2a6fdb,#0a1a5c);color:#fff;border-radius:12px;padding:18px;text-align:center;margin-bottom:12px}
+  .result-hero .label{font-size:12px;opacity:.85;font-weight:600} .result-hero .value{font-size:28px;font-weight:800;margin-top:6px}
+  .breakdown-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:7px 0;border-bottom:1px dashed var(--line)}
+  .breakdown-row .amt{font-weight:700;white-space:nowrap} .breakdown-row.total{font-weight:800;color:var(--navy);border-bottom:2px solid var(--navy)}
+  .wt{min-width:0;flex:1;padding:8px;font-size:13px}
 </style>
 </head>
 <body>
@@ -88,6 +94,7 @@
 <script src="insurers.js"></script>
 <script src="forms.js"></script>
 <script src="health.js"></script>
+<script src="salary.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

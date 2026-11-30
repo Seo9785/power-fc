@@ -166,8 +166,12 @@ async function perf(range){
 
 /* 내 업적 */
 async function viewHome(){
+  S.homeView = S.homeView || 'perf';
+  const segHtml = `<div class="seg" style="margin-bottom:12px">${[['perf', '📊 실적'], ['pay', '💰 급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const bindSeg = () => document.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { S.homeView = b.dataset.hv; viewHome(); });
+  if (S.homeView === 'pay'){ $('view').innerHTML = segHtml + '<div id="payView"></div>'; bindSeg(); return viewSalary(); }
   const v = $('view');
-  v.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  v.innerHTML = segHtml + `<div class="card"><div class="empty">불러오는 중…</div></div>`; bindSeg();
   const keys = ['week0', 'month0', 'conv', 'year0'];
   const ranges = keys.map(periodRange);
   const [rows, w3, ret, ls] = await Promise.all([
@@ -182,7 +186,7 @@ async function viewHome(){
   const seasonCards = await seasonHtml();
   const CONV_CANP = 15500000, CONV_CMIP = 3500000;
   const pc = (a, b) => Math.min(100, Math.round(a / b * 100));
-  v.innerHTML = ranges.slice(0, 2).map((rg, i) => `
+  v.innerHTML = segHtml + ranges.slice(0, 2).map((rg, i) => `
     <div class="card"><h2>${rg.label} <span class="muted">(${rg.from.slice(5)} ~ ${rg.to.slice(5)})</span></h2>
       <div class="kpi"><div><b>${mine[i].cnt}</b><span>건수</span></div><div><b>${won(mine[i].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[i].canp)}</b><span>CANP</span></div></div>
       <div class="muted" style="margin-top:8px">지점 CANP 순위: <b>${rankOf(rows[i])}</b></div></div>`).join('') + `
@@ -190,7 +194,7 @@ async function viewHome(){
       <div class="kpi"><div><b>${pc(conv.cmip, CONV_CMIP)}%</b><span>CMIP ${won(conv.cmip)}</span></div><div><b>${pc(conv.canp, CONV_CANP)}%</b><span>CANP ${won(conv.canp)}</span></div>
       <div><b>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp))}</b><span>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '🎉' : '남은 CANP'}</span></div></div></div>
     ${seasonCards}
-    <div id="payCard"></div>
+    <div id="weeklyCard"></div>
     <div class="card"><h2>🔥 3W <span class="muted">1만원 이상 주 3건 연속</span></h2>
       <div class="kpi"><div><b>${w3.streak}주</b><span>현재 연속</span></div><div><b>${w3.this_week}/3</b><span>이번 주</span></div><div><b>${w3.best}주</b><span>최고 기록</span></div></div>
       <div class="muted" style="margin-top:8px">${w3.this_week >= 3 ? '이번 주 달성! 다음 주도 이어가요.' : `이번 주 ${3 - w3.this_week}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
@@ -200,79 +204,156 @@ async function viewHome(){
     <div class="card"><h2>${ranges[3].label} 누적</h2>
       <div class="kpi"><div><b>${mine[3].cnt}</b><span>건수</span></div><div><b>${won(mine[3].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[3].canp)}</b><span>CANP</span></div></div></div>
     <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.<br>마지막 동기화: <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  renderPay();
+  bindSeg(); renderWeekly();
 }
 
-/* 예상급여 (급여계산기와 같은 공식)
-   생명 수당 = CANP × 수당율 × 유지수당율 × 0.7 / 손보 수당 = 손보월납 × 6.9 / 유지수수료 = 유지CANP × 1%
-   익월시책 = 같은 보험사 월간 손보월납 10만원 단위 × 4 (다음 달 지급)
-   13회차 시책 = 같은 보험사 주간(1~7일=1주…) 손보월납 10만원 단위 × 8 (13개월 뒤 지급)
-   실적은 계약일 기준 · 1만원 이상 · 정상/미결. 세금 3.3% */
-const PAY = { TAX: 0.033 };
-const ym = (d) => (d || '').slice(0, 7);
-const shiftYM = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
-const tier = (amt, th, mul) => amt < th ? 0 : Math.floor(amt / th) * th * mul;
-function payStats(P, month){
-  const list = P.filter(x => ym(x.contract_date || x.receipt_date) === month && (x.premium || 0) >= 10000 && ['정상', '미결'].includes(x.status));
-  let canp = 0, life = 0, lifeCnt = 0, damage = 0; const byIns = {}, byWeekIns = {};
-  for (const x of list){
-    if (x.kind === 'life'){ canp += x.canp || 0; life += x.premium; lifeCnt++; }
-    else if (x.kind === 'damage'){
-      damage += x.premium; byIns[x.insurer] = (byIns[x.insurer] || 0) + x.premium;
-      const w = Math.min(5, Math.ceil(Number((x.contract_date || x.receipt_date).slice(8, 10)) / 7));
-      const k = w + '|' + x.insurer; byWeekIns[k] = (byWeekIns[k] || 0) + x.premium;
-    }
-  }
-  const campaign = Object.values(byIns).reduce((a, v) => a + tier(v, 100000, 4), 0);
-  const c13 = Object.values(byWeekIns).reduce((a, v) => a + tier(v, 100000, 8), 0);
-  return { canp, life, lifeCnt, damage, campaign, c13 };
-}
-async function loadPayInputs(){
-  const { data } = await sb.from('member_settings').select('value').eq('member_id', S.me.id).eq('key', 'pay').maybeSingle();
-  return data?.value || {};
-}
-function payInputsFor(all, month){ // 그 달 값이 없으면 가장 최근 달 값을 이어받음
-  const keys = Object.keys(all).filter(k => k <= month).sort();
-  return Object.assign({ commissionRate: 100, retentionRate: 100, maintenanceCanp: 0, currentBP: 0, extraAdd: 0 }, keys.length ? all[keys[keys.length - 1]] : {});
-}
-function payFor(P, inputs, payMonth){ // payMonth 에 받는 급여
-  const prod = shiftYM(payMonth, -1);
-  const s = payStats(P, prod), i = payInputsFor(inputs, prod);
-  const lifeC = s.canp * (i.commissionRate / 100) * (i.retentionRate / 100) * 0.7;
-  const dmgC = s.damage * 6.9;
-  const maint = (i.maintenanceCanp || 0) * 0.01;
-  const camp = s.campaign;                                  // 전월 적립 익월시책
-  const c13 = payStats(P, shiftYM(payMonth, -13)).c13;      // 13개월 전 적립 13회차 시책
-  const gross = lifeC + dmgC + maint + camp + c13 + (i.currentBP || 0) + (i.extraAdd || 0);
-  return { prod, s, i, lifeC, dmgC, maint, camp, c13, bp: i.currentBP || 0, extra: i.extraAdd || 0, gross, net: gross * (1 - PAY.TAX) };
-}
-async function renderPay(){
-  const box = $('payCard'); if (!box) return;
-  const [pol, inputs] = await Promise.all([
-    sb.from('policies').select('kind,insurer,premium,canp,contract_date,receipt_date,status').eq('recruiter_id', S.me.id).limit(3000),
-    loadPayInputs(),
+/* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
+const SAL_KEY = 'salary';
+async function loadSalary(force){
+  if (S.salLoaded && !force) return;
+  const [pol, st] = await Promise.all([
+    (async () => { const all = []; for (let i = 0; i < 20; i++){ const r = await sb.from('policies').select('kind,insurer,product,premium,canp,contract_date,receipt_date,status').eq('recruiter_id', S.me.id).order('id').range(i * 1000, i * 1000 + 999); if (r.error) throw r.error; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all }; })(),
+    sb.from('member_settings').select('key,value').eq('member_id', S.me.id).in('key', [SAL_KEY, 'pay']),
   ]);
-  const P = pol.data || [];
-  const thisM = ym(iso(new Date())), nextM = shiftYM(thisM, 1);
-  const nx = payFor(P, inputs, nextM), cur = payFor(P, inputs, thisM);
-  const row = (l, v) => v ? `<div class="row-b" style="font-size:13px;padding:2px 0"><span class="muted">${l}</span><span>${won(Math.round(v))}</span></div>` : '';
-  const i = payInputsFor(inputs, thisM);
-  box.innerHTML = `<div class="card"><h2>💰 다음달 예상급여 <span class="muted">${Number(nextM.slice(5))}월 지급 · ${Number(thisM.slice(5))}월 실적 기준</span></h2>
-    <div class="kpi"><div><b>${won(Math.round(nx.net))}</b><span>세후</span></div><div><b>${won(Math.round(nx.gross))}</b><span>세전</span></div><div><b>${won(Math.round(cur.net))}</b><span>이번달(${Number(thisM.slice(5))}월) 세후</span></div></div>
-    <div style="margin-top:10px">${row('생명 수당 (CANP ' + won(nx.s.canp) + ' × ' + nx.i.commissionRate + '% × ' + nx.i.retentionRate + '% × 0.7)', nx.lifeC)}${row('손보 수당 (월납 ' + won(nx.s.damage) + ' × 6.9)', nx.dmgC)}${row('익월시책', nx.camp)}${row('13회차 시책 (13개월 전 적립분)', nx.c13)}${row('유지수수료', nx.maint)}${row('BP', nx.bp)}${row('기타 조정', nx.extra)}</div>
-    ${nx.s.c13 || payStats(P, thisM).c13 ? `<div class="muted" style="font-size:12px;margin-top:4px">이번 달 새로 적립된 13회차 시책: ${won(payStats(P, thisM).c13)} → ${shiftYM(thisM, 13).replace('-', '.')} 지급</div>` : ''}
-    <details style="margin-top:8px"><summary class="muted">내 수당율·BP 입력 (${Number(thisM.slice(5))}월부터 적용, 바꾸기 전까지 계속 적용)</summary>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
-        ${[['commissionRate', '수당율(%)'], ['retentionRate', '유지수당율(%)'], ['maintenanceCanp', '유지CANP'], ['currentBP', '현재 BP'], ['extraAdd', '기타 조정']].map(([k, l]) => `<div><label>${l}</label><input id="pi_${k}" inputmode="numeric" value="${i[k] ?? ''}" /></div>`).join('')}
-      </div><button class="btn block" id="piSave" style="margin-top:8px">저장</button></details>
-    <div class="muted" style="font-size:12px;margin-top:6px">에즈 동기화된 내 계약(모집인 기준) 계약일 기준이에요. 실제 지급액과 다를 수 있어요.</div></div>`;
-  $('piSave').onclick = async () => {
-    const v = {}; for (const k of ['commissionRate', 'retentionRate', 'maintenanceCanp', 'currentBP', 'extraAdd']) v[k] = Number(String($('pi_' + k).value).replace(/[^\d.-]/g, '')) || 0;
-    const all = { ...inputs, [thisM]: v };
-    const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: 'pay', value: all });
-    if (error) return toast('저장 실패: ' + error.message);
-    toast('저장했어요'); renderPay();
+  const map = Object.fromEntries((st.data || []).map(r => [r.key, r.value]));
+  const saved = map[SAL_KEY] || { memberParams: {}, monthlyParams: {}, weeklyTargets: {} };
+  if (!map[SAL_KEY] && map.pay){ // 예전(v0.7) 입력값 옮기기
+    for (const [m, v] of Object.entries(map.pay)) saved.memberParams[`me_${m}`] = { commissionRate: v.commissionRate, retentionRate: v.retentionRate, maintenanceCanp: v.maintenanceCanp, currentBP: v.currentBP };
+  }
+  SAL.load(pol.data || [], saved); S.salLoaded = true;
+}
+async function saveSalary(){
+  const value = { memberParams: SAL.ST.memberParams, monthlyParams: SAL.ST.monthlyParams, weeklyTargets: SAL.ST.weeklyTargets };
+  const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: SAL_KEY, value });
+  if (error) toast('저장 실패: ' + error.message);
+  return !error;
+}
+async function ensureChart(){ if (!window.Chart) await loadScript('https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js'); }
+const thisYM = () => iso(new Date()).slice(0, 7);
+const brow = (l, v, total) => `<div class="breakdown-row${total ? ' total' : ''}"><span>${l}</span><span class="amt">${v}</span></div>`;
+
+/* 주차별 실적 (실적 화면) */
+async function renderWeekly(){
+  const box = $('weeklyCard'); if (!box) return;
+  await loadSalary();
+  const m = S.weekMonth || thisYM();
+  const weeks = SAL.computeWeeklyStats(SAL.ME, m);
+  const s = SAL.statsForMonth(SAL.ME, m);
+  const tg = (w) => Object.assign({ targetLifeCount: 0, targetCanp: 0, targetDamagePremium: 0 }, SAL.ST.weeklyTargets[`me_${m}_w${w}`] || {});
+  box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">📅 주차별 실적</h2><input type="month" id="wkMonth" value="${m}" style="max-width:150px" /></div>
+    <div class="kpi" style="margin-top:10px"><div><b>${won(s.premium)}</b><span>생보 월납</span></div><div><b>${won(Math.round(s.canp))}</b><span>CANP</span></div><div><b>${won(s.damage)}</b><span>손보 월납</span></div></div>
+    <div style="margin-top:10px">${weeks.map(w => { const t = tg(w.week); const pct = t.targetCanp > 0 ? Math.min(Math.round(w.lifeCanp / t.targetCanp * 100), 999) : null; return `
+      <div class="stat-box"><div class="row-b"><b>${w.week}주</b><span>${w.is3W ? '<span class="tag t-ok">3W 인정</span>' : ''} ${w.bonus13 > 0 ? `<span class="tag t-warn">13회차 800% (${esc(w.bonus13Insurer)})</span>` : ''}</span></div>
+        <div style="font-size:12px;margin-top:6px">생보 ${w.lifeCount}건 · 생보 월납 ${won(w.lifePremium)} · CANP ${won(Math.round(w.lifeCanp))}${pct != null ? ` <span class="tag t-sub">목표대비 ${pct}%</span>` : ''}</div>
+        <div style="font-size:12px;margin-top:2px">손보 ${w.damageCount}건 · 손보 월납 ${won(w.damagePremium)}</div>
+        ${w.bonus13 > 0 ? `<div style="font-size:12px;color:var(--warn);margin-top:2px">13회차 시책 보너스 ${won(w.bonus13)}</div>` : ''}
+        ${(t.targetCanp || t.targetDamagePremium || t.targetLifeCount) ? `<div class="muted" style="font-size:11px;margin-top:2px">주목표 — ${t.targetLifeCount}건 · CANP ${won(t.targetCanp)} · 손보월납 ${won(t.targetDamagePremium)}</div>` : ''}</div>`; }).join('')}</div>
+    <details style="margin-top:8px"><summary class="muted">주간 목표 설정</summary>
+      ${weeks.map(w => { const t = tg(w.week); return `<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span style="width:34px;font-size:12px;font-weight:700">${w.week}주</span>
+        <input class="wt" data-w="${w.week}" data-f="targetLifeCount" inputmode="numeric" placeholder="건수" value="${t.targetLifeCount || ''}" />
+        <input class="wt" data-w="${w.week}" data-f="targetCanp" inputmode="numeric" placeholder="CANP(만원)" value="${t.targetCanp ? t.targetCanp / 10000 : ''}" />
+        <input class="wt" data-w="${w.week}" data-f="targetDamagePremium" inputmode="numeric" placeholder="손보(만원)" value="${t.targetDamagePremium ? t.targetDamagePremium / 10000 : ''}" /></div>`; }).join('')}
+      <button class="btn block" id="wtSave" style="margin-top:8px">주간 목표 저장</button></details>
+    <div class="muted" style="font-size:11px;margin-top:6px">주차는 계약일 기준 1~7일=1주, 8~14일=2주… (급여계산기와 같아요). 3W 인정 = 그 주 1만원 이상 3건, 13회차 = 그 주 같은 보험사 손보월납 10만원↑</div></div>`;
+  $('wkMonth').onchange = (e) => { S.weekMonth = e.target.value; renderWeekly(); };
+  $('wtSave').onclick = async () => {
+    box.querySelectorAll('.wt').forEach(i => { const key = `me_${m}_w${i.dataset.w}`; const o = SAL.ST.weeklyTargets[key] || {}; const n = Number(i.value) || 0; o[i.dataset.f] = i.dataset.f === 'targetLifeCount' ? n : n * 10000; SAL.ST.weeklyTargets[key] = o; });
+    if (await saveSalary()) { toast('주간 목표를 저장했어요'); renderWeekly(); }
   };
+}
+
+/* 급여 화면 (급여계산기 '내 급여' 탭과 같은 구성) */
+const TARGET_FIELDS = [['targetLifeCount', '생보 건수 목표 (건)', 1], ['targetCanp', 'CANP 목표 (만원)', 10000], ['targetDamagePremium', '손보 월납 목표 (만원)', 10000]];
+const MEMBER_INPUT_FIELDS = [
+  ['premium', '생보 월납 (원)', true], ['canp', 'CANP (원)', true], ['commissionRate', '수당율 (%, 예: 100=100%)', false], ['retentionRate', '유지수당율 (%, 예: 100=100%)', false],
+  ['damagePremium', '손보 월납 (원)', true], ['maintenanceCanp', '유지CANP (20회차부터 1% 적용, 원)', false], ['currentBP', '현재 BP (원)', false],
+];
+async function viewSalary(){
+  const box = $('payView'); box.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  await Promise.all([loadSalary(), ensureChart()]);
+  const m = S.payMonth || thisYM();
+  const years = [...new Set([new Date().getFullYear(), ...SAL.monthsWithData().map(x => Number(x.slice(0, 4)))])].sort((a, b) => b - a);
+  const y = S.payYear || String(new Date().getFullYear());
+  box.innerHTML = `
+    <div class="card"><label style="margin-top:0">조회할 월</label><input type="month" id="payMonth" value="${m}" /></div>
+    <div class="card"><div class="row-b"><h2 style="margin:0">연간 급여 현황</h2><select id="payYear" style="max-width:110px">${years.map(v => `<option value="${v}" ${String(v) === y ? 'selected' : ''}>${v}년</option>`).join('')}</select></div>
+      <div class="result-hero" style="margin-top:12px"><div class="label" id="yrLabel"></div><div class="value" id="yrValue"></div></div>
+      <canvas id="yrChart" height="180"></canvas><div id="yrTable" style="margin-top:12px"></div></div>
+    <div id="salResult"></div>`;
+  $('payMonth').onchange = (e) => { S.payMonth = e.target.value; viewSalary(); };
+  $('payYear').onchange = (e) => { S.payYear = e.target.value; viewSalary(); };
+  // 연간
+  const monthly = []; let yn = 0, yg = 0;
+  for (let i = 1; i <= 12; i++){ const r = SAL.computeSalary(SAL.ME, `${y}-${String(i).padStart(2, '0')}`); monthly.push({ month: i, gross: r.grossSalary, net: r.netSalary }); yn += r.netSalary; yg += r.grossSalary; }
+  $('yrLabel').textContent = `${y}년 세후 합계 (세전 ${won(Math.round(yg))})`; $('yrValue').textContent = won(Math.round(yn));
+  $('yrTable').innerHTML = `<div class="scroll"><table><thead><tr><th>월</th><th class="num">세전</th><th class="num">세후</th></tr></thead><tbody>${monthly.map(x => `<tr><td>${x.month}월</td><td class="num">${won(Math.round(x.gross))}</td><td class="num">${won(Math.round(x.net))}</td></tr>`).join('')}</tbody></table></div>`;
+  if (S.yrChart) S.yrChart.destroy();
+  S.yrChart = new Chart($('yrChart'), { type: 'bar', data: { labels: monthly.map(x => x.month + '월'), datasets: [{ label: '세후 급여', data: monthly.map(x => Math.round(x.net)), backgroundColor: '#1e3f86', borderRadius: 4 }] },
+    options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { ticks: { callback: v => (v / 10000) + '만' } } } } });
+  renderSalaryResult(m);
+}
+function renderSalaryResult(m){
+  const r = SAL.computeSalary(SAL.ME, m), mi = SAL.getMemberInputs(SAL.ME, m), p = r.params;
+  const W = (n) => won(Math.round(n));
+  $('salResult').innerHTML = `
+    <div class="result-hero"><div class="label">${m} 실지급 예상액 (세후, 3.3% 원천징수 반영)</div><div class="value">${W(r.netSalary)}</div></div>
+    <div class="result-hero" style="background:linear-gradient(135deg,#1e3f86,#132651)"><div class="label">${m} 실적 그대로면 ${SAL.shiftMonth(m, 1)} 받을 급여 (세후)</div><div class="value">${W(r.nextActual.net)}</div><div class="label" style="margin-top:4px">세전 ${W(r.nextActual.gross)}</div></div>
+    <div class="card"><h2>내 실적 직접 입력</h2>
+      <div class="muted" style="font-size:12px">에즈 동기화 실적으로 기본값이 채워져 있어요. 실제 수당율·유지수당율·유지CANP·BP는 직접 확인해서 입력해 주세요.</div>
+      ${MEMBER_INPUT_FIELDS.map(([key, label, ov]) => `<label>${label}</label><input class="mi" data-k="${key}" data-ov="${ov}" inputmode="decimal" value="${Math.round(mi[key] * 100) / 100}" />
+        <div class="muted" style="font-size:11px">${ov ? `에즈 자동값: ${W(mi[key + 'Auto'])}${mi['has' + key[0].toUpperCase() + key.slice(1) + 'Override'] ? ' · <span style="color:var(--warn)">직접 수정됨</span>' : ' (자동 반영 중)'}` : '직전에 저장한 값을 이어서 사용 (매달 안 바꾸면 그대로 유지)'}</div>`).join('')}
+      <button class="btn block" id="miSave" style="margin-top:12px">저장하고 다시 계산</button>
+      <button class="btn ghost block" id="miReset" style="margin-top:8px">월납·CANP·손보월납 자동값으로 되돌리기</button></div>
+    <div class="card"><h2>이번달 실적 목표</h2>
+      ${TARGET_FIELDS.map(([key, label, unit]) => `<label>${label}</label><input class="tg" data-k="${key}" data-u="${unit}" inputmode="numeric" value="${p[key] / unit || ''}" />`).join('')}
+      <label>기타 조정 (원, 관리자 지급·공제)</label><input class="tg" data-k="extraAdd" data-u="1" inputmode="numeric" value="${p.extraAdd || ''}" />
+      <button class="btn block" id="tgSave" style="margin-top:12px">목표 저장</button>
+      <div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)"><h3 style="margin:0 0 6px">지금까지 실적 (목표 대비 잔여)</h3>
+        <canvas id="tgChart" height="150"></canvas>
+        ${brow('생보 건수', `${r.totalLifeCount}건 (잔여 ${r.remainLifeCount}건)`)}${brow('CANP', `${W(r.totalCanp)} (잔여 ${W(r.remainCanp)})`)}${brow('손보 월납', `${W(r.totalDamage)} (잔여 ${W(r.remainDamagePremium)})`)}</div>
+      <div class="result-hero" style="margin-top:16px"><div class="label">이번달 실적 목표 달성 시 익월 예상 급여 (세후)</div><div class="value">${W(r.projNetSalary)}</div></div>
+      ${brow('생명사 수당 (목표CANP 기준)', W(r.projBaseCommission))}${brow('손보 수당 (목표 손보월납 기준)', W(r.projDamageCommission))}
+      ${brow('익월 지급 시책 (13회차+익월시책, 지급시점 기준)', W(r.projPayable13 + r.projPayableDamageCampaign))}${brow('BP + 유지수수료 + 기타조정', W(mi.currentBP + r.projMaintenanceFee + p.extraAdd))}
+      ${brow('세전 합계', W(r.projGrossSalary), 1)}${brow('원천징수 3.3%', '-' + W(r.projTaxAmount))}${brow('세후 예상액', W(r.projNetSalary), 1)}</div>
+    <div class="card"><h2>급여 상세 내역 <span class="muted">(${r.productionMonth} 실적 기준)</span></h2>
+      ${brow(`생명사 수당 (${r.productionMonth} CANP×수당율 ${r.payCommissionRate}%×유지수당율 ${r.payRetentionRate}%×0.7)`, W(r.baseCommission))}
+      ${brow(`손보 수당 (${r.productionMonth} 손보월납×6.9)`, W(r.damageCommission))}${brow(`13회차 시책 지급 (${r.earnMonthFor13} 적립분)`, W(r.payable13))}
+      ${brow(`익월 시책 지급 (${r.earnMonthForDamageCampaign} 적립분)`, W(r.payableDamageCampaign))}${brow(`현재 BP (${r.productionMonth} 입력분)`, W(r.paidBP))}
+      ${brow(`유지수수료 (${r.productionMonth} 유지CANP×1%)`, W(r.maintenanceFee))}${brow('기타 조정', W(p.extraAdd))}
+      ${brow('세전 합계', W(r.grossSalary), 1)}${brow('원천징수 3.3%', '-' + W(r.taxAmount))}${brow('세후 실지급액', W(r.netSalary), 1)}
+      <div class="muted" style="font-size:11px;margin-top:8px">※ 생명사수당·손보수당·BP·유지수수료는 전월(${r.productionMonth}) 값이 이번 달에 지급돼요. 이번 달 급여가 이상하면 전월로 바꿔서 수당율·BP를 확인해 보세요.</div></div>
+    <div class="card"><h2>이번 달 새로 적립된 시책</h2>
+      <div class="muted" style="font-size:12px">자동계산이 기본이고, 실제와 다르면 직접 고쳐서 저장할 수 있어요. 아래 지급 시점에 지급돼요.</div>
+      <label>13회차 적립 (${m} → ${SAL.shiftMonth(m, SAL.WEEK13_PAY_DELAY)} 지급 예정)</label><input id="ov13" inputmode="numeric" value="${r.earned13ThisMonth}" />
+      <div class="muted" style="font-size:11px">자동계산값: ${W(r.earned13Auto)}${r.has13Override ? ' · <span style="color:var(--warn)">직접 수정됨</span>' : ''}</div>
+      <label>익월 시책 적립 (${m} → ${SAL.shiftMonth(m, SAL.DAMAGE_CAMPAIGN_PAY_DELAY)} 지급 예정)</label><input id="ovDmg" inputmode="numeric" value="${r.earnedDamageCampaignThisMonth}" />
+      <div class="muted" style="font-size:11px">자동계산값: ${W(r.earnedDamageCampaignAuto)}${r.hasDmgOverride ? ' · <span style="color:var(--warn)">직접 수정됨</span>' : ''}</div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="ovSave" style="flex:1">이 값으로 저장</button><button class="btn ghost" id="ovReset" style="flex:1">자동계산으로</button></div></div>
+    <div class="card"><h2>시책 적립·지급 누적 현황</h2><div id="campHist"></div></div>`;
+  // 누적 현황
+  const hist = SAL.campaignHistory(m);
+  $('campHist').innerHTML = hist.length ? `<div class="muted" style="font-size:11px;margin-bottom:6px">누적 칸은 적립됐지만 아직 지급되지 않은 잔액이에요. 지급되면 자동으로 빠져요.</div><div class="scroll"><table><thead><tr><th>적립월</th><th class="num">13회차</th><th>지급월</th><th class="num">익월시책</th><th>지급월</th><th class="num">13회차 잔액</th><th class="num">익월 잔액</th></tr></thead><tbody>${hist.map(h => `<tr><td>${h.month}</td><td class="num">${W(h.e13)}</td><td>${h.pay13Month}${h.paid13 ? ' <span class="tag t-sub">지급됨</span>' : ''}</td><td class="num">${W(h.eDmg)}</td><td>${h.payDmgMonth}${h.paidDmg ? ' <span class="tag t-sub">지급됨</span>' : ''}</td><td class="num">${W(h.bal13)}</td><td class="num">${W(h.balDmg)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">시책 적립 내역이 없어요.</div>';
+  // 목표 달성 차트
+  const pct = (a, t) => t > 0 ? Math.round(a / t * 100) : 0;
+  const ach = [pct(r.totalLifeCount, p.targetLifeCount), pct(r.totalCanp, p.targetCanp), pct(r.totalDamage, p.targetDamagePremium)];
+  if (S.tgChart) S.tgChart.destroy();
+  S.tgChart = new Chart($('tgChart'), { type: 'bar', data: { labels: ['생보건수', 'CANP', '손보월납'], datasets: [{ data: ach.map(v => Math.min(v, 100)), raw: ach, backgroundColor: ach.map((v, i) => v >= 100 ? '#149a63' : ['#0d1220', '#1e3f86', '#e0982d'][i]), borderRadius: 4 }] },
+    options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.dataset.raw[c.dataIndex] + '% 달성' } } }, scales: { x: { min: 0, max: 100, ticks: { stepSize: 25, callback: v => v + '%' } } } } });
+  // 저장들
+  const key = `me_${m}`;
+  $('miSave').onclick = async () => {
+    const o = Object.assign({}, SAL.ST.memberParams[key] || {});
+    document.querySelectorAll('.mi').forEach(i => { const v = Number(String(i.value).replace(/[^\d.-]/g, '')) || 0; if (i.dataset.ov === 'true') o[i.dataset.k + 'Override'] = v; else o[i.dataset.k] = v; });
+    SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('저장했어요'); viewSalary(); }
+  };
+  $('miReset').onclick = async () => { const o = Object.assign({}, SAL.ST.memberParams[key] || {}); delete o.premiumOverride; delete o.canpOverride; delete o.damagePremiumOverride; SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('자동값으로 되돌렸어요'); viewSalary(); } };
+  $('tgSave').onclick = async () => {
+    const o = Object.assign({}, SAL.ST.monthlyParams[key] || {});
+    document.querySelectorAll('.tg').forEach(i => { o[i.dataset.k] = (Number(String(i.value).replace(/[^\d.-]/g, '')) || 0) * (Number(i.dataset.u) || 1); });
+    SAL.ST.monthlyParams[key] = o; if (await saveSalary()) { toast('목표를 저장했어요'); viewSalary(); }
+  };
+  $('ovSave').onclick = async () => { const o = Object.assign({}, SAL.ST.memberParams[key] || {}); o.earned13Override = Number($('ov13').value) || 0; o.earnedDamageCampaignOverride = Number($('ovDmg').value) || 0; SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('시책 적립액을 저장했어요'); viewSalary(); } };
+  $('ovReset').onclick = async () => { const o = Object.assign({}, SAL.ST.memberParams[key] || {}); delete o.earned13Override; delete o.earnedDamageCampaignOverride; SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('자동계산으로 되돌렸어요'); viewSalary(); } };
 }
 
 /* 썸머·윈터 등 시즌 트래커 (관리자가 기준안 입력) */
@@ -873,7 +954,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.8</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.9</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
