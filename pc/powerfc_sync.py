@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+"""에즈 계약 목록 → 파워지점 FC 앱 (총무 PC 전용).
+
+az.py 가 에즈에서 읽은 표를 받아서 앱 데이터베이스에 넣는다.
+- 동기화 권한이 있는 계정(총무·운영자)으로 로그인해야 한다. 처음 한 번만 사번·비밀번호를 묻고,
+  비밀번호는 저장하지 않는다(로그인 유지 토큰만 out/pf_session.json 에 저장, 깃허브에 안 올라감).
+- 넣는 것: 보험사·증권번호·종류·상품·보험료·CANP·계약일·접수일·상태·납입회차·최종납입월·계약자 이름·모집인·담당FC
+- 넣지 않는 것: 연락처, 주민번호, 계좌, 병력
+"""
+import json, re, getpass, datetime, urllib.request, urllib.error
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "out"
+CFG = HERE / "pf_config.json"
+SESSION = OUT / "pf_session.json"
+DEFAULT = {"url": "https://kiyirpyqcophryhzdsfy.supabase.co", "key": "sb_publishable_mUZoWEQwlUGdMKGoOdV7Cw_Clzlg6iQ"}
+ID_DOMAIN = "powerfc.app"
+
+
+def say(m):
+    print(m, flush=True)
+
+
+def cfg():
+    d = dict(DEFAULT)
+    if CFG.exists():
+        d.update(json.loads(CFG.read_text(encoding="utf-8")))
+    return d
+
+
+def http(method, path, body=None, token=None):
+    c = cfg()
+    hdr = {"apikey": c["key"], "Content-Type": "application/json", "Authorization": "Bearer " + (token or c["key"])}
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(c["url"].rstrip("/") + path, data=data, method=method, headers=hdr)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            t = r.read().decode("utf-8")
+            return json.loads(t) if t.strip() else None
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"{e.code} {e.read().decode('utf-8', 'replace')[:300]}")
+
+
+def save_session(s):
+    OUT.mkdir(exist_ok=True)
+    SESSION.write_text(json.dumps({"refresh_token": s["refresh_token"]}), encoding="utf-8")
+
+
+def login():
+    """저장된 로그인 유지 토큰 → 없거나 만료면 사번·비밀번호 입력"""
+    if SESSION.exists():
+        try:
+            rt = json.loads(SESSION.read_text(encoding="utf-8"))["refresh_token"]
+            s = http("POST", "/auth/v1/token?grant_type=refresh_token", {"refresh_token": rt})
+            save_session(s)
+            return s["access_token"]
+        except Exception:
+            say("앱 로그인이 만료됐어요. 다시 로그인할게요.")
+    say("[파워지점 앱] 동기화 권한이 있는 계정으로 로그인 (처음 한 번만)")
+    emp = input("  사원번호: ").strip()
+    pw = getpass.getpass("  비밀번호(화면에 안 보여요): ")
+    email = re.sub(r"[^0-9a-z]", "", emp.lower()) + "@" + ID_DOMAIN
+    s = http("POST", "/auth/v1/token?grant_type=password", {"email": email, "password": pw})
+    save_session(s)
+    return s["access_token"]
+
+
+def _n(s):
+    return re.sub(r"\s+", "", str(s or ""))
+
+
+def col(headers, *names):
+    hs = [_n(h) for h in headers]
+    for nm in names:
+        if _n(nm) in hs:
+            return hs.index(_n(nm))
+    for nm in names:
+        for i, h in enumerate(hs):
+            if _n(nm) in h:
+                return i
+    return None
+
+
+def to_int(s):
+    v = re.sub(r"[^\d]", "", str(s or ""))
+    return int(v) if v else None
+
+
+KIND = {"생보": "life", "장기": "damage", "자동차": "auto", "일반": "general"}
+STATUS = {"해약": "해지"}
+
+
+def months_diff(a, b):  # 'YYYY-MM' → 개월 차이
+    ya, ma = int(a[:4]), int(a[5:7]); yb, mb = int(b[:4]), int(b[5:7])
+    return (yb - ya) * 12 + (mb - ma)
+
+
+def build_rows(headers, rows, products=None, match_product=None, today=None):
+    today = today or datetime.date.today()
+    cur = today.strftime("%Y-%m")
+    c = {k: col(headers, *v) for k, v in dict(
+        rec=("모집인",), own=("담당 FC", "담당FC"), ins=("보험사", "제휴사"), no=("증권번호",), kind=("계약종류",),
+        prod=("보험상품", "상품명"), prem=("보험료",), canp=("CANP",), date=("계약일자", "계약일"), who=("계약자",),
+        paid=("납입회차",), last=("최종납일월", "최종납입월"), stat=("계약상태",), recv=("접수일",)).items()}
+    need = [k for k in ("rec", "ins", "no", "kind", "prem", "date", "stat") if c[k] is None]
+    if need:
+        raise ValueError(f"앱 동기화: 필요한 칸을 못 찾았어요 {need}")
+    get = lambda r, k: (r[c[k]].strip() if c[k] is not None and c[k] < len(r) else "")
+    out, seen, rate_used = [], set(), 0
+    for r in rows:
+        d = re.match(r"\d{4}-\d{2}-\d{2}", get(r, "date"))
+        no, ins = get(r, "no"), get(r, "ins")
+        if not d or not no or not ins or (ins, no) in seen:
+            continue
+        seen.add((ins, no))
+        kind = KIND.get(get(r, "kind"), "general")
+        prem = to_int(get(r, "prem")) or 0
+        canp = to_int(get(r, "canp")) or 0
+        src = "az" if canp > 0 else "none"
+        if kind == "life" and canp == 0 and prem > 0 and products and match_product:
+            p, _amb = match_product(get(r, "prod"), d.group(0)[:7], products)
+            if p:
+                canp = round(prem * float(p.get("rate") or 100) / 100); src = "rate"; rate_used += 1
+        recv = re.match(r"\d{4}-\d{2}-\d{2}", get(r, "recv"))
+        status = STATUS.get(get(r, "stat"), get(r, "stat"))
+        last = get(r, "last")[:7] if re.match(r"\d{4}-\d{2}", get(r, "last")) else None
+        unpaid = 0
+        if status == "정상" and last and kind in ("life", "damage"):
+            unpaid = max(0, months_diff(last, cur) - 1)   # 지난달까지 못 낸 달 수 (이번 달은 이체일 전일 수 있어 제외)
+        out.append(dict(insurer=ins, policy_no=no, kind=kind, product=get(r, "prod")[:120], premium=prem, canp=canp,
+                        canp_source=src, contract_date=d.group(0), receipt_date=(recv.group(0) if recv else d.group(0)),
+                        status=status, paid_count=to_int(get(r, "paid")), last_paid_month=last, unpaid_count=unpaid,
+                        recruiter=get(r, "rec"), owner=get(r, "own") or get(r, "rec"), contractor=get(r, "who")))
+    return out, rate_used
+
+
+def push(headers, rows, products=None, match_product=None):
+    data, rate_used = build_rows(headers, rows, products, match_product)
+    if not data:
+        say("[파워지점 앱] 넣을 계약이 없어요."); return
+    token = login()
+    ins = upd = 0; unknown = {}
+    for i in range(0, len(data), 300):  # 300건씩 나눠서
+        res = http("POST", "/rest/v1/rpc/sync_policies", {"p_rows": data[i:i + 300]}, token)
+        ins += res.get("inserted", 0); upd += res.get("updated", 0)
+        for k, v in (res.get("unknown_names") or {}).items():
+            unknown[k] = unknown.get(k, 0) + v
+    say(f"✅ [파워지점 앱] 계약 {len(data)}건 반영 (새로 {ins} · 갱신 {upd}{f' · CANP 환산율표 계산 {rate_used}' if rate_used else ''})")
+    if unknown:
+        top = sorted(unknown.items(), key=lambda x: -x[1])[:15]
+        say("   앱에 가입 안 했거나 이름이 달라 연결 못 한 모집인: " + ", ".join(f"{k}({v})" for k, v in top))
+        say("   → 그 FC가 가입하면 다음 동기화 때 자동으로 연결돼요. 이름이 다르면 팀원 관리에서 '에즈 이름'을 맞춰 주세요.")
