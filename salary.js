@@ -16,7 +16,7 @@
     ST.base = (policies || []).filter(p => ['정상', '미결'].includes(p.status) && (p.contract_date || p.receipt_date) && ['life', 'damage'].includes(p.kind)).map(p => {
       const d = p.contract_date || p.receipt_date; const prem = Number(p.premium) || 0;
       return { memberId: ME, month: d.slice(0, 7), week: Math.min(5, Math.ceil(Number(d.slice(8, 10)) / 7)), type: p.kind, premium: prem,
-        rate: p.kind === 'life' && prem > 0 ? (Number(p.canp) || 0) / prem * 100 : 100, insurer: p.insurer, product: p.product, date: d };
+        rate: p.kind === 'life' && prem > 0 ? (Number(p.canp) || 0) / prem * 100 : 100, insurer: p.insurer, product: p.product, date: d, contractor: p.contractor_name || '' };
     });
     ST.contracts = ST.withExp ? ST.base.concat(ST.exp) : ST.base;
     ST.memberParams = (saved && saved.memberParams) || {};
@@ -90,13 +90,72 @@
     };
   }
   function getCampaignOverrides(memberId, monthStr) { return ST.memberParams[k(monthStr)] || {}; }
-  function earned13Auto(memberId, monthStr) { return total13Bonus(memberId, monthStr); }
+  /* ---- 보험사 시책 (총무·운영자가 등록) ----
+     등록된 시책이 있는 보험사·달은 시책대로, 없으면 예전 기본 가정(익월 400%·주간 13회차 800%)으로 계산 */
+  ST.incentives = [];
+  ST.myName = '';
+  const nIns = (s) => String(s || '').replace(/\s/g, '').replace(/(주식회사|\(주\))/g, '');
+  const insOk = (cIns, ins) => !ins || nIns(cIns).includes(nIns(ins)) || nIns(ins).includes(nIns(cIns));
+  const ymOf = (d) => String(d).slice(0, 7);
+  function setIncentives(list, myName) { ST.incentives = (list || []).filter(x => x.active !== false); ST.myName = myName || ''; }
+  function incContracts(inc, from, to) {
+    const cfg = inc.config || {}; const kinds = cfg.kinds && cfg.kinds.length ? cfg.kinds : ['damage'];
+    const incl = (cfg.incl || []).filter(Boolean), excl = (cfg.excl || []).filter(Boolean);
+    const self = String(ST.myName || '').replace(/\s/g, '');
+    return ST.contracts.filter(c => kinds.includes(c.type) && c.date >= from && c.date <= to && insOk(c.insurer, inc.insurer)
+      && (!incl.length || incl.some(k => String(c.product || '').includes(k)))
+      && !excl.some(k => String(c.product || '').includes(k))
+      && !(cfg.excl_self && self && String(c.contractor || '').replace(/\s/g, '') === self));
+  }
+  // 건당 한도: caps=[{kw:'', cap:300000},{kw:'덴탈', cap:100000},{kw:'무해지', cap:0}] — 상품명에 맞는 첫 규칙(빈 kw는 기본), cap 0 = 한도 없음
+  function amtOf(c, cfg) {
+    const p = Number(c.premium) || 0; const caps = cfg.caps || []; if (!caps.length) return p;
+    const r = caps.find(x => x.kw && String(c.product || '').includes(x.kw)) || caps.find(x => !x.kw);
+    return r && r.cap > 0 ? Math.min(p, r.cap) : p;
+  }
+  function tierPay(cfg, amt) { // 구간표: 넘은 구간 중 가장 높은 것 / 없으면 rate% × 실적
+    const t = (cfg.tiers || []).slice().sort((a, b) => a.min - b.min);
+    if (t.length) { let p = 0, hit = null; for (const x of t) if (amt >= x.min) { p = x.pay; hit = x; } return { pay: p, hit, next: t.find(x => amt < x.min) || null }; }
+    const r = Number(cfg.rate) || 0; return { pay: Math.round(amt * r / 100), hit: null, next: null };
+  }
+  function incResult(inc) { // 내 실적·시상금·다음 구간
+    const cfg = inc.config || {};
+    if (inc.kind === 'streak') {
+      const parts = (cfg.parts || []).map(pt => incContracts(inc, pt.from, pt.to).reduce((s, c) => s + amtOf(c, cfg), 0));
+      const st = (cfg.stiers || []).slice().sort((a, b) => a.pay - b.pay);
+      let hit = null; for (const t of st) if (t.req.every((r, i) => (parts[i] || 0) >= r)) hit = t;
+      const next = st.find(t => !t.req.every((r, i) => (parts[i] || 0) >= r)) || null;
+      return { amt: parts.reduce((a, b) => a + b, 0), parts, pay: hit ? hit.pay : 0, hit, next };
+    }
+    const amt = incContracts(inc, inc.period_from, inc.period_to).reduce((s, c) => s + amtOf(c, cfg), 0);
+    return { amt, ...tierPay(cfg, amt) };
+  }
+  function incDelay(inc) { return inc.kind === 'w13' ? WEEK13_PAY_DELAY : DAMAGE_CAMPAIGN_PAY_DELAY; }
+  function incPayMonth(inc) { return (inc.config && inc.config.pay_month) || shiftMonth(ymOf(inc.period_to), incDelay(inc)); }
+  function incEarnMonth(inc) { return shiftMonth(incPayMonth(inc), -incDelay(inc)); }   // 급여계산기 방식: 적립월 + 지연 = 지급월
+  function incCovered(kind, ins, monthStr) { // 이 달 이 보험사에 등록된 시책이 있나 (있으면 기본 가정 안 씀)
+    return ST.incentives.some(x => x.kind === kind && ymOf(x.period_from) <= monthStr && ymOf(x.period_to) >= monthStr && insOk(ins, x.insurer));
+  }
+  function earned13Auto(memberId, monthStr) {
+    const reg = ST.incentives.filter(x => x.kind === 'w13' && incEarnMonth(x) === monthStr).reduce((s, x) => s + incResult(x).pay, 0);
+    const base = computeWeeklyStats(memberId, monthStr).reduce((s, w) => s + Object.entries(w.byInsurer)
+      .filter(([ins]) => !incCovered('w13', ins, monthStr)).reduce((a, [, amt]) => a + tieredBonus(amt, WEEK_13_THRESHOLD, WEEK_13_MULTIPLIER), 0), 0);
+    return reg + base;
+  }
   function earnedDamageCampaignAuto(memberId, monthStr) {
-    const list = ST.contracts.filter(c => c.memberId === memberId && c.month === monthStr && c.type === 'damage' && isCountable(c));
+    const reg = ST.incentives.filter(x => x.kind === 'next' && incEarnMonth(x) === monthStr).reduce((s, x) => s + incResult(x).pay, 0);
+    const list = ST.contracts.filter(c => c.memberId === memberId && c.month === monthStr && c.type === 'damage' && isCountable(c) && !incCovered('next', c.insurer, monthStr));
     const byInsurer = {};
     for (const c of list) { const ins = c.insurer || '(미입력)'; byInsurer[ins] = (byInsurer[ins] || 0) + Number(c.premium); }
     let bonus = 0; for (const amt of Object.values(byInsurer)) bonus += tieredBonus(amt, MONTH_CAMPAIGN_THRESHOLD, MONTH_CAMPAIGN_MULTIPLIER);
-    return bonus;
+    return reg + bonus;
+  }
+  function streakPayFor(monthStr) { return ST.incentives.filter(x => x.kind === 'streak' && incPayMonth(x) === monthStr).reduce((s, x) => s + incResult(x).pay, 0); }
+  function incentiveStatus(today) { // 지금 진행 중이거나 끝난 지 2주 안 된 시책
+    const t0 = new Date(today); const lo = new Date(t0); lo.setDate(lo.getDate() - 14);
+    const lim = lo.toISOString().slice(0, 10);
+    return ST.incentives.filter(x => x.period_to >= lim && x.period_from <= today)
+      .map(x => ({ inc: x, ...incResult(x), payMonth: incPayMonth(x) })).sort((a, b) => a.inc.period_to.localeCompare(b.inc.period_to));
   }
   function earned13ForMonth(memberId, monthStr) { const ov = getCampaignOverrides(memberId, monthStr).earned13Override; return hasVal(ov) ? ov : earned13Auto(memberId, monthStr); }
   function earnedDamageCampaignForMonth(memberId, monthStr) { const ov = getCampaignOverrides(memberId, monthStr).earnedDamageCampaignOverride; return hasVal(ov) ? ov : earnedDamageCampaignAuto(memberId, monthStr); }
@@ -118,14 +177,16 @@
     const has13Override = hasVal(ov.earned13Override), hasDmgOverride = hasVal(ov.earnedDamageCampaignOverride);
     const earnMonthFor13 = shiftMonth(monthStr, -WEEK13_PAY_DELAY), earnMonthForDamageCampaign = shiftMonth(monthStr, -DAMAGE_CAMPAIGN_PAY_DELAY);
     const payable13 = earned13ForMonth(memberId, earnMonthFor13), payableDamageCampaign = earnedDamageCampaignForMonth(memberId, earnMonthForDamageCampaign);
-    const grossSalary = baseCommission + damageCommission + payable13 + payableDamageCampaign + paidBP + maintenanceFee + p.extraAdd;
+    const payableStreak = streakPayFor(monthStr);
+    const grossSalary = baseCommission + damageCommission + payable13 + payableDamageCampaign + payableStreak + paidBP + maintenanceFee + p.extraAdd;
     const taxAmount = grossSalary * TAX_RATE, netSalary = grossSalary - taxAmount;
     const projBaseCommission = p.targetCanp * (mi.commissionRate / 100) * (mi.retentionRate / 100) * 0.7;
     const projDamageCommission = p.targetDamagePremium * 6.9;
     const projMaintenanceFee = mi.maintenanceCanp * 0.01;
     const projPayable13 = earned13ForMonth(memberId, shiftMonth(monthStr, 1 - WEEK13_PAY_DELAY));
     const projPayableDamageCampaign = earnedDamageCampaignForMonth(memberId, shiftMonth(monthStr, 1 - DAMAGE_CAMPAIGN_PAY_DELAY));
-    const projGrossSalary = projBaseCommission + projDamageCommission + projPayable13 + projPayableDamageCampaign + mi.currentBP + projMaintenanceFee + p.extraAdd;
+    const projPayableStreak = streakPayFor(shiftMonth(monthStr, 1));
+    const projGrossSalary = projBaseCommission + projDamageCommission + projPayable13 + projPayableDamageCampaign + projPayableStreak + mi.currentBP + projMaintenanceFee + p.extraAdd;
     const projTaxAmount = projGrossSalary * TAX_RATE, projNetSalary = projGrossSalary - projTaxAmount;
     // (추가) 지금까지 실적 그대로 다음 달에 받을 급여 — 목표 대신 실제 실적 기준
     const nextActual = computeNext(memberId, monthStr);
@@ -134,12 +195,12 @@
       earned13ThisMonth, earnedDamageCampaignThisMonth, earned13Auto: earned13AutoVal, earnedDamageCampaignAuto: earnedDamageCampaignAutoVal, has13Override, hasDmgOverride,
       payable13, payableDamageCampaign, earnMonthFor13, earnMonthForDamageCampaign, grossSalary, taxAmount, netSalary,
       projBaseCommission, projDamageCommission, projMaintenanceFee, projPayable13, projPayableDamageCampaign, projGrossSalary, projTaxAmount, projNetSalary,
-      nextActual, params: p, memberInputs: mi };
+      payableStreak, projPayableStreak, nextActual, params: p, memberInputs: mi };
   }
   function computeNext(memberId, monthStr) { // 이번 달 실적이 이대로면 다음 달 급여
     const mi = getMemberInputs(memberId, monthStr); const p = getParams(memberId, shiftMonth(monthStr, 1));
     const g = mi.canp * (mi.commissionRate / 100) * (mi.retentionRate / 100) * 0.7 + mi.damagePremium * 6.9 + mi.maintenanceCanp * 0.01 + mi.currentBP
-      + earned13ForMonth(memberId, shiftMonth(monthStr, 1 - WEEK13_PAY_DELAY)) + earnedDamageCampaignForMonth(memberId, monthStr) + (p.extraAdd || 0);
+      + earned13ForMonth(memberId, shiftMonth(monthStr, 1 - WEEK13_PAY_DELAY)) + earnedDamageCampaignForMonth(memberId, monthStr) + streakPayFor(shiftMonth(monthStr, 1)) + (p.extraAdd || 0);
     return { gross: g, net: g * (1 - TAX_RATE) };
   }
   function monthsWithData() {
@@ -164,6 +225,6 @@
     return rows;
   }
   function useExpected(on) { ST.withExp = !!on; ST.contracts = on ? (ST.base || []).concat(ST.exp || []) : (ST.base || []); }
-  root.SAL = { ST, ME, load, useExpected, statsForMonth, computeWeeklyStats, computeSalary, getMemberInputs, getParams, shiftMonth, monthsWithData, campaignHistory,
+  root.SAL = { ST, ME, load, useExpected, setIncentives, incResult, incCovered, incentiveStatus, incPayMonth, tierPay, statsForMonth, computeWeeklyStats, computeSalary, getMemberInputs, getParams, shiftMonth, monthsWithData, campaignHistory,
     WEEK13_PAY_DELAY, DAMAGE_CAMPAIGN_PAY_DELAY };
 })(typeof window !== 'undefined' ? window : globalThis);
