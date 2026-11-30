@@ -664,7 +664,7 @@ async function buildFormPdf(t, v, filename){
   if (!window.fontkit) await loadScript('https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js');
   S.krFont = S.krFont || await (await fetch('https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/nanumgothic/NanumGothic-Regular.ttf')).arrayBuffer();
   const doc = await PDFLib.PDFDocument.load(await (await fetch(t.file)).arrayBuffer()); doc.registerFontkit(fontkit);
-  const font = await doc.embedFont(S.krFont, { subset: true });
+  const font = await doc.embedFont(S.krFont, { subset: false });   // subset:true 는 NanumGothic 글자가 빠지는 버그
   for (const [k, pos] of Object.entries(t.fields)) { if (!v[k]) continue; const P = doc.getPage(pos[2] || 0); P.drawText(String(v[k]), { x: pos[0], y: P.getHeight() - pos[1], size: t.size || 10, font }); }
   return deliverPdf(await doc.save(), filename);
 }
@@ -823,7 +823,7 @@ async function buildClaimPdf(t, r, v, d){
   S.krFont = S.krFont || await (await fetch('https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/nanumgothic/NanumGothic-Regular.ttf')).arrayBuffer();
   const src = await (await fetch(t.file)).arrayBuffer();
   const doc = await PDFLib.PDFDocument.load(src); doc.registerFontkit(fontkit);
-  const font = await doc.embedFont(S.krFont, { subset: true });
+  const font = await doc.embedFont(S.krFont, { subset: false });   // subset:true 는 NanumGothic 글자가 빠지는 버그
   const pg = doc.getPage(0); const H = pg.getHeight(); const sz = t.size || 9;
   const pgOf = (i) => doc.getPage(i || 0);
   const put = (k, text, size) => { const pos = t.fields[k]; if (!pos || !text) return;
@@ -1553,7 +1553,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.4</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.5</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
