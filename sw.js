@@ -1,5 +1,5 @@
 // 파워지점 FC 서비스워커: 화면 파일만 저장(오프라인용), 데이터(Supabase)는 절대 저장하지 않음
-const VERSION = 'powerfc-v2.7.1';
+const VERSION = 'powerfc-v2.8';
 const SHELL = ['./', 'index.html', 'app.js', 'insurers.js', 'forms.js', 'health.js', 'salary.js', 'install.js', 'manifest.json', 'favicon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -11,4 +11,20 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(req).then(res => { if (res.ok) { const c = res.clone(); caches.open(VERSION).then(x => x.put(req, c)); } return res; })
       .catch(() => caches.match(req).then(r => r || caches.match('index.html'))));
   }
+});
+
+// 폰 알림 (랭킹 등)
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: '파워지점', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || '파워지점', {
+    body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || './' },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) { if (c.url.includes('/power-fc/') && 'focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
+    return self.clients.openWindow(url);
+  }));
 });

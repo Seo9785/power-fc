@@ -70,6 +70,11 @@ async function route(){
   await loadMe();
   if (!S.me) return renderSignupProfile();
   if (!S.me.active) return renderPending();
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('tab')){ S.tab = qs.get('tab');
+    if (qs.get('week')){ S.period = 'pick'; S.pick = { unit: 'week', date: qs.get('week'), from: qs.get('week'), to: qs.get('week') }; S.rankView = 'fc'; }
+    if (qs.get('month')){ S.period = 'pick'; S.pick = { unit: 'month', date: qs.get('month') + '-01', from: qs.get('month') + '-01', to: qs.get('month') + '-01' }; S.rankView = 'fc'; }
+    history.replaceState(null, '', location.pathname); }
   renderShell();
 }
 
@@ -295,7 +300,7 @@ async function viewHome(){
     <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2></div>
       ${kpi([[mine[3].cnt, '건수'], [won(mine[3].cmip), 'CMIP'], [won(mine[3].canp), 'CANP']])}${exNote(3)}</div>
     <div class="note">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일). 예상 계약은 나만 보이고 랭킹·시상 집계에는 들어가지 않아요.<br>마지막 동기화 <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  bindTop(); renderIncentives(); renderExpected(); renderWeekly();
+  bindTop(); renderIncentives(); renderExpected(); renderWeekly(); pushPrompt();
 }
 
 /* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
@@ -1019,12 +1024,17 @@ async function viewRank(){
       <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${S.period === 'pick' ? pickHtml() : ''}
       <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준</div></div>
+      <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준 <span id="snapTag"></span></div></div>
     <div class="card" id="rankBody"><div class="empty">불러오는 중…</div></div>`;
   v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; viewRank(); });
   v.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.rankView = b.dataset.v; viewRank(); });
   if (S.period === 'pick') bindPick(viewRank);
   const body = $('rankBody');
+  if (rg.kind === 'month' || rg.kind === 'week') sb.from('rank_snapshots').select('kind,created_at').eq('period_from', rg.from).then(({ data }) => {
+    const f = (data || []).find(x => x.kind === 'monthly_final'), m = (data || []).find(x => x.kind === (rg.kind === 'week' ? 'weekly' : 'monthly'));
+    const el = $('snapTag'); if (!el) return;
+    el.innerHTML = f ? `<span class="tag t-ok">확정 ${new Date(f.created_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : m ? `<span class="tag t-sub">발표 ${new Date(m.created_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : '';
+  });
   if (S.rankView === 'sm'){
     const { data } = await sb.rpc('perf_team', { p_from: rg.from, p_to: rg.to });
     const rows = (data || []).sort((a, b) => b.canp - a.canp || b.cnt - a.cnt);
@@ -1431,6 +1441,64 @@ async function viewIncAdmin(box){
 }
 
 /* 내 정보 */
+/* 폰 알림 (웹 푸시) — 매주 화 12시 위클리 · 매월 1일 12시 먼슬리 · 15일 확정 */
+const PUSH_FN = SUPABASE_URL + '/functions/v1/rank-notify';
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+const b64u = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+async function pushState(){
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { can: false, why: isIOS() && !isStandalone() ? 'ios-home' : 'unsupported' };
+  const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
+  return { can: true, perm: Notification.permission, sub };
+}
+async function pushOn(){
+  const st = await pushState(); if (!st.can) return toast(st.why === 'ios-home' ? '아이폰은 먼저 홈 화면에 추가한 앱에서 켜 주세요' : '이 브라우저는 알림을 지원하지 않아요');
+  const perm = await Notification.requestPermission(); if (perm !== 'granted') return toast('알림이 거부돼 있어요. 폰 설정 → 알림에서 허용해 주세요');
+  let key = (await sb.rpc('push_public_key')).data;
+  if (!key){ const r = await fetch(PUSH_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY }, body: JSON.stringify({ action: 'init' }) }).then(r => r.json()).catch(() => ({})); key = r.publicKey; }
+  if (!key) return toast('알림 서버 준비가 아직 안 됐어요');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+  const j = sub.toJSON();
+  const { error } = await sb.from('push_subs').upsert({ member_id: S.me.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' });
+  if (error) return toast('등록 실패: ' + error.message);
+  toast('이 폰에서 알림을 받아요'); renderPushCard();
+}
+async function pushOff(){
+  const st = await pushState(); if (st.sub){ await sb.from('push_subs').delete().eq('endpoint', st.sub.endpoint); await st.sub.unsubscribe().catch(() => {}); }
+  toast('이 폰 알림을 껐어요'); renderPushCard();
+}
+async function pushTest(){
+  const { data } = await sb.auth.getSession();
+  const r = await fetch(PUSH_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + data.session.access_token }, body: JSON.stringify({ action: 'test' }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+  toast(r.error ? '실패: ' + r.error : r.ok ? '테스트 알림을 보냈어요' : '보낼 폰이 없어요 — 알림을 먼저 켜 주세요');
+}
+async function renderPushCard(){
+  const box = $('pushCard'); if (!box) return;
+  const st = await pushState(); const on = st.can && st.perm === 'granted' && st.sub;
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>폰 알림</h2><span class="tag ${on ? 't-ok' : 't-sub'}">${on ? '켜짐' : '꺼짐'}</span></div>
+    <div class="foot" style="margin-top:0">매주 화 12시 위클리 랭킹 · 매월 1일 12시 지난달 먼슬리 · 15일 12시 먼슬리 확정(반송·철회 반영)</div>
+    ${!st.can ? `<div class="exp-note" style="margin-top:10px">${st.why === 'ios-home' ? '아이폰은 Safari 공유 버튼 → <b>홈 화면에 추가</b>한 뒤, 홈 화면의 파워지점 앱에서 켤 수 있어요 (iOS 16.4 이상).' : '이 브라우저는 알림을 지원하지 않아요. 크롬이나 홈 화면 앱에서 열어 주세요.'}</div>`
+      : on ? `<div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="pTest" style="flex:1">테스트 알림</button><button class="btn ghost" id="pOff" style="flex:1">이 폰 알림 끄기</button></div>`
+      : `<button class="btn block" id="pOn">이 폰에서 알림 받기</button>${st.perm === 'denied' ? '<div class="err">알림이 차단돼 있어요. 폰 설정 → 앱/사이트 알림에서 허용해 주세요.</div>' : ''}`}</div>`;
+  if ($('pOn')) $('pOn').onclick = pushOn;
+  if ($('pOff')) $('pOff').onclick = pushOff;
+  if ($('pTest')) $('pTest').onclick = pushTest;
+}
+
+async function pushPrompt(){ // 알림 안 켠 사람에게 한 번 안내 (닫으면 다시 안 뜸)
+  try { if (!mine() || localStorage.getItem('pf_push_nag')) return; } catch (_) { return; }
+  const st = await pushState(); if (!st.can || st.sub || st.perm === 'denied') return;
+  const v = $('view'); if (!v || $('pushNag')) return;
+  const el = document.createElement('div'); el.className = 'card'; el.id = 'pushNag';
+  el.innerHTML = `<div class="row-b"><b>랭킹 알림 받기</b><button class="icon-btn" id="pnX" aria-label="닫기">${ic('x')}</button></div>
+    <div class="foot" style="margin-top:4px">매주 화 12시 위클리 · 매월 1일 먼슬리 · 15일 확정 순위를 폰 알림으로 받아요.</div><button class="btn block" id="pnOn" style="margin-top:10px">알림 켜기</button>`;
+  const top = v.querySelector('.home-top'); (top ? top.nextSibling : v.firstChild) ? v.insertBefore(el, top ? top.nextSibling : v.firstChild) : v.appendChild(el);
+  $('pnX').onclick = () => { try { localStorage.setItem('pf_push_nag', '1'); } catch (_) {} el.remove(); };
+  $('pnOn').onclick = async () => { await pushOn(); const s2 = await pushState(); if (s2.sub) el.remove(); };
+}
+
 function viewMore(){
   const v = $('view');
   v.innerHTML = `<div class="card"><h2>내 정보</h2>
@@ -1439,10 +1507,11 @@ function viewMore(){
       <button class="btn block" id="saveMe">저장</button></div>
     <div class="card"><h2>비밀번호 바꾸기</h2><label>새 비밀번호 (8자 이상)</label><input id="np" type="password" autocomplete="new-password" />
       <button class="btn block" id="chgPw">바꾸기</button></div>
+    <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.7</div></div>`;
-  bindSeasonAdmin();
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.8</div></div>`;
+  bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
   $('out').onclick = async () => { await sb.auth.signOut(); S.tab = 'home'; };
