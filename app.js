@@ -476,10 +476,11 @@ async function buildClaimPdf(t, r, v, d){
   const doc = await PDFLib.PDFDocument.load(src); doc.registerFontkit(fontkit);
   const font = await doc.embedFont(S.krFont, { subset: true });
   const pg = doc.getPage(0); const H = pg.getHeight(); const sz = t.size || 9;
+  const pgOf = (i) => doc.getPage(i || 0);
   const put = (k, text, size) => { const pos = t.fields[k]; if (!pos || !text) return;
-    if (pos.xs){ const ch = String(text).replace(/[^0-9A-Za-z]/g, '').split(''); ch.slice(0, pos.xs.length).forEach((c, i) => pg.drawText(c, { x: pos.xs[i] - 2.7, y: H - pos.y, size: 10, font })); return; }
-    pg.drawText(String(text), { x: pos[0], y: H - pos[1], size: size || sz, font }); };
-  const tick = (k) => { const pos = t.checks[k]; if (!pos) return; pg.drawText('V', { x: pos[0], y: H - pos[1], size: 9, font }); };
+    if (pos.xs){ const P = pgOf(pos.p); const ch = String(text).replace(/[^0-9A-Za-z]/g, '').split(''); ch.slice(0, pos.xs.length).forEach((c, i) => P.drawText(c, { x: pos.xs[i] - 2.7, y: P.getHeight() - pos.y, size: 10, font })); return; }
+    const P = pgOf(pos[2]); P.drawText(String(text), { x: pos[0], y: P.getHeight() - pos[1], size: size || sz, font }); };
+  const tick = (k) => { const pos = t.checks[k]; if (!pos) return; const P = pgOf(pos[2]); P.drawText('V', { x: pos[0], y: P.getHeight() - pos[1], size: 9, font }); };
   const today = new Date(); const ty = String(today.getFullYear()), tm = String(today.getMonth() + 1), td = String(today.getDate());
   const types = r.claim_types || []; const injury = types.includes('골절·상해');
   const rrn = v.rrn1 ? v.rrn1 + (v.rrn2 ? '-' + v.rrn2 : '') : '';
@@ -501,6 +502,52 @@ async function buildClaimPdf(t, r, v, d){
     if (d){ put('dateY', d.slice(0, 4)); put('dateM', d.slice(5, 7)); put('dateD', d.slice(8, 10)); }
     put('signY', ty); put('signM', tm); put('signD', td); put('signName', v.payee || v.insured);
     tick(injury ? 'injury' : 'disease');
+  } else if (t.name === '메리츠화재'){
+    put('contractor', v.contractor); if (v.contractor && v.contractor === v.insured){ put('contractorRrn1', v.rrn1); put('contractorRrn2', v.rrn2); }
+    put('insuredRrn1', v.rrn1); put('insuredRrn2', v.rrn2); put('payee', v.payee); put('payeePhone', v.phone);
+    if (d){ put('dateY', d.slice(0, 4)); put('dateM', d.slice(5, 7)); put('dateD', d.slice(8, 10)); }
+    put('accountDigits', v.account); put('signY', ty); put('signM', tm); put('signD', td); put('signName', v.payee || v.insured);
+    tick(injury ? 'injury' : 'disease');
+    if (types.includes('실손(입원)') || types.includes('입원일당')) tick('입원'); if (types.includes('실손(통원)') || types.includes('실손(약제)')) tick('통원');
+    if (types.includes('수술')) tick('수술'); if (types.includes('진단')) tick('진단');
+  } else if (t.name === '현대해상'){
+    put('insuredRrn', rrn); put('contractor', v.contractor); if (v.contractor && v.contractor === v.insured) put('contractorRrn', rrn);
+    put('payee', v.payee); put('payeePhone', v.phone); if (!v.payee || v.payee === v.insured) tick('toInsured');
+    if (d){ put('yy', d.slice(2, 4)); put('mm', String(Number(d.slice(5, 7)))); put('dd', String(Number(d.slice(8, 10)))); }
+    put('signYY', ty.slice(2)); put('signM', tm); put('signD', td); put('signName', v.payee || v.insured);
+    tick('firstClaim'); tick(injury ? 'injury' : 'disease');
+    if (types.includes('실손(입원)') || types.includes('입원일당')) tick('입원'); if (types.includes('실손(통원)') || types.includes('실손(약제)')) tick('통원');
+    if (types.some(x => x.startsWith('실손'))) tick('실손'); if (types.includes('입원일당')) tick('입원일당'); if (types.includes('진단')) tick('진단'); if (types.includes('수술')) tick('수술');
+  } else if (t.name === '한화손해보험'){
+    put('insuredRrn1', v.rrn1); put('insuredRrn2', v.rrn2); put('phone', v.phone);
+    if (d){ put('dateY', d.slice(0, 4)); put('dateM', d.slice(5, 7)); put('dateD', d.slice(8, 10)); }
+    put('accountDigits', v.account); if (v.holder && v.holder === v.insured){ put('holderRrn1', v.rrn1); put('holderRrn2', v.rrn2); }
+    put('signY', ty); put('signM', tm); put('signD', td); put('signName', v.payee || v.insured);
+    tick(injury ? 'injury' : 'disease');
+    if (types.some(x => x.startsWith('실손'))) tick('실손'); if (types.includes('입원일당')) tick('일당'); if (types.includes('수술')) tick('수술'); if (types.includes('진단')) tick('진단');
+  } else if (t.name === '흥국화재'){
+    put('insuredRrn', rrn); put('phone', v.phone); put('payee', v.payee); put('relation', v.relation); put('payeePhone', v.phone);
+    if (d) put('when', d.replace(/-/g, '.'));
+    put('signY', ty); put('signM', tm); put('signD', td); put('signName', v.payee || v.insured);
+    tick('firstClaim'); tick(injury ? 'injury' : 'disease');
+    if (types.some(x => x.startsWith('실손'))) tick('실손'); if (types.includes('입원일당')) tick('일당'); if (types.includes('수술')) tick('수술'); if (types.includes('진단')) tick('진단');
+  } else if (t.name === 'ABL생명'){
+    put('insuredRrn', rrn); put('insuredPhone', v.phone); put('payee', v.payee); put('relation', v.relation);
+    if (v.payee && v.payee === v.insured){ put('payeeRrn', rrn); put('payeePhone', v.phone); }
+    if (d){ put('yy', d.slice(0, 4)); put('mm', String(Number(d.slice(5, 7)))); put('dd', String(Number(d.slice(8, 10)))); }
+    put('signYY', ty.slice(2)); put('signM', tm); put('signD', td); put('signName', v.payee || v.insured);
+    tick(injury ? 'injury' : 'disease');
+    if (types.includes('실손(입원)') || types.includes('입원일당')) tick('입원'); if (types.includes('실손(통원)') || types.includes('실손(약제)')) tick('통원');
+    if (types.includes('수술')) tick('수술'); if (types.includes('진단')) tick('진단');
+  } else if (t.name === '라이나생명'){
+    put('insuredRrn', rrn); put('phone', v.phone);
+    put('contractor', v.contractor); if (v.contractor && v.contractor === v.insured){ put('contractorRrn', rrn); put('contractorPhone', v.phone); }
+    if (d){ put('dateY', d.slice(0, 4)); put('dateM', String(Number(d.slice(5, 7)))); put('dateD', String(Number(d.slice(8, 10)))); }
+    put('signY', ty); put('signM', tm); put('signD', td); put('signInsured', v.insured); put('signPayee', v.payee);
+    if (!v.payee || v.payee === v.insured) tick('relSelf'); if (!v.holder || v.holder === v.insured) tick('ownerSelf');
+    tick(injury ? 'injury' : 'disease');
+    if (types.includes('진단')) tick('진단'); if (types.includes('수술')) tick('수술'); if (types.includes('입원일당') || types.includes('실손(입원)')) tick('입원');
+    if (types.includes('실손(통원)')) tick('통원'); if (types.some(x => x.startsWith('실손'))) tick('실손');
   } else if (t.name === 'DB손해보험'){
     put('insuredRrn', rrn); if (!v.payee || v.payee === v.insured){ tick('toInsured'); put('payeePhone', v.phone); }
     if (d){ put('yy', d.slice(0, 4)); put('mm', String(Number(d.slice(5, 7)))); put('dd', String(Number(d.slice(8, 10)))); }
@@ -740,7 +787,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.3</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.4</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
