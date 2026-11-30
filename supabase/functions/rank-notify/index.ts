@@ -51,10 +51,10 @@ const rankMap = <T>(rows: T[], key: (r: T) => number, id: (r: T) => string) => {
   s.forEach((r) => { m[id(r)] = key(r) > 0 ? 1 + rows.filter(x => key(x) > key(r)).length : 0; }); return { sorted: s, m };   // 동점은 같은 순위
 };
 
-function build(kind: string, p: { from: string; to: string }, data: { fc: FC[]; team: TM[] }, prev: { fc: FC[]; team: TM[] } | null) {
+function build(kind: string, p: { from: string; to: string; label?: string }, data: { fc: FC[]; team: TM[] }, prev: { fc: FC[]; team: TM[] } | null) {
   const fcC = rankMap(data.fc, r => r.canp, r => r.id), fcN = rankMap(data.fc, r => r.cnt, r => r.id);
   const tmC = rankMap(data.team, r => r.canp, r => r.team), tmN = rankMap(data.team, r => r.cnt, r => r.team);
-  const label = kind === "weekly" ? `위클리 랭킹 (${md(p.from)}~${md(p.to)})` : `${Number(p.from.slice(5, 7))}월 먼슬리 랭킹${kind === "monthly_final" ? " 확정" : ""}`;
+  const label = kind === "weekly" ? `위클리 랭킹 ${p.label ? p.label + " " : ""}(${md(p.from)}~${md(p.to)})` : `${Number(p.from.slice(5, 7))}월 먼슬리 랭킹${kind === "monthly_final" ? " 확정" : ""}`;
   const top = (r: any, f: (x: any) => string) => r ? f(r) : "-";
   const head = [
     `FC CANP 1위 ${top(fcC.sorted[0], x => `${x.name} ${man(x.canp)}`)} · 건수 1위 ${top(fcN.sorted[0], x => `${x.name} ${x.cnt}건`)}`,
@@ -123,7 +123,12 @@ Deno.serve(async (req) => {
     if (req.headers.get("x-cron-secret") !== c.cron_secret) return json({ error: "forbidden" }, 403);
     const kind = body.kind;
     if (!["weekly", "monthly", "monthly_final"].includes(kind)) return json({ error: "kind" }, 400);
-    const p = kind === "weekly" ? lastWeek() : lastMonth();
+    let p: { from: string; to: string; label?: string } = kind === "weekly" ? lastWeek() : lastMonth();
+    if (kind === "weekly") {   // 주차 캘린더(week_calendar) 기준: 오늘 전에 끝난 가장 최근 주(화~월)
+      const today = iso(kstNow());
+      const { data: wk } = await sb.from("week_calendar").select("start_date,end_date,label").lt("end_date", today).order("end_date", { ascending: false }).limit(1);
+      if (wk && wk[0]) p = { from: wk[0].start_date, to: wk[0].end_date, label: wk[0].label };
+    }
     const { data: snap, error } = await sb.rpc("rank_snapshot_take", { p_kind: kind, p_from: p.from, p_to: p.to });
     if (error) return json({ error: error.message }, 500);
     const msgFor = build(kind, p, snap.data, snap.prev);

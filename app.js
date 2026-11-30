@@ -16,7 +16,14 @@ const empToEmail = (emp) => `${String(emp).trim().toLowerCase().replace(/[^0-9a-
 const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 function weekStart(d){ const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const dow = x.getDay(); /* 일0 월1 화2 */ return addD(x, -((dow - 2 + 7) % 7)); }
-function weekLabel(start){ const mid = addD(start, 3); const n = Math.floor((mid.getDate() - 1) / 7); return `${mid.getMonth() + 1}월 ${['첫째','둘째','셋째','넷째','다섯째'][n]}주`; }
+// 주차는 달과 상관없이 화~월로 쭉 이어짐: DB 주차 캘린더(week_calendar, 2026~2027) 기준. 없으면 같은 규칙으로 계산
+function weekLabel(start){
+  const k = iso(start); if (S.weeks && S.weeks[k]) return S.weeks[k];
+  const y = start.getFullYear(), j1 = new Date(y, 0, 1), t1 = addD(j1, (9 - (j1.getDay() || 7)) % 7);   // 그 해 첫 화요일
+  if (start < t1){ const p = new Date(y - 1, 0, 1), pt = addD(p, (9 - (p.getDay() || 7)) % 7); return `${y - 1}년 ${Math.round((start - pt) / 6048e5) + 1}주차`; }
+  return `${y}년 ${Math.round((start - t1) / 6048e5) + 1}주차`;
+}
+async function loadWeeks(){ if (S.weeks) return; const { data } = await sb.from('week_calendar').select('start_date,label'); if (data && data.length) S.weeks = Object.fromEntries(data.map(r => [r.start_date, r.label])); }
 function periodRange(key){
   const now = new Date();
   if (key === 'week0' || key === 'week1'){
@@ -70,6 +77,7 @@ async function route(){
   await loadMe();
   if (!S.me) return renderSignupProfile();
   if (!S.me.active) return renderPending();
+  await loadWeeks().catch(() => {});
   const qs = new URLSearchParams(location.search);
   if (qs.get('tab')){ S.tab = qs.get('tab');
     if (qs.get('week')){ S.period = 'pick'; S.pick = { unit: 'week', date: qs.get('week'), from: qs.get('week'), to: qs.get('week') }; S.rankView = 'fc'; }
@@ -1510,7 +1518,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.8</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.9</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
