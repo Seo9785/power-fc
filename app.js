@@ -1,0 +1,345 @@
+/* 파워지점 FC 통합 앱 — v0.1 (로그인·가입·승인, 내 업적, 지점 랭킹·MVP, 팀원 관리, 폰 설치) */
+'use strict';
+const SUPABASE_URL = 'https://kiyirpyqcophryhzdsfy.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_mUZoWEQwlUGdMKGoOdV7Cw_Clzlg6iQ';   // 공개용 키 (보안은 데이터베이스 규칙이 담당)
+const ID_DOMAIN = 'powerfc.app';                                         // 사원번호 → 로그인용 이메일 (실제 메일은 안 보냄)
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const S = { user: null, me: null, teams: [], tab: 'home', period: 'week0', rankView: 'fc', members: [], manageFilter: 'pending' };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const won = (n) => Number(n || 0).toLocaleString('ko-KR');
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
+const empToEmail = (emp) => `${String(emp).trim().toLowerCase().replace(/[^0-9a-z]/g, '')}@${ID_DOMAIN}`;
+
+/* ---------------- 날짜 · 기간 (한 주 = 화~월) ---------------- */
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+function weekStart(d){ const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const dow = x.getDay(); /* 일0 월1 화2 */ return addD(x, -((dow - 2 + 7) % 7)); }
+function weekLabel(start){ const mid = addD(start, 3); const n = Math.floor((mid.getDate() - 1) / 7); return `${mid.getMonth() + 1}월 ${['첫째','둘째','셋째','넷째','다섯째'][n]}주`; }
+function periodRange(key){
+  const now = new Date();
+  if (key === 'week0' || key === 'week1'){
+    const s = addD(weekStart(now), key === 'week1' ? -7 : 0);
+    return { from: iso(s), to: iso(addD(s, 6)), label: weekLabel(s), kind: 'week' };
+  }
+  if (key === 'month0' || key === 'month1'){
+    const m = new Date(now.getFullYear(), now.getMonth() - (key === 'month1' ? 1 : 0), 1);
+    const e = new Date(m.getFullYear(), m.getMonth() + 1, 0);
+    return { from: iso(m), to: iso(e), label: `${m.getMonth() + 1}월`, kind: 'month' };
+  }
+  if (key === 'year0'){ return { from: `${now.getFullYear()}-01-01`, to: `${now.getFullYear()}-12-31`, label: `${now.getFullYear()}년`, kind: 'year' }; }
+  if (key === 'conv'){ // 컨벤션: 1·2 / 3·4 / … / 11·12월
+    const m0 = Math.floor(now.getMonth() / 2) * 2;
+    const s = new Date(now.getFullYear(), m0, 1), e = new Date(now.getFullYear(), m0 + 2, 0);
+    return { from: iso(s), to: iso(e), label: `${m0 + 1}·${m0 + 2}월 컨벤션`, kind: 'conv' };
+  }
+}
+
+/* ---------------- 시작 ---------------- */
+async function boot(){
+  registerSW();
+  const { data } = await sb.auth.getSession();
+  S.user = data.session?.user || null;
+  sb.auth.onAuthStateChange((_e, session) => { const was = S.user?.id; S.user = session?.user || null; if (was !== S.user?.id) route(); });
+  route();
+}
+async function loadTeams(){ const { data } = await sb.from('teams').select('id,name').order('name'); S.teams = data || []; }
+async function loadMe(){
+  if (!S.user){ S.me = null; return; }
+  const { data } = await sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle();
+  S.me = data || null;
+}
+async function route(){
+  await loadTeams();
+  if (!S.user) return renderLogin();
+  await loadMe();
+  if (!S.me) return renderSignupProfile();
+  if (!S.me.active) return renderPending();
+  renderShell();
+}
+
+/* ---------------- 로그인 · 가입 ---------------- */
+function renderLogin(mode = 'login'){
+  $('tabbar').classList.add('hidden');
+  const teamOpts = S.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+  $('app').innerHTML = `
+    <header class="top"><div class="brand">POWER BRANCH</div><h1>파워지점 FC</h1><div class="who">에즈금융서비스 파워지점 전용</div></header>
+    <div class="card">
+      <div class="seg"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">로그인</button><button data-m="signup" class="${mode === 'signup' ? 'on' : ''}">가입 신청</button></div>
+      ${mode === 'login' ? `
+        <label>사원번호</label><input id="emp" inputmode="numeric" autocomplete="username" />
+        <label>비밀번호</label><input id="pw" type="password" autocomplete="current-password" />
+        <button class="btn block" id="go">로그인</button>
+        <div class="err" id="err"></div>
+        <div class="muted">비밀번호를 잊었으면 소속 팀 SM에게 말씀하세요.</div>`
+      : `
+        <label>이름</label><input id="nm" autocomplete="name" />
+        <label>사원번호 (로그인 아이디)</label><input id="emp" inputmode="numeric" autocomplete="username" />
+        <label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select>
+        <label>휴대폰 번호</label><input id="ph" inputmode="tel" placeholder="010-0000-0000" />
+        <label>비밀번호 (8자 이상)</label><input id="pw" type="password" autocomplete="new-password" />
+        <label>비밀번호 확인</label><input id="pw2" type="password" autocomplete="new-password" />
+        <button class="btn block" id="go">가입 신청</button>
+        <div class="err" id="err"></div>
+        <div class="muted">가입 신청 후 소속 팀 SM이 승인하면 사용할 수 있어요.</div>`}
+    </div>
+    ${installHint()}`;
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => renderLogin(b.dataset.m));
+  $('go').onclick = mode === 'login' ? doLogin : doSignup;
+  ['pw', 'pw2'].forEach(id => { const el = $(id); if (el) el.onkeydown = (e) => { if (e.key === 'Enter') $('go').click(); }; });
+}
+async function doLogin(){
+  const emp = $('emp').value.trim(), pw = $('pw').value;
+  if (!emp || !pw) return ($('err').textContent = '사원번호와 비밀번호를 넣어 주세요.');
+  $('go').disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email: empToEmail(emp), password: pw });
+  $('go').disabled = false;
+  if (error) $('err').textContent = '사원번호 또는 비밀번호가 맞지 않아요.';
+}
+async function doSignup(){
+  const nm = $('nm').value.trim(), emp = $('emp').value.trim(), team = $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
+  const err = (m) => ($('err').textContent = m);
+  if (!nm || !emp || !team) return err('이름, 사원번호, 소속 팀을 넣어 주세요.');
+  if (!/^[0-9A-Za-z]{4,20}$/.test(emp)) return err('사원번호는 숫자·영문 4~20자로 넣어 주세요.');
+  if (pw.length < 8) return err('비밀번호는 8자 이상이어야 해요.');
+  if (pw !== pw2) return err('비밀번호 확인이 달라요.');
+  $('go').disabled = true;
+  const { data, error } = await sb.auth.signUp({ email: empToEmail(emp), password: pw, options: { data: { name: nm } } });
+  if (error){ $('go').disabled = false; return err(/registered|exists/i.test(error.message) ? '이미 가입된 사원번호예요. 로그인해 주세요.' : '가입 실패: ' + error.message); }
+  S.user = data.user;
+  const { error: e2 } = await sb.from('profiles').insert({ id: data.user.id, name: nm, emp_no: emp, team_id: team, phone: ph || null });
+  $('go').disabled = false;
+  if (e2) return err(/duplicate|unique/i.test(e2.message) ? '이미 등록된 사원번호예요. 소속 SM에게 문의하세요.' : '저장 실패: ' + e2.message);
+  route();
+}
+function renderSignupProfile(){ // 계정은 있는데 프로필이 없는 경우(가입 도중 끊김)
+  const teamOpts = S.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>가입 마무리</h1></header>
+    <div class="card"><label>이름</label><input id="nm" /><label>사원번호</label><input id="emp" value="${esc((S.user.email || '').split('@')[0])}" />
+    <label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select><label>휴대폰 번호</label><input id="ph" />
+    <button class="btn block" id="go">가입 신청</button><div class="err" id="err"></div><button class="btn ghost block" id="out">로그아웃</button></div>`;
+  $('out').onclick = () => sb.auth.signOut();
+  $('go').onclick = async () => {
+    const { error } = await sb.from('profiles').insert({ id: S.user.id, name: $('nm').value.trim(), emp_no: $('emp').value.trim(), team_id: $('team').value || null, phone: $('ph').value.trim() || null });
+    if (error) $('err').textContent = error.message; else route();
+  };
+}
+function renderPending(){
+  $('tabbar').classList.add('hidden');
+  const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
+  const rejected = !!S.me.left_at;
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${rejected ? '사용할 수 없는 계정' : '승인 대기 중'}</h1><div class="who">${esc(S.me.name)} · ${esc(team)}</div></header>
+    <div class="card">${rejected ? '<div class="muted">퇴사 또는 반려된 계정이에요. 소속 SM이나 지점에 문의하세요.</div>'
+      : `<div>가입 신청이 접수됐어요. <b>${esc(team)} SM</b>이 승인하면 바로 쓸 수 있어요.</div><div class="muted" style="margin-top:8px">승인되면 이 화면을 새로고침하세요.</div>
+         <button class="btn block" id="re">새로고침</button>`}
+      <button class="btn ghost block" id="out">로그아웃</button></div>${installHint()}`;
+  $('out').onclick = () => sb.auth.signOut();
+  if ($('re')) $('re').onclick = route;
+}
+
+/* ---------------- 본 화면 ---------------- */
+const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
+function tabs(){
+  const t = [['home', '🏠', '내 업적'], ['rank', '🏆', '지점 랭킹']];
+  if (isManager()) t.push(['manage', '👥', '팀원 관리']);
+  t.push(['more', '⚙️', '내 정보']);
+  return t;
+}
+function renderShell(){
+  const tb = $('tabbar'); tb.classList.remove('hidden');
+  $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
+  $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderShell(); });
+  const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div></header><div id="view"></div>`;
+  ({ home: viewHome, rank: viewRank, manage: viewManage, more: viewMore }[S.tab] || viewHome)();
+}
+
+async function perf(range){
+  const { data, error } = await sb.rpc('perf', { p_from: range.from, p_to: range.to });
+  if (error){ toast('불러오기 실패: ' + error.message); return []; }
+  return data || [];
+}
+
+/* 내 업적 */
+async function viewHome(){
+  const v = $('view');
+  v.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  const keys = ['week0', 'month0', 'conv', 'year0'];
+  const ranges = keys.map(periodRange);
+  const rows = await Promise.all(ranges.map(perf));
+  const mine = rows.map(r => r.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 });
+  const rankOf = (r) => { const sorted = [...r].filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp); const i = sorted.findIndex(x => x.member_id === S.me.id); return i < 0 ? '-' : `${i + 1}위 / ${sorted.length}명`; };
+  const conv = mine[2];
+  const CONV_CANP = 15500000, CONV_CMIP = 3500000;
+  const pc = (a, b) => Math.min(100, Math.round(a / b * 100));
+  v.innerHTML = ranges.slice(0, 2).map((rg, i) => `
+    <div class="card"><h2>${rg.label} <span class="muted">(${rg.from.slice(5)} ~ ${rg.to.slice(5)})</span></h2>
+      <div class="kpi"><div><b>${mine[i].cnt}</b><span>건수</span></div><div><b>${won(mine[i].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[i].canp)}</b><span>CANP</span></div></div>
+      <div class="muted" style="margin-top:8px">지점 CANP 순위: <b>${rankOf(rows[i])}</b></div></div>`).join('') + `
+    <div class="card"><h2>🎯 ${ranges[2].label} <span class="muted">CMIP 350만 · CANP 1,550만</span></h2>
+      <div class="kpi"><div><b>${pc(conv.cmip, CONV_CMIP)}%</b><span>CMIP ${won(conv.cmip)}</span></div><div><b>${pc(conv.canp, CONV_CANP)}%</b><span>CANP ${won(conv.canp)}</span></div>
+      <div><b>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp))}</b><span>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '🎉' : '남은 CANP'}</span></div></div></div>
+    <div class="card"><h2>${ranges[3].label} 누적</h2>
+      <div class="kpi"><div><b>${mine[3].cnt}</b><span>건수</span></div><div><b>${won(mine[3].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[3].canp)}</b><span>CANP</span></div></div></div>
+    <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.</div>`;
+}
+
+/* 지점 랭킹 · MVP */
+async function viewRank(){
+  const v = $('view');
+  const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['year0', '올해']];
+  const views = [['fc', 'FC'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['rookie', '신입'], ['mvp', 'MVP 문구']];
+  const rg = periodRange(S.period);
+  v.innerHTML = `<div class="card">
+      <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준</div></div>
+    <div class="card" id="rankBody"><div class="empty">불러오는 중…</div></div>`;
+  v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; viewRank(); });
+  v.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.rankView = b.dataset.v; viewRank(); });
+  const body = $('rankBody');
+  if (S.rankView === 'sm'){
+    const { data } = await sb.rpc('perf_team', { p_from: rg.from, p_to: rg.to });
+    const rows = (data || []).sort((a, b) => b.canp - a.canp || b.cnt - a.cnt);
+    body.innerHTML = rankTable(rows.map(r => ({ name: `${r.team} ${r.sm_name || ''}`, sub: `팀원 ${r.members}명`, ...r })), false, rows.reduce((a, r) => ({ cnt: a.cnt + r.cnt, cmip: a.cmip + Number(r.cmip), canp: a.canp + Number(r.canp) }), { cnt: 0, cmip: 0, canp: 0 }));
+    return;
+  }
+  if (S.rankView === 'asm'){
+    const { data } = await sb.rpc('perf_asm', { p_from: rg.from, p_to: rg.to });
+    const rows = (data || []).sort((a, b) => b.canp - a.canp || b.cnt - a.cnt);
+    body.innerHTML = rows.length ? rankTable(rows.map(r => ({ name: r.asm_name, sub: `${r.team || ''} · 팀원 ${r.members}명`, ...r }))) : '<div class="empty">ASM으로 지정된 사람이 없어요. 팀원 관리에서 지정하세요.</div>';
+    return;
+  }
+  const all = await perf(rg);
+  if (S.rankView === 'mvp'){ body.innerHTML = mvpHtml(rg, all); bindCopy(); return; }
+  let rows = all.filter(r => r.grade !== 'BM');
+  if (S.rankView === 'rookie') rows = rows.filter(r => r.rookie);
+  rows.sort((a, b) => b.canp - a.canp || b.cnt - a.cnt);
+  body.innerHTML = rows.length ? rankTable(rows.map(r => ({ ...r, sub: [r.team, r.grade !== 'FC' ? r.grade : '', S.rankView === 'rookie' && r.introducer ? `도입 ${r.introducer}` : ''].filter(Boolean).join(' · ') })), true)
+    : `<div class="empty">${S.rankView === 'rookie' ? '신입으로 지정된 사람이 없어요.' : '아직 데이터가 없어요.'}</div>`;
+}
+function rankTable(rows, markMe = true, total){
+  const medal = (i) => `<span class="rank r${i + 1}">${i + 1}</span>`;
+  return `<div class="scroll"><table><thead><tr><th>#</th><th>이름</th><th class="num">건수</th><th class="num">CMIP</th><th class="num">CANP</th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr class="${markMe && r.member_id === S.me.id ? 'me' : ''}"><td>${medal(i)}</td><td><b>${esc(r.name)}</b><div class="muted" style="font-size:11px">${esc(r.sub || '')}</div></td>
+      <td class="num">${r.cnt}</td><td class="num">${won(r.cmip)}</td><td class="num"><b>${won(r.canp)}</b></td></tr>`).join('')}
+    ${total ? `<tr><td></td><td><b>합계</b></td><td class="num"><b>${total.cnt}</b></td><td class="num"><b>${won(total.cmip)}</b></td><td class="num"><b>${won(total.canp)}</b></td></tr>` : ''}
+    </tbody></table></div>`;
+}
+function topBy(rows, key){ const mx = Math.max(0, ...rows.map(r => Number(r[key]))); return mx > 0 ? rows.filter(r => Number(r[key]) === mx) : []; }
+function mvpHtml(rg, all){
+  const fcs = all.filter(r => r.grade !== 'BM' && r.grade !== 'SM');
+  const teams = {}; all.forEach(r => { if (!r.team) return; const t = teams[r.team] ||= { team: r.team, sm: '', cnt: 0, canp: 0 }; t.cnt += r.cnt; t.canp += Number(r.canp); if (r.grade === 'SM') t.sm = r.name; });
+  const sms = Object.values(teams).filter(t => t.sm);
+  const fcCnt = topBy(fcs, 'cnt'), fcCanp = topBy(fcs, 'canp'), smCnt = topBy(sms, 'cnt'), smCanp = topBy(sms, 'canp');
+  const nameFC = (r) => `${r.team} ${r.name}FC`, nameSM = (t) => `${t.team} ${t.sm}SM`;
+  const list = (arr, f) => arr.length ? arr.map(f).join(', ') : '해당 없음';
+  let txt;
+  if (rg.kind === 'week'){
+    txt = `${rg.label} MVP 입니다.\n\n` +
+      `FC 건수   1등 ${list(fcCnt, r => `${nameFC(r)} (${r.cnt}건)`)}\n` +
+      `FC CANP 1등 ${list(fcCanp, r => `${nameFC(r)} (${won(r.canp)})`)}\n\n` +
+      `SM 건수   1등 ${list(smCnt, t => `${nameSM(t)} (${t.cnt}건)`)}\n` +
+      `SM CANP 1등 ${list(smCanp, t => `${nameSM(t)} (${won(t.canp)})`)}`;
+  } else {
+    txt = `${rg.label} MONTHLY\n\n` +
+      `FC 건수 MONTHLY -  ${list(fcCnt, r => `${r.team} ${r.name} FC`)}\n` +
+      `FC CANP MONTHLY - ${list(fcCanp, r => `${r.team} ${r.name} FC`)}\n\n` +
+      `SM 건수 MONTHLY -  ${list(smCnt, t => `${t.team} ${t.sm} SM`)}\n` +
+      `SM CANP MONTHLY - ${list(smCanp, t => `${t.team} ${t.sm} SM`)}`;
+  }
+  return `<h2>${rg.kind === 'week' ? '위클리' : '먼슬리'} MVP</h2><div class="mvp" id="mvpText">${esc(txt)}</div>
+    <button class="btn block" id="copyMvp">문구 복사 (카톡에 붙여넣기)</button>
+    <div class="muted" style="margin-top:8px">동점이면 모두 표시해요. FC 순위에는 SM·BM이 빠지고, SM 실적은 팀 전원 합계예요.</div>`;
+}
+function bindCopy(){ const b = $('copyMvp'); if (b) b.onclick = async () => { try { await navigator.clipboard.writeText($('mvpText').textContent); toast('복사했어요'); } catch { toast('길게 눌러 직접 복사해 주세요'); } }; }
+
+/* 팀원 관리 (SM: 자기 팀 / BM·운영자: 전체) */
+async function viewManage(){
+  const v = $('view');
+  v.innerHTML = `<div class="card"><div class="seg">
+      <button data-f="pending" class="${S.manageFilter === 'pending' ? 'on' : ''}">승인 대기</button>
+      <button data-f="active" class="${S.manageFilter === 'active' ? 'on' : ''}">재직</button>
+      <button data-f="left" class="${S.manageFilter === 'left' ? 'on' : ''}">퇴사·반려</button></div>
+      <div class="muted">${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}만 보여요.</div></div><div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>`;
+  v.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.manageFilter = b.dataset.f; viewManage(); });
+  const { data, error } = await sb.from('profiles').select('*').order('name');
+  if (error) return ($('mlist').innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+  S.members = data || [];
+  const f = S.manageFilter;
+  const list = S.members.filter(m => m.id !== S.me.id || f === 'active').filter(m =>
+    f === 'pending' ? (!m.active && !m.approved_at && !m.left_at) : f === 'active' ? m.active : (!m.active && (m.left_at || m.approved_at)));
+  const isBM = S.me.is_owner || S.me.grade === 'BM';
+  const teamName = (id) => S.teams.find(t => t.id === id)?.name || '-';
+  const asms = S.members.filter(m => m.active && m.grade === 'ASM');
+  const gradeOpts = (cur) => (isBM ? ['FC', 'ASM', 'SM', 'BM', '스태프'] : ['FC', 'ASM']).map(g => `<option ${g === cur ? 'selected' : ''}>${g}</option>`).join('');
+  $('mlist').innerHTML = list.length ? list.map(m => `
+    <div class="member card" data-id="${m.id}">
+      <div class="row" style="justify-content:space-between"><div><span class="nm">${esc(m.name)}</span> <span class="tag t-sub">${esc(m.grade)}</span> ${m.is_owner ? '<span class="tag t-ok">운영자</span>' : ''}${m.can_sync ? ' <span class="tag t-warn">동기화</span>' : ''}${m.rookie ? ' <span class="tag t-warn">신입</span>' : ''}</div>
+        <div class="muted">${esc(teamName(m.team_id))} · 사번 ${esc(m.emp_no || '-')}</div></div>
+      <div class="muted">${esc(m.phone || '')} · 가입 ${String(m.created_at).slice(0, 10)}${m.approved_at ? ` · 승인 ${String(m.approved_at).slice(0, 10)}` : ''}${m.left_at ? ` · 퇴사 ${m.left_at}` : ''}</div>
+      ${f === 'pending' ? `<div class="row" style="margin-top:10px"><button class="btn small" data-act="approve">승인</button><button class="btn small ghost" data-act="reject">반려</button></div>` : ''}
+      ${f === 'active' && m.id !== S.me.id ? `
+        <div class="grid2">
+          <div><label>직급</label><select data-k="grade">${gradeOpts(m.grade)}</select></div>
+          <div><label>소속 ASM</label><select data-k="asm_id"><option value="">없음</option>${asms.filter(a => a.id !== m.id && a.team_id === m.team_id).map(a => `<option value="${a.id}" ${a.id === m.asm_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
+          <div><label>에즈 모집인 이름</label><input data-k="az_name" value="${esc(m.az_name || '')}" placeholder="${esc(m.name)}" /></div>
+          <div><label>위촉일</label><input type="date" data-k="appointed_at" value="${m.appointed_at || ''}" /></div>
+          ${isBM ? `<div><label>팀</label><select data-k="team_id">${S.teams.map(t => `<option value="${t.id}" ${t.id === m.team_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}
+          <div><label>신입 순위 대상</label><select data-k="rookie"><option value="false">아니오</option><option value="true" ${m.rookie ? 'selected' : ''}>예</option></select></div>
+          ${S.me.is_owner ? `<div><label>동기화 권한 (총무)</label><select data-k="can_sync"><option value="false">없음</option><option value="true" ${m.can_sync ? 'selected' : ''}>있음</option></select></div>` : ''}
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn small danger" data-act="leave">퇴사 처리</button></div>` : ''}
+      ${f === 'left' && !m.active ? `<div class="row" style="margin-top:10px"><button class="btn small ghost" data-act="restore">다시 승인</button></div>` : ''}
+    </div>`).join('') : `<div class="card"><div class="empty">${f === 'pending' ? '승인 대기 중인 사람이 없어요.' : '해당하는 사람이 없어요.'}</div></div>`;
+  const upd = async (id, patch, msg) => {
+    const { error } = await sb.from('profiles').update(patch).eq('id', id);
+    if (error) toast('실패: ' + error.message); else { toast(msg || '저장했어요'); }
+    return !error;
+  };
+  $('mlist').querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+    const id = b.closest('[data-id]').dataset.id, m = S.members.find(x => x.id === id), act = b.dataset.act;
+    if (act === 'approve' && await upd(id, { active: true }, `${m.name} 승인했어요`)) viewManage();
+    if (act === 'reject' && confirm(`${m.name} 가입을 반려할까요?`) && await upd(id, { left_at: iso(new Date()) }, '반려했어요')) viewManage();
+    if (act === 'leave' && confirm(`${m.name} 퇴사 처리할까요? 더 이상 로그인해도 쓸 수 없어요.`) && await upd(id, { active: false, left_at: iso(new Date()) }, '퇴사 처리했어요')) viewManage();
+    if (act === 'restore' && await upd(id, { active: true, left_at: null }, '다시 승인했어요')) viewManage();
+  });
+  $('mlist').querySelectorAll('[data-k]').forEach(el => el.onchange = async () => {
+    const id = el.closest('[data-id]').dataset.id, k = el.dataset.k;
+    let val = el.value; if (val === '') val = null; if (k === 'rookie' || k === 'can_sync') val = val === 'true';
+    if (await upd(id, { [k]: val })) { const m = S.members.find(x => x.id === id); if (m) m[k] = val; if (k === 'grade' || k === 'team_id') viewManage(); }
+  });
+}
+
+/* 내 정보 */
+function viewMore(){
+  const v = $('view');
+  v.innerHTML = `<div class="card"><h2>내 정보</h2>
+      <label>이름</label><input id="mName" value="${esc(S.me.name)}" />
+      <label>휴대폰</label><input id="mPhone" value="${esc(S.me.phone || '')}" />
+      <button class="btn block" id="saveMe">저장</button></div>
+    <div class="card"><h2>비밀번호 바꾸기</h2><label>새 비밀번호 (8자 이상)</label><input id="np" type="password" autocomplete="new-password" />
+      <button class="btn block" id="chgPw">바꾸기</button></div>
+    ${installHint()}
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.1</div></div>`;
+  $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
+  $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
+  $('out').onclick = async () => { await sb.auth.signOut(); S.tab = 'home'; };
+}
+
+/* ---------------- 폰 설치 ---------------- */
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; const b = document.getElementById('installBtn'); if (b) b.classList.remove('hidden'); });
+function installHint(){
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (standalone) return '';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  setTimeout(() => { const b = document.getElementById('installBtn'); if (b) b.onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); deferredPrompt = null; b.classList.add('hidden'); }; }, 0);
+  return `<div class="card install">📲 <b>폰 홈 화면에 설치하기</b><br>${ios ? '아이폰: 사파리 아래 <b>공유(□↑) → 홈 화면에 추가</b>를 누르세요.'
+    : '안드로이드: 아래 버튼을 누르거나, 크롬 메뉴(⋮) → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르세요.'}
+    <button class="btn block ${deferredPrompt ? '' : 'hidden'}" id="installBtn">앱으로 설치</button></div>`;
+}
+function registerSW(){ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); }
+
+boot();
