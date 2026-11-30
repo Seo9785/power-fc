@@ -71,6 +71,22 @@
     }
     return defaultMemberInputs();
   }
+  /* 수당율 분기 규칙: 1~3 / 4~6 / 7~9 / 10~12월 생보 CANP 합계로 다음 분기 수당율이 정해짐
+     2,000만 이상 100% · 1,500만 이상 90% · 1,500만 미만 80% */
+  const RATE_RULE = [[20000000, 100], [15000000, 90], [0, 80]];
+  function quarterStart(monthStr) { const y = monthStr.slice(0, 4), m = Number(monthStr.slice(5, 7)); return y + '-' + String(Math.floor((m - 1) / 3) * 3 + 1).padStart(2, '0'); }
+  function quarterCanp(qStart) { const ms = [qStart, shiftMonth(qStart, 1), shiftMonth(qStart, 2)];
+    return ST.contracts.filter(c => c.type === 'life' && ms.includes(c.month)).reduce((s, c) => s + Number(c.premium) * (Number(c.rate || 100) / 100), 0); }
+  function rateFor(canp) { return RATE_RULE.find(([min]) => canp >= min)[1]; }
+  function autoCommission(monthStr) { // 이 달에 적용되는 수당율 = 직전 분기 실적 기준 (그 전에 계약이 하나도 없으면 null)
+    const prevQ = shiftMonth(quarterStart(monthStr), -3);
+    if (!ST.contracts.some(c => c.month < quarterStart(monthStr))) return null;
+    const canp = quarterCanp(prevQ); return { rate: rateFor(canp), canp, quarter: prevQ };
+  }
+  function rateStatus(monthStr) { // 이번 분기 진행 (다음 분기 수당율 예상)
+    const q = quarterStart(monthStr), canp = quarterCanp(q);
+    return { quarter: q, canp, nextRate: rateFor(canp), applied: autoCommission(monthStr), rule: RATE_RULE };
+  }
   function getMemberInputs(memberId, monthStr) {
     const saved = ST.memberParams[k(monthStr)] || {};
     const s = statsForMonth(memberId, monthStr);
@@ -81,7 +97,8 @@
       premium: hasPremiumOverride ? saved.premiumOverride : s.premium,
       canp: hasCanpOverride ? saved.canpOverride : s.canp,
       damagePremium: hasDamageOverride ? saved.damagePremiumOverride : s.damage,
-      commissionRate: hasVal(saved.commissionRate) ? saved.commissionRate : base.commissionRate,
+      commissionRate: hasVal(saved.commissionRate) ? saved.commissionRate : (autoCommission(monthStr) ? autoCommission(monthStr).rate : base.commissionRate),
+      commissionManual: hasVal(saved.commissionRate), commissionAuto: autoCommission(monthStr),
       retentionRate: hasVal(saved.retentionRate) ? saved.retentionRate : base.retentionRate,
       maintenanceCanp: hasVal(saved.maintenanceCanp) ? saved.maintenanceCanp : base.maintenanceCanp,
       currentBP: hasVal(saved.currentBP) ? saved.currentBP : base.currentBP,
@@ -228,6 +245,6 @@
     return rows;
   }
   function useExpected(on) { ST.withExp = !!on; ST.contracts = on ? (ST.base || []).concat(ST.exp || []) : (ST.base || []); }
-  root.SAL = { ST, ME, load, useExpected, setIncentives, incResult, incCovered, incentiveStatus, incPayMonth, tierPay, statsForMonth, computeWeeklyStats, computeSalary, getMemberInputs, getParams, shiftMonth, monthsWithData, campaignHistory,
+  root.SAL = { ST, ME, load, useExpected, rateStatus, autoCommission, quarterStart, setIncentives, incResult, incCovered, incentiveStatus, incPayMonth, tierPay, statsForMonth, computeWeeklyStats, computeSalary, getMemberInputs, getParams, shiftMonth, monthsWithData, campaignHistory,
     WEEK13_PAY_DELAY, DAMAGE_CAMPAIGN_PAY_DELAY };
 })(typeof window !== 'undefined' ? window : globalThis);

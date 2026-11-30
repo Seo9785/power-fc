@@ -28,6 +28,11 @@ function periodRange(key){
     const e = new Date(m.getFullYear(), m.getMonth() + 1, 0);
     return { from: iso(m), to: iso(e), label: `${m.getMonth() + 1}월`, kind: 'month' };
   }
+  if (key === 'q0' || key === 'q1'){ // 분기: 1~3 / 4~6 / 7~9 / 10~12월
+    const q0 = Math.floor(now.getMonth() / 3) * 3 - (key === 'q1' ? 3 : 0);
+    const s = new Date(now.getFullYear(), q0, 1), e = new Date(now.getFullYear(), q0 + 3, 0);
+    return { from: iso(s), to: iso(e), label: `${s.getFullYear()}년 ${s.getMonth() + 1}~${s.getMonth() + 3}월`, kind: 'quarter' };
+  }
   if (key === 'year0'){ return { from: `${now.getFullYear()}-01-01`, to: `${now.getFullYear()}-12-31`, label: `${now.getFullYear()}년`, kind: 'year' }; }
   if (key === 'conv'){ // 컨벤션: 1·2 / 3·4 / … / 11·12월
     const m0 = Math.floor(now.getMonth() / 2) * 2;
@@ -175,7 +180,20 @@ function renderShell(){
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderShell(); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div></header><div id="view"></div>`;
+  if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
   ({ home: viewHome, work: viewWork, tools: viewTools, rank: viewRank, manage: viewManage, canp: viewCanp, more: viewMore }[S.tab] || viewHome)();
+}
+
+/* 동기화가 멈추면 총무·지점장·운영자에게 경고 (에즈는 매일 인증번호가 필요해서 완전 자동이 안 됨) */
+async function syncWarn(){
+  const { data } = await sb.rpc('last_sync'); const now = new Date();
+  const t = data ? new Date(data) : null; const h = t ? (now - t) / 36e5 : 1e9;
+  const dow = now.getDay(); const lim = dow === 1 ? 72 : dow === 0 ? 48 : 30;   // 주말은 봐 줌
+  if (h < lim) return;
+  const box = document.createElement('div'); box.className = 'card warn';
+  box.innerHTML = `<div class="row-b"><b style="color:var(--bad)">에즈 동기화가 ${t ? Math.floor(h / 24) + '일' : '한 번도'} 안 됐어요</b><span class="sub">${t ? '마지막 ' + t.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span></div>
+    <div class="foot" style="margin-top:6px">총무 PC를 켜면 뜨는 '에즈 연결' 창에 인증번호를 넣어 주세요. 창이 안 뜨면 바탕화면 파워지점동기화 폴더의 <b>2_동기화하기</b>를 실행하면 돼요. 실적·급여·미납 목록이 이 시점에 멈춰 있어요.</div>`;
+  const app = $('app'); const hdr = app.querySelector('header.top'); if (hdr) hdr.after(box);
 }
 
 async function perf(range){
@@ -227,6 +245,9 @@ async function viewHome(){
       ${kpi([[pc(conv.cmip, CONV_CMIP) + '%', 'CMIP ' + won(conv.cmip)], [pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)],
         [conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp)), conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '축하해요' : '남은 CANP']])}${exNote(2)}</div>
     ${seasonCards}
+    ${(() => { const st = SAL.rateStatus(thisYM()); const pc = Math.min(100, Math.round(st.canp / 20000000 * 100)); return `<div class="card"><div class="card-h"><h2>수당율</h2><span class="sub">${qLabel(st.quarter)} 생보 CANP → 다음 분기</span></div>
+      ${kpi([[st.applied ? st.applied.rate + '%' : '-', '지금 적용'], [won(Math.round(st.canp)), qLabel(st.quarter) + ' CANP'], [st.nextRate + '%', '다음 분기 예상']])}
+      <div class="goal"><div class="row-b"><span>${st.canp >= 20000000 ? '100% 확보' : st.canp >= 15000000 ? `100%까지 ${won(Math.round(20000000 - st.canp))}` : `90%까지 ${won(Math.round(15000000 - st.canp))} · 100%까지 ${won(Math.round(20000000 - st.canp))}`}</span><b>${pc}%</b></div><div class="bar"><i style="width:${pc}%"></i></div></div></div>`; })()}
     <div id="incCard"></div>
     <div class="card"><div class="card-h"><h2>3W</h2><span class="sub">1만원 이상 주 3건 연속</span></div>
       ${kpi([[w3.streak + '주', '현재 연속'], [`${w3now}/3`, '이번 주'], [w3.best + '주', '최고 기록']])}
@@ -330,6 +351,7 @@ function renderExpected(){
 
 async function ensureChart(){ if (!window.Chart) await loadScript('https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js'); }
 const thisYM = () => iso(new Date()).slice(0, 7);
+const qLabel = (q) => `${Number(q.slice(5, 7))}~${Number(q.slice(5, 7)) + 2}월`;
 const brow = (l, v, total) => `<div class="breakdown-row${total ? ' total' : ''}"><span>${l}</span><span class="amt">${v}</span></div>`;
 
 /* 주차별 실적 (실적 화면) */
@@ -398,10 +420,17 @@ function renderSalaryResult(m){
   $('salResult').innerHTML = `
     <div class="result-hero"><div class="label">${m} 실지급 예상액 (세후, 3.3% 원천징수 반영)${S.withExp ? ' · 예상 계약 포함' : ''}</div><div class="value">${W(r.netSalary)}</div></div>
     <div class="result-hero" style="background:linear-gradient(135deg,#1e3f86,#132651)"><div class="label">${m} 실적${S.withExp ? '(예상 포함)' : ''} 그대로면 ${SAL.shiftMonth(m, 1)} 받을 급여 (세후)</div><div class="value">${W(r.nextActual.net)}</div><div class="label" style="margin-top:4px">세전 ${W(r.nextActual.gross)}</div></div>
+    ${(() => { const st = SAL.rateStatus(m); const pc = (v) => Math.min(100, Math.round(st.canp / v * 100)); return `<div class="card"><div class="card-h"><h2>수당율 (분기)</h2><span class="sub">${qLabel(st.quarter)} 실적 → 다음 분기 적용</span></div>
+      <div class="kpi"><div><b>${st.applied ? st.applied.rate + '%' : '-'}</b><span>지금 적용</span></div><div><b>${W(st.canp)}</b><span>${qLabel(st.quarter)} CANP</span></div><div><b>${st.nextRate}%</b><span>다음 분기 예상</span></div></div>
+      <div class="goal"><div class="row-b"><span>90% 기준 1,500만</span><b>${pc(15000000)}%</b></div><div class="bar"><i style="width:${pc(15000000)}%"></i></div></div>
+      <div class="goal"><div class="row-b"><span>100% 기준 2,000만</span><b>${pc(20000000)}%</b></div><div class="bar"><i style="width:${pc(20000000)}%"></i></div></div>
+      <div class="foot">${st.canp >= 20000000 ? '다음 분기 100% 확보!' : st.canp >= 15000000 ? `100%까지 CANP <b>${W(20000000 - st.canp)}</b> 남았어요.` : `90%까지 <b>${W(15000000 - st.canp)}</b>, 100%까지 <b>${W(20000000 - st.canp)}</b> 남았어요.`} 분기 CANP 2,000만↑ 100% · 1,500만↑ 90% · 미만 80% (계약일 기준${S.withExp ? ', 예상 계약 포함' : ''})</div></div>`; })()}
     <div class="card"><h2>내 실적 직접 입력</h2>
       <div class="muted" style="font-size:12px">에즈 동기화 실적으로 기본값이 채워져 있어요. 실제 수당율·유지수당율·유지CANP·BP는 직접 확인해서 입력해 주세요.</div>
       ${MEMBER_INPUT_FIELDS.map(([key, label, ov]) => `<label>${label}</label><input class="mi" data-k="${key}" data-ov="${ov}" inputmode="decimal" value="${Math.round(mi[key] * 100) / 100}" />
-        <div class="muted" style="font-size:11px">${ov ? `에즈 자동값: ${W(mi[key + 'Auto'])}${mi['has' + key[0].toUpperCase() + key.slice(1) + 'Override'] ? ' · <span style="color:var(--warn)">직접 수정됨</span>' : ' (자동 반영 중)'}` : '직전에 저장한 값을 이어서 사용 (매달 안 바꾸면 그대로 유지)'}</div>`).join('')}
+        <div class="muted" style="font-size:11px">${ov ? `에즈 자동값: ${W(mi[key + 'Auto'])}${mi['has' + key[0].toUpperCase() + key.slice(1) + 'Override'] ? ' · <span style="color:var(--warn)">직접 수정됨</span>' : ' (자동 반영 중)'}`
+          : key === 'commissionRate' && mi.commissionAuto ? `분기 자동: ${qLabel(mi.commissionAuto.quarter)} 생보 CANP ${W(mi.commissionAuto.canp)} → <b>${mi.commissionAuto.rate}%</b>${mi.commissionManual ? ' · <span style="color:var(--warn)">직접 입력한 값 사용 중</span> <a href="#" id="crAuto">자동으로</a>' : ''}`
+          : '직전에 저장한 값을 이어서 사용 (매달 안 바꾸면 그대로 유지)'}</div>`).join('')}
       <button class="btn block" id="miSave" style="margin-top:12px">저장하고 다시 계산</button>
       <button class="btn ghost block" id="miReset" style="margin-top:8px">월납·CANP·손보월납 자동값으로 되돌리기</button></div>
     <div class="card"><div class="card-h"><h2>이번달 실적 목표</h2>${smT ? '<span class="tag t-sub">SM 설정</span>' : ''}</div>
@@ -444,9 +473,12 @@ function renderSalaryResult(m){
   const key = `me_${m}`;
   $('miSave').onclick = async () => {
     const o = Object.assign({}, SAL.ST.memberParams[key] || {});
-    document.querySelectorAll('.mi').forEach(i => { const v = Number(String(i.value).replace(/[^\d.-]/g, '')) || 0; if (i.dataset.ov === 'true') o[i.dataset.k + 'Override'] = v; else o[i.dataset.k] = v; });
+    document.querySelectorAll('.mi').forEach(i => { const v = Number(String(i.value).replace(/[^\d.-]/g, '')) || 0;
+      if (i.dataset.k === 'commissionRate' && mi.commissionAuto && !mi.commissionManual && v === mi.commissionAuto.rate) { delete o.commissionRate; return; }  // 자동값 그대로면 고정하지 않음
+      if (i.dataset.ov === 'true') o[i.dataset.k + 'Override'] = v; else o[i.dataset.k] = v; });
     SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('저장했어요'); viewSalary(); }
   };
+  if ($('crAuto')) $('crAuto').onclick = async (e) => { e.preventDefault(); const o = Object.assign({}, SAL.ST.memberParams[key] || {}); delete o.commissionRate; SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('수당율을 분기 자동으로 돌렸어요'); viewSalary(); } };
   $('miReset').onclick = async () => { const o = Object.assign({}, SAL.ST.memberParams[key] || {}); delete o.premiumOverride; delete o.canpOverride; delete o.damagePremiumOverride; SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('자동값으로 되돌렸어요'); viewSalary(); } };
   if ($('tgSave')) $('tgSave').onclick = async () => {
     const o = Object.assign({}, (S.ownMonthly || {})[key] || {});
@@ -909,8 +941,8 @@ async function toggleStep(pid, k, d){
 /* 지점 랭킹 · MVP */
 async function viewRank(){
   const v = $('view');
-  const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['year0', '올해']];
-  const views = [['fc', 'FC'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
+  const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['q0', '이번 분기'], ['year0', '올해']];
+  const views = [['fc', 'FC'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['promo', '진급경쟁전'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
   const rg = periodRange(S.period);
   v.innerHTML = `<div class="card">
       <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -940,12 +972,37 @@ async function viewRank(){
   }
   const all = await perf(rg);
   if (S.rankView === 'mvp'){ body.innerHTML = mvpHtml(rg, all); bindCopy(); return; }
+  if (S.rankView === 'promo'){ body.innerHTML = promoHtml(all); body.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { S.promoSort = b.dataset.ps; body.innerHTML = promoHtml(all); viewRankRebind(body, all); }); return; }
   let rows = all.filter(r => r.grade !== 'BM');
   if (S.rankView === 'rookie') rows = rows.filter(r => r.rookie);
   rows.sort((a, b) => b.canp - a.canp || b.cnt - a.cnt);
   body.innerHTML = rows.length ? rankTable(rows.map(r => ({ ...r, sub: [r.team, r.grade !== 'FC' ? r.grade : '', S.rankView === 'rookie' && r.introducer ? `도입 ${r.introducer}` : ''].filter(Boolean).join(' · ') })), true)
     : `<div class="empty">${S.rankView === 'rookie' ? '신입으로 지정된 사람이 없어요.' : '아직 데이터가 없어요.'}</div>`;
 }
+/* 진급경쟁전: ASM 한 명 + 그 산하 FC들끼리 생보 건수·생보 CANP 순위 */
+function promoHtml(all){
+  S.promoSort = S.promoSort || 'canp';
+  const asms = all.filter(r => r.grade === 'ASM');
+  if (!asms.length) return '<div class="empty">ASM으로 지정된 사람이 없어요. 팀원 관리에서 직급을 ASM으로 바꾸고, FC의 "소속 ASM"을 지정해 주세요.</div>';
+  const key = S.promoSort, other = key === 'canp' ? 'cnt' : 'canp';
+  const rankBy = (rows, k) => { const sorted = [...rows].sort((a, b) => Number(b[k]) - Number(a[k])); const m = {}; sorted.forEach((r, i) => { m[r.member_id] = i + 1; }); return m; };
+  return `<div class="seg" style="margin-bottom:6px">${[['canp', '생보 CANP 순'], ['cnt', '생보 건수 순']].map(([k, l]) => `<button data-ps="${k}" class="${key === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="muted" style="margin-bottom:10px">ASM과 산하 FC들끼리 순위예요. 위에서 기간을 고를 수 있어요 (이번 분기 추천).</div>` +
+    asms.sort((a, b) => a.name.localeCompare(b.name)).map(a => {
+      const group = [a, ...all.filter(r => r.asm_id === a.member_id && r.member_id !== a.member_id)];
+      const rc = rankBy(group, 'canp'), rn = rankBy(group, 'cnt');
+      const rows = [...group].sort((x, y) => Number(y[key]) - Number(x[key]) || Number(y[other]) - Number(x[other]));
+      const top = rows[0];
+      return `<div class="stat-box" style="background:#fff;margin-bottom:12px"><div class="row-b"><b>${esc(a.name)} ASM 그룹</b><span class="sub">${esc(a.team || '')} · ${group.length}명</span></div>
+        <div class="scroll" style="margin-top:6px"><table><thead><tr><th>#</th><th>이름</th><th class="num">생보 건수</th><th class="num">생보 CANP</th></tr></thead><tbody>
+        ${rows.map((r, i) => `<tr class="${r.member_id === S.me.id ? 'me' : ''}"><td><span class="rank r${i + 1}">${i + 1}</span></td><td>${esc(r.name)}${r.grade === 'ASM' ? ' <span class="tag t-warn">ASM</span>' : ''}</td>
+          <td class="num">${r.cnt}건 <span class="sub">(${rn[r.member_id]}위)</span></td><td class="num">${won(r.canp)} <span class="sub">(${rc[r.member_id]}위)</span></td></tr>`).join('')}
+        </tbody></table></div>
+        ${group.length < 2 ? '<div class="foot">산하 FC가 아직 없어요. 팀원 관리에서 FC의 "소속 ASM"을 지정해 주세요.</div>'
+          : top.grade === 'ASM' ? `<div class="foot">ASM <b>${esc(a.name)}</b>이 1위예요.</div>` : `<div class="foot"><b>${esc(top.name)}</b>님이 ASM보다 앞서고 있어요.</div>`}</div>`;
+    }).join('');
+}
+function viewRankRebind(body, all){ body.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { S.promoSort = b.dataset.ps; body.innerHTML = promoHtml(all); viewRankRebind(body, all); }); }
 function rankTable(rows, markMe = true, total){
   const medal = (i) => `<span class="rank r${i + 1}">${i + 1}</span>`;
   return `<div class="scroll"><table><thead><tr><th>#</th><th>이름</th><th class="num">건수</th><th class="num">CMIP</th><th class="num">CANP</th></tr></thead><tbody>
@@ -1283,7 +1340,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.3</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.4</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
