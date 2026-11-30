@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>파워지점 FC</title>
+<meta name="theme-color" content="#0762c8" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icon-192.png" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="파워지점 FC" />
+<style>
+  :root{ --navy:#0762c8; --navy2:#054aa8; --bg:#f4f5f8; --card:#fff; --line:#e2e5ec; --text:#0d1220; --sub:#6b7285;
+         --ok:#1f7a3d; --okbg:#e5f5ea; --warn:#9a5a00; --warnbg:#fff1dc; --bad:#c0432f; --badbg:#fde7e3; --r:14px; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Pretendard','Malgun Gothic',sans-serif;background:var(--bg);color:var(--text);line-height:1.5;-webkit-tap-highlight-color:transparent}
+  .wrap{max-width:720px;margin:0 auto;padding:16px 14px 96px}
+  header.top{background:linear-gradient(155deg,#054aa8,#0762c8 60%,#1c82ee);color:#fff;border-radius:var(--r);padding:18px 18px 16px;margin-bottom:14px}
+  header.top .brand{font-size:12px;letter-spacing:.18em;opacity:.85;font-weight:700}
+  header.top h1{margin:4px 0 0;font-size:20px}
+  header.top .who{font-size:13px;opacity:.9;margin-top:4px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:12px}
+  .card h2{font-size:15px;margin:0 0 10px}
+  .card h3{font-size:13px;color:var(--sub);margin:14px 0 8px}
+  label{display:block;font-size:12px;color:var(--sub);margin:10px 0 4px}
+  input,select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;background:#fff}
+  .btn{border:0;border-radius:10px;padding:11px 16px;font-size:14px;font-weight:700;background:var(--navy);color:#fff;cursor:pointer}
+  .btn.ghost{background:#fff;color:var(--navy);border:1px solid var(--line)}
+  .btn.small{padding:6px 10px;font-size:12px}
+  .btn.danger{background:var(--bad)}
+  .btn.block{width:100%;margin-top:14px}
+  .btn:disabled{opacity:.5}
+  .muted{color:var(--sub);font-size:13px}
+  .err{color:var(--bad);font-size:13px;margin-top:8px;min-height:18px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .seg button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;color:var(--sub)}
+  .seg button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+  .kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .kpi div{background:#f7f8fb;border-radius:12px;padding:10px;text-align:center}
+  .kpi b{display:block;font-size:18px}
+  .kpi span{font-size:11px;color:var(--sub)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  th{font-size:12px;color:var(--sub);font-weight:700}
+  td.num,th.num{text-align:right}
+  tr.me td{background:#eef4ff}
+  .rank{display:inline-block;min-width:22px;text-align:center;font-weight:800}
+  .r1{color:#c79100}.r2{color:#7d8794}.r3{color:#b0643a}
+  .tag{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px}
+  .t-ok{background:var(--okbg);color:var(--ok)} .t-warn{background:var(--warnbg);color:var(--warn)} .t-bad{background:var(--badbg);color:var(--bad)} .t-sub{background:#eef1f6;color:var(--sub)}
+  .mvp{white-space:pre-wrap;background:#f7f8fb;border-radius:10px;padding:12px;font-size:14px;line-height:1.7}
+  .scroll{overflow-x:auto}
+  nav.tabbar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+  nav.tabbar .in{display:flex;max-width:720px;width:100%}
+  nav.tabbar button{flex:1;border:0;background:none;padding:10px 0 8px;font-size:11px;color:var(--sub);font-weight:700}
+  nav.tabbar button .i{display:block;font-size:20px;line-height:1.1}
+  nav.tabbar button.on{color:var(--navy)}
+  .hidden{display:none!important}
+  .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#1b2233;color:#fff;padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+  .toast.show{opacity:1}
+  .member{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+  .member .nm{font-weight:800}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .install{background:#eef4ff;border-radius:12px;padding:12px;font-size:13px}
+  .empty{color:var(--sub);text-align:center;padding:18px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="card"><div class="empty">불러오는 중…</div></div>
+</div>
+<nav class="tabbar hidden" id="tabbar"><div class="in" id="tabbarIn"></div></nav>
+<div class="toast" id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js"></script>
+</body>
+</html>
