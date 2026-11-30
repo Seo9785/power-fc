@@ -187,6 +187,7 @@ async function viewHome(){
       <div class="kpi"><div><b>${pc(conv.cmip, CONV_CMIP)}%</b><span>CMIP ${won(conv.cmip)}</span></div><div><b>${pc(conv.canp, CONV_CANP)}%</b><span>CANP ${won(conv.canp)}</span></div>
       <div><b>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp))}</b><span>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '🎉' : '남은 CANP'}</span></div></div></div>
     ${seasonCards}
+    <div id="payCard"></div>
     <div class="card"><h2>🔥 3W <span class="muted">1만원 이상 주 3건 연속</span></h2>
       <div class="kpi"><div><b>${w3.streak}주</b><span>현재 연속</span></div><div><b>${w3.this_week}/3</b><span>이번 주</span></div><div><b>${w3.best}주</b><span>최고 기록</span></div></div>
       <div class="muted" style="margin-top:8px">${w3.this_week >= 3 ? '이번 주 달성! 다음 주도 이어가요.' : `이번 주 ${3 - w3.this_week}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
@@ -196,6 +197,79 @@ async function viewHome(){
     <div class="card"><h2>${ranges[3].label} 누적</h2>
       <div class="kpi"><div><b>${mine[3].cnt}</b><span>건수</span></div><div><b>${won(mine[3].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[3].canp)}</b><span>CANP</span></div></div></div>
     <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.<br>마지막 동기화: <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
+  renderPay();
+}
+
+/* 예상급여 (급여계산기와 같은 공식)
+   생명 수당 = CANP × 수당율 × 유지수당율 × 0.7 / 손보 수당 = 손보월납 × 6.9 / 유지수수료 = 유지CANP × 1%
+   익월시책 = 같은 보험사 월간 손보월납 10만원 단위 × 4 (다음 달 지급)
+   13회차 시책 = 같은 보험사 주간(1~7일=1주…) 손보월납 10만원 단위 × 8 (13개월 뒤 지급)
+   실적은 계약일 기준 · 1만원 이상 · 정상/미결. 세금 3.3% */
+const PAY = { TAX: 0.033 };
+const ym = (d) => (d || '').slice(0, 7);
+const shiftYM = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const tier = (amt, th, mul) => amt < th ? 0 : Math.floor(amt / th) * th * mul;
+function payStats(P, month){
+  const list = P.filter(x => ym(x.contract_date || x.receipt_date) === month && (x.premium || 0) >= 10000 && ['정상', '미결'].includes(x.status));
+  let canp = 0, life = 0, lifeCnt = 0, damage = 0; const byIns = {}, byWeekIns = {};
+  for (const x of list){
+    if (x.kind === 'life'){ canp += x.canp || 0; life += x.premium; lifeCnt++; }
+    else if (x.kind === 'damage'){
+      damage += x.premium; byIns[x.insurer] = (byIns[x.insurer] || 0) + x.premium;
+      const w = Math.min(5, Math.ceil(Number((x.contract_date || x.receipt_date).slice(8, 10)) / 7));
+      const k = w + '|' + x.insurer; byWeekIns[k] = (byWeekIns[k] || 0) + x.premium;
+    }
+  }
+  const campaign = Object.values(byIns).reduce((a, v) => a + tier(v, 100000, 4), 0);
+  const c13 = Object.values(byWeekIns).reduce((a, v) => a + tier(v, 100000, 8), 0);
+  return { canp, life, lifeCnt, damage, campaign, c13 };
+}
+async function loadPayInputs(){
+  const { data } = await sb.from('member_settings').select('value').eq('member_id', S.me.id).eq('key', 'pay').maybeSingle();
+  return data?.value || {};
+}
+function payInputsFor(all, month){ // 그 달 값이 없으면 가장 최근 달 값을 이어받음
+  const keys = Object.keys(all).filter(k => k <= month).sort();
+  return Object.assign({ commissionRate: 100, retentionRate: 100, maintenanceCanp: 0, currentBP: 0, extraAdd: 0 }, keys.length ? all[keys[keys.length - 1]] : {});
+}
+function payFor(P, inputs, payMonth){ // payMonth 에 받는 급여
+  const prod = shiftYM(payMonth, -1);
+  const s = payStats(P, prod), i = payInputsFor(inputs, prod);
+  const lifeC = s.canp * (i.commissionRate / 100) * (i.retentionRate / 100) * 0.7;
+  const dmgC = s.damage * 6.9;
+  const maint = (i.maintenanceCanp || 0) * 0.01;
+  const camp = s.campaign;                                  // 전월 적립 익월시책
+  const c13 = payStats(P, shiftYM(payMonth, -13)).c13;      // 13개월 전 적립 13회차 시책
+  const gross = lifeC + dmgC + maint + camp + c13 + (i.currentBP || 0) + (i.extraAdd || 0);
+  return { prod, s, i, lifeC, dmgC, maint, camp, c13, bp: i.currentBP || 0, extra: i.extraAdd || 0, gross, net: gross * (1 - PAY.TAX) };
+}
+async function renderPay(){
+  const box = $('payCard'); if (!box) return;
+  const [pol, inputs] = await Promise.all([
+    sb.from('policies').select('kind,insurer,premium,canp,contract_date,receipt_date,status').eq('recruiter_id', S.me.id).limit(3000),
+    loadPayInputs(),
+  ]);
+  const P = pol.data || [];
+  const thisM = ym(iso(new Date())), nextM = shiftYM(thisM, 1);
+  const nx = payFor(P, inputs, nextM), cur = payFor(P, inputs, thisM);
+  const row = (l, v) => v ? `<div class="row-b" style="font-size:13px;padding:2px 0"><span class="muted">${l}</span><span>${won(Math.round(v))}</span></div>` : '';
+  const i = payInputsFor(inputs, thisM);
+  box.innerHTML = `<div class="card"><h2>💰 다음달 예상급여 <span class="muted">${Number(nextM.slice(5))}월 지급 · ${Number(thisM.slice(5))}월 실적 기준</span></h2>
+    <div class="kpi"><div><b>${won(Math.round(nx.net))}</b><span>세후</span></div><div><b>${won(Math.round(nx.gross))}</b><span>세전</span></div><div><b>${won(Math.round(cur.net))}</b><span>이번달(${Number(thisM.slice(5))}월) 세후</span></div></div>
+    <div style="margin-top:10px">${row('생명 수당 (CANP ' + won(nx.s.canp) + ' × ' + nx.i.commissionRate + '% × ' + nx.i.retentionRate + '% × 0.7)', nx.lifeC)}${row('손보 수당 (월납 ' + won(nx.s.damage) + ' × 6.9)', nx.dmgC)}${row('익월시책', nx.camp)}${row('13회차 시책 (13개월 전 적립분)', nx.c13)}${row('유지수수료', nx.maint)}${row('BP', nx.bp)}${row('기타 조정', nx.extra)}</div>
+    ${nx.s.c13 || payStats(P, thisM).c13 ? `<div class="muted" style="font-size:12px;margin-top:4px">이번 달 새로 적립된 13회차 시책: ${won(payStats(P, thisM).c13)} → ${shiftYM(thisM, 13).replace('-', '.')} 지급</div>` : ''}
+    <details style="margin-top:8px"><summary class="muted">내 수당율·BP 입력 (${Number(thisM.slice(5))}월부터 적용, 바꾸기 전까지 계속 적용)</summary>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+        ${[['commissionRate', '수당율(%)'], ['retentionRate', '유지수당율(%)'], ['maintenanceCanp', '유지CANP'], ['currentBP', '현재 BP'], ['extraAdd', '기타 조정']].map(([k, l]) => `<div><label>${l}</label><input id="pi_${k}" inputmode="numeric" value="${i[k] ?? ''}" /></div>`).join('')}
+      </div><button class="btn block" id="piSave" style="margin-top:8px">저장</button></details>
+    <div class="muted" style="font-size:12px;margin-top:6px">에즈 동기화된 내 계약(모집인 기준) 계약일 기준이에요. 실제 지급액과 다를 수 있어요.</div></div>`;
+  $('piSave').onclick = async () => {
+    const v = {}; for (const k of ['commissionRate', 'retentionRate', 'maintenanceCanp', 'currentBP', 'extraAdd']) v[k] = Number(String($('pi_' + k).value).replace(/[^\d.-]/g, '')) || 0;
+    const all = { ...inputs, [thisM]: v };
+    const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: 'pay', value: all });
+    if (error) return toast('저장 실패: ' + error.message);
+    toast('저장했어요'); renderPay();
+  };
 }
 
 /* 썸머·윈터 등 시즌 트래커 (관리자가 기준안 입력) */
@@ -490,7 +564,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.6</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.7</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
