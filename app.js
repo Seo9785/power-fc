@@ -350,7 +350,7 @@ async function toggleStep(pid, k, d){
 async function viewRank(){
   const v = $('view');
   const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['year0', '올해']];
-  const views = [['fc', 'FC'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['rookie', '신입'], ['mvp', 'MVP 문구']];
+  const views = [['fc', 'FC'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
   const rg = periodRange(S.period);
   v.innerHTML = `<div class="card">
       <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -370,6 +370,12 @@ async function viewRank(){
     const { data } = await sb.rpc('perf_asm', { p_from: rg.from, p_to: rg.to });
     const rows = (data || []).sort((a, b) => b.canp - a.canp || b.cnt - a.cnt);
     body.innerHTML = rows.length ? rankTable(rows.map(r => ({ name: r.asm_name, sub: `${r.team || ''} · 팀원 ${r.members}명`, ...r }))) : '<div class="empty">ASM으로 지정된 사람이 없어요. 팀원 관리에서 지정하세요.</div>';
+    return;
+  }
+  if (S.rankView === 'w3'){
+    const { data } = await sb.rpc('three_w_board');
+    const rows = (data || []).filter(r => r.grade !== 'BM').sort((a, b) => b.streak - a.streak || b.this_week - a.this_week || b.best - a.best);
+    body.innerHTML = `<div class="muted" style="margin-bottom:8px">1만원 이상 계약 주(화~월) 3건 연속 · 기간 선택과 상관없이 오늘 기준</div>` + (rows.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>이름</th><th class="num">연속</th><th class="num">이번 주</th><th class="num">최고</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.member_id === S.me.id ? 'me' : ''}"><td><span class="rank r${i + 1}">${i + 1}</span></td><td><b>${esc(r.name)}</b><div class="muted" style="font-size:11px">${esc(r.team || '')}</div></td><td class="num"><b>${r.streak}주</b></td><td class="num">${r.this_week}/3</td><td class="num">${r.best}주</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 데이터가 없어요.</div>');
     return;
   }
   const all = await perf(rg);
@@ -484,7 +490,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.5</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.6</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
