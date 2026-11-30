@@ -33,6 +33,15 @@ function periodRange(key){
     const s = new Date(now.getFullYear(), q0, 1), e = new Date(now.getFullYear(), q0 + 3, 0);
     return { from: iso(s), to: iso(e), label: `${s.getFullYear()}년 ${s.getMonth() + 1}~${s.getMonth() + 3}월`, kind: 'quarter' };
   }
+  if (key === 'pick'){ // 랭킹: 날짜로 그 주·월·분기 또는 직접 기간
+    const pk = S.pick || (S.pick = { unit: 'week', date: iso(now), from: iso(now), to: iso(now) });
+    const d = new Date(pk.date + 'T00:00:00');
+    if (pk.unit === 'week'){ const s = weekStart(d); return { from: iso(s), to: iso(addD(s, 6)), label: weekLabel(s), kind: 'week' }; }
+    if (pk.unit === 'month'){ const m = new Date(d.getFullYear(), d.getMonth(), 1), e = new Date(d.getFullYear(), d.getMonth() + 1, 0); return { from: iso(m), to: iso(e), label: `${m.getFullYear()}년 ${m.getMonth() + 1}월`, kind: 'month' }; }
+    if (pk.unit === 'quarter'){ const q = Math.floor(d.getMonth() / 3) * 3; const s = new Date(d.getFullYear(), q, 1), e = new Date(d.getFullYear(), q + 3, 0); return { from: iso(s), to: iso(e), label: `${s.getFullYear()}년 ${q + 1}~${q + 3}월`, kind: 'quarter' }; }
+    const f = pk.from <= pk.to ? pk.from : pk.to, t = pk.from <= pk.to ? pk.to : pk.from;
+    return { from: f, to: t, label: `${f.slice(2).replace(/-/g, '.')} ~ ${t.slice(2).replace(/-/g, '.')}`, kind: 'range' };
+  }
   if (key === 'year0'){ return { from: `${now.getFullYear()}-01-01`, to: `${now.getFullYear()}-12-31`, label: `${now.getFullYear()}년`, kind: 'year' }; }
   if (key === 'conv'){ // 컨벤션: 1·2 / 3·4 / … / 11·12월
     const m0 = Math.floor(now.getMonth() / 2) * 2;
@@ -941,16 +950,18 @@ async function toggleStep(pid, k, d){
 /* 지점 랭킹 · MVP */
 async function viewRank(){
   const v = $('view');
-  const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['q0', '이번 분기'], ['year0', '올해']];
+  const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['q0', '이번 분기'], ['year0', '올해'], ['pick', '날짜 지정']];
   const views = [['fc', 'FC'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['promo', '진급경쟁전'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
   const rg = periodRange(S.period);
   v.innerHTML = `<div class="card">
       <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${S.period === 'pick' ? pickHtml() : ''}
       <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준</div></div>
     <div class="card" id="rankBody"><div class="empty">불러오는 중…</div></div>`;
   v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; viewRank(); });
   v.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.rankView = b.dataset.v; viewRank(); });
+  if (S.period === 'pick') bindPick(viewRank);
   const body = $('rankBody');
   if (S.rankView === 'sm'){
     const { data } = await sb.rpc('perf_team', { p_from: rg.from, p_to: rg.to });
@@ -976,7 +987,9 @@ async function viewRank(){
   let rows = all.filter(r => r.grade !== 'BM');
   if (S.rankView === 'rookie') rows = rows.filter(r => r.rookie);
   rows.sort((a, b) => b.canp - a.canp || b.cnt - a.cnt);
-  body.innerHTML = rows.length ? rankTable(rows.map(r => ({ ...r, sub: [r.team, r.grade !== 'FC' ? r.grade : '', S.rankView === 'rookie' && r.introducer ? `도입 ${r.introducer}` : ''].filter(Boolean).join(' · ') })), true)
+  const myI = rows.findIndex(r => r.member_id === S.me.id);
+  const myLine = myI >= 0 ? `<div class="exp-note" style="margin:0 0 10px">${rg.label} 내 순위 <b>${myI + 1}위</b> / ${rows.length}명 · ${rows[myI].cnt}건 · CANP ${won(rows[myI].canp)}${myI > 0 ? ` · 한 등 위까지 CANP ${won(Math.max(0, rows[myI - 1].canp - rows[myI].canp))}` : ''}</div>` : '';
+  body.innerHTML = rows.length ? myLine + rankTable(rows.map(r => ({ ...r, sub: [r.team, r.grade !== 'FC' ? r.grade : '', S.rankView === 'rookie' && r.introducer ? `도입 ${r.introducer}` : ''].filter(Boolean).join(' · ') })), true)
     : `<div class="empty">${S.rankView === 'rookie' ? '신입으로 지정된 사람이 없어요.' : '아직 데이터가 없어요.'}</div>`;
 }
 /* 진급경쟁전: ASM 한 명 + 그 산하 FC들끼리 생보 건수·생보 CANP 순위 */
@@ -1003,6 +1016,32 @@ function promoHtml(all){
     }).join('');
 }
 function viewRankRebind(body, all){ body.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { S.promoSort = b.dataset.ps; body.innerHTML = promoHtml(all); viewRankRebind(body, all); }); }
+/* 랭킹 '날짜 지정': 단위(주·월·분기·기간) + 날짜, ◀ ▶ 로 이전·다음 */
+function pickHtml(){
+  if (!S.pick) periodRange('pick'); const pk = S.pick;
+  const units = [['week', '주'], ['month', '월'], ['quarter', '분기'], ['range', '기간']];
+  return `<div class="pick">
+    <div class="seg seg-pill" style="display:inline-flex;margin:0 0 8px">${units.map(([k, l]) => `<button data-pu="${k}" class="${pk.unit === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${pk.unit === 'range'
+      ? `<div class="grid2"><div><label style="margin-top:0">시작</label><input type="date" id="pkFrom" value="${pk.from}" /></div><div><label style="margin-top:0">끝</label><input type="date" id="pkTo" value="${pk.to}" /></div></div>`
+      : `<div style="display:flex;gap:6px;align-items:center"><button class="btn small ghost" id="pkPrev" aria-label="이전">◀</button>
+          <input type="${pk.unit === 'month' ? 'month' : 'date'}" id="pkDate" value="${pk.unit === 'month' ? pk.date.slice(0, 7) : pk.date}" style="flex:1" />
+          <button class="btn small ghost" id="pkNext" aria-label="다음">▶</button></div>
+         <div class="sub" style="margin-top:4px">${pk.unit === 'week' ? '고른 날짜가 들어 있는 주(화~월)' : pk.unit === 'quarter' ? '고른 날짜가 들어 있는 분기' : ''}</div>`}
+  </div>`;
+}
+function bindPick(redraw){
+  const pk = S.pick;
+  document.querySelectorAll('[data-pu]').forEach(b => b.onclick = () => { pk.unit = b.dataset.pu; if (pk.unit === 'range' && pk.from === pk.to){ pk.from = pk.date.slice(0, 8) + '01'; pk.to = pk.date; } redraw(); });
+  const step = (n) => { const d = new Date(pk.date + 'T00:00:00');
+    if (pk.unit === 'week') d.setDate(d.getDate() + 7 * n); else if (pk.unit === 'month') d.setMonth(d.getMonth() + n, 1); else d.setMonth(d.getMonth() + 3 * n, 1);
+    pk.date = iso(d); redraw(); };
+  if ($('pkPrev')) $('pkPrev').onclick = () => step(-1);
+  if ($('pkNext')) $('pkNext').onclick = () => step(1);
+  if ($('pkDate')) $('pkDate').onchange = (e) => { const v = e.target.value; if (!v) return; pk.date = v.length === 7 ? v + '-01' : v; redraw(); };
+  if ($('pkFrom')) $('pkFrom').onchange = (e) => { if (e.target.value){ pk.from = e.target.value; redraw(); } };
+  if ($('pkTo')) $('pkTo').onchange = (e) => { if (e.target.value){ pk.to = e.target.value; redraw(); } };
+}
 function rankTable(rows, markMe = true, total){
   const medal = (i) => `<span class="rank r${i + 1}">${i + 1}</span>`;
   return `<div class="scroll"><table><thead><tr><th>#</th><th>이름</th><th class="num">건수</th><th class="num">CMIP</th><th class="num">CANP</th></tr></thead><tbody>
@@ -1340,7 +1379,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.4</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.5</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
