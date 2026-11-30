@@ -476,7 +476,9 @@ async function buildClaimPdf(t, r, v, d){
   const doc = await PDFLib.PDFDocument.load(src); doc.registerFontkit(fontkit);
   const font = await doc.embedFont(S.krFont, { subset: true });
   const pg = doc.getPage(0); const H = pg.getHeight(); const sz = t.size || 9;
-  const put = (k, text, size) => { const pos = t.fields[k]; if (!pos || !text) return; pg.drawText(String(text), { x: pos[0], y: H - pos[1], size: size || sz, font }); };
+  const put = (k, text, size) => { const pos = t.fields[k]; if (!pos || !text) return;
+    if (pos.xs){ const ch = String(text).replace(/[^0-9A-Za-z]/g, '').split(''); ch.slice(0, pos.xs.length).forEach((c, i) => pg.drawText(c, { x: pos.xs[i] - 2.7, y: H - pos.y, size: 10, font })); return; }
+    pg.drawText(String(text), { x: pos[0], y: H - pos[1], size: size || sz, font }); };
   const tick = (k) => { const pos = t.checks[k]; if (!pos) return; pg.drawText('V', { x: pos[0], y: H - pos[1], size: 9, font }); };
   const today = new Date(); const ty = String(today.getFullYear()), tm = String(today.getMonth() + 1), td = String(today.getDate());
   const types = r.claim_types || []; const injury = types.includes('골절·상해');
@@ -492,6 +494,13 @@ async function buildClaimPdf(t, r, v, d){
     put('signY', ty); put('signM', tm); put('signD', td); put('signInsured', v.insured); put('signPayee', v.payee);
     tick('sms'); tick('firstClaim'); tick(injury ? 'injury' : 'disease');
     if (types.some(x => x.startsWith('실손'))) tick('실손'); if (types.includes('입원일당')) tick('입원일당'); if (types.includes('진단')) tick('진단'); if (types.includes('수술')) tick('수술');
+  } else if (t.name === 'KB손해보험'){
+    put('insuredRrn1', v.rrn1); put('insuredRrn2', v.rrn2); put('phone', v.phone);
+    put('contractor', v.contractor); if (v.contractor && v.contractor === v.insured){ put('contractorRrn1', v.rrn1); put('contractorRrn2', v.rrn2); }
+    if (!v.payee || v.payee === v.insured){ tick('toInsured'); put('payeePhone', v.phone); }
+    if (d){ put('dateY', d.slice(0, 4)); put('dateM', d.slice(5, 7)); put('dateD', d.slice(8, 10)); }
+    put('signY', ty); put('signM', tm); put('signD', td); put('signName', v.payee || v.insured);
+    tick(injury ? 'injury' : 'disease');
   } else if (t.name === '한화생명'){
     put('insuredRrn', rrn); put('insuredPhone', v.phone);
     put('payee', v.payee); if (v.payee && v.payee === v.insured){ put('payeeRrn', rrn); put('payeePhone', v.phone); } put('relation', v.relation);
@@ -724,7 +733,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.0</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.1</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
