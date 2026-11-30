@@ -614,7 +614,7 @@ function viewTools(){
   v.innerHTML = `<div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
+      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
     <div id="consentBox"></div>
     <div id="healthBox"></div>
@@ -666,8 +666,7 @@ async function buildFormPdf(t, v, filename){
   const doc = await PDFLib.PDFDocument.load(await (await fetch(t.file)).arrayBuffer()); doc.registerFontkit(fontkit);
   const font = await doc.embedFont(S.krFont, { subset: true });
   for (const [k, pos] of Object.entries(t.fields)) { if (!v[k]) continue; const P = doc.getPage(pos[2] || 0); P.drawText(String(v[k]), { x: pos[0], y: P.getHeight() - pos[1], size: t.size || 10, font }); }
-  const url = URL.createObjectURL(new Blob([await doc.save()], { type: 'application/pdf' }));
-  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return deliverPdf(await doc.save(), filename);
 }
 
 /* 병력·고지사항 분석 (건강e음 PDF) — 폰 안에서만 처리, 저장 안 함 */
@@ -781,7 +780,8 @@ function claimForm(){
   const go = async (t) => {
     const v = collect(); if (!v.insured) return toast('피보험자(또는 계약자) 성함을 넣어 주세요');
     const b = $('pfGo'); b.disabled = true; b.textContent = '만드는 중… (처음엔 글꼴 받느라 몇 초 걸려요)';
-    try { await buildClaimPdf(t, rOf(v), v, $('clDate').value || ''); toast('PDF를 만들었어요 — 주민번호·계좌는 화면에서 지웠어요'); }
+    try { const how = await buildClaimPdf(t, rOf(v), v, $('clDate').value || '');
+      toast(how === 'button' ? 'PDF 준비 완료 — 아래 "저장·공유"를 눌러 주세요' : how === 'cancel' ? '공유를 취소했어요 — 다시 누르면 새로 만들어요' : 'PDF를 만들었어요 — 주민번호·계좌는 화면에서 지웠어요'); }
     catch (e) { toast('PDF 만들기 실패: ' + e.message); }
     b.disabled = false; b.textContent = `${t.name} 공식 청구서 PDF 만들기`; wipe();
   };
@@ -918,9 +918,30 @@ async function buildClaimPdf(t, r, v, d){
     if (types.includes('실손(입원)')) tick('실손입원'); if (types.includes('실손(통원)') || types.includes('실손(약제)')) tick('실손통원');
   }
   const bytes = await doc.save();
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-  const a = document.createElement('a'); a.href = url; a.download = `청구서_${t.name}_${v.insured || '고객'}_${iso(today)}.pdf`; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return deliverPdf(bytes, `청구서_${t.name}_${v.insured || '고객'}_${iso(today)}.pdf`);
+}
+/* PDF 넘기기 — PC: 바로 다운로드 / 폰: 공유 창(파일 저장·카톡·팩스 앱). 폰은 만드는 사이 '누름'이 만료되면 버튼을 한 번 더 누르게 함 */
+const isMobile = () => /android|iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /macintosh/i.test(navigator.userAgent));
+async function deliverPdf(bytes, filename){
+  const blob = new Blob([bytes], { type: 'application/pdf' });
+  const file = (() => { try { return new File([blob], filename, { type: 'application/pdf' }); } catch (_) { return null; } })();
+  const download = () => { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000); };
+  const open = () => { const url = URL.createObjectURL(blob); const w = window.open(url, '_blank'); if (!w) location.href = url; setTimeout(() => URL.revokeObjectURL(url), 300000); };
+  const canShare = file && navigator.canShare && navigator.canShare({ files: [file] });
+  if (!isMobile() || !canShare){ download(); return 'download'; }
+  try { await navigator.share({ files: [file], title: filename }); return 'shared'; }
+  catch (e) {
+    if (e && e.name === 'AbortError') return 'cancel';   // 사용자가 공유 창을 닫음
+    // 누름 시간이 지나서 막힘 → 바로 누를 수 있는 버튼으로 다시
+    const bar = document.createElement('div'); bar.className = 'pdf-ready';
+    bar.innerHTML = `<div><b>PDF가 준비됐어요</b><div class="sub">${esc(filename)}</div></div><button class="btn small" id="pdfShare">저장·공유</button><button class="btn small ghost" id="pdfOpen">열기</button><button class="icon-btn" id="pdfX" aria-label="닫기">${ic('x')}</button>`;
+    document.body.appendChild(bar);
+    const close = () => bar.remove();
+    $('pdfShare').onclick = async () => { try { await navigator.share({ files: [file], title: filename }); close(); } catch (e2) { if (e2.name !== 'AbortError'){ download(); close(); } } };
+    $('pdfOpen').onclick = () => { open(); close(); };
+    $('pdfX').onclick = close;
+    return 'button';
+  }
 }
 
 /* 계약 관리: 프로세스 6단계 · 실효/미납 */
@@ -1532,7 +1553,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.3</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.4</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };

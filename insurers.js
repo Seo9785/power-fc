@@ -1,7 +1,7 @@
 // 보험사 GA 전산 주소 · 콜센터 (출처: insuportal.com, 2026-12-01 접속 확인)
 // 5번째 값 'down' = 인슈포탈 주소로 접속이 안 됨 (새 주소 확인 필요). 운영자는 앱에서 주소를 고칠 수 있음(branch_settings.insurer_links)
 window.INSURERS = [
-  ['life','미래에셋생명','http://www.loveageplan.com/','1588-0220','down'],
+  ['life','미래에셋생명','http://www.loveageplan.com/','1588-0220','hours:09:00~23:00'],   // 밤 11시~아침 9시는 원래 접속 안 됨
   ['life','신한라이프','https://ga.shinhanlife.co.kr/colgism001m.msv','1588-5580'],
   ['life','흥국생명','https://sales.heungkuklife.co.kr/','1588-2288'],
   ['life','삼성생명','http://ga.samsunglife.com','1588-3114'],
