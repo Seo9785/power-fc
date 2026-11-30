@@ -350,6 +350,7 @@ function viewTools(){
 }
 
 /* 보험금 청구 접수 관리 */
+function faxOf(ins){ const m = S.claimFax || {}; if (!ins) return ''; if (m[ins]) return m[ins].fax; const k = Object.keys(m).find(n => n.replace(/\s/g, '').includes(ins.replace(/\s/g, '')) || ins.replace(/\s/g, '').includes(n.replace(/\s/g, ''))); return k ? m[k].fax : ''; }
 const CLAIM_TYPES = ['실손(통원)', '실손(입원)', '실손(약제)', '진단', '수술', '입원일당', '골절·상해', '기타'];
 const CLAIM_ROUTES = [['mobile_fax', '모바일팩스'], ['fax', '팩스'], ['app', '보험사 앱·웹'], ['silson24', '실손24'], ['mail', '우편·등기'], ['visit', '방문']];
 const CLAIM_STATUS = ['작성', '발송', '접수', '보완요청', '지급', '부지급', '취소'];
@@ -367,13 +368,17 @@ function claimDocs(types){
 }
 async function renderClaims(){
   const box = $('claimBox'); if (!box) return;
-  const { data, error } = await sb.from('claims').select('*').eq('owner_id', S.me.id).order('created_at', { ascending: false }).limit(100);
+  const [{ data, error }, fx] = await Promise.all([
+    sb.from('claims').select('*').eq('owner_id', S.me.id).order('created_at', { ascending: false }).limit(100),
+    sb.from('insurer_claim_info').select('insurer,fax,notes'),
+  ]);
+  S.claimFax = Object.fromEntries((fx.data || []).map(x => [x.insurer, x]));
   if (error){ box.innerHTML = `<div class="card"><div class="empty">청구 목록을 못 불러왔어요: ${esc(error.message)}</div></div>`; return; }
   const list = data || []; const open = list.filter(c => !['지급', '부지급', '취소'].includes(c.status));
   box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">🧾 보험금 청구</h2><button class="btn" id="clNew" style="padding:7px 12px">+ 새 청구</button></div>
     <div class="muted" style="margin:6px 0">진행 중 ${open.length}건 · 주민번호·계좌는 저장하지 않아요</div>
     ${list.length ? list.map(c => `<div style="padding:9px 0;border-top:1px solid var(--line)"><div class="row-b"><b>${esc(c.claimant_name || '-')}</b><span class="tag ${c.status === '지급' ? 't-ok' : c.status === '보완요청' ? 't-bad' : ['부지급', '취소'].includes(c.status) ? 't-sub' : 't-warn'}">${esc(c.status)}</span></div>
-      <div class="muted" style="font-size:12px">${esc(c.insurer)} · ${esc((c.claim_types || []).join(', '))}${c.treat_date ? ' · 진료 ' + esc(c.treat_date.slice(2)) : ''}${c.amount ? ' · ' + won(c.amount) + '원' : ''}</div>
+      <div class="muted" style="font-size:12px">${esc(c.insurer)}${faxOf(c.insurer) ? ' (FAX ' + esc(faxOf(c.insurer)) + ')' : ''} · ${esc((c.claim_types || []).join(', '))}${c.treat_date ? ' · 진료 ' + esc(c.treat_date.slice(2)) : ''}${c.amount ? ' · ' + won(c.amount) + '원' : ''}</div>
       <div class="chips" style="margin-top:6px"><button class="chip" data-cl-open="${c.id}">열기</button>${CLAIM_STATUS.filter(st => st !== c.status).slice(0, 4).map(st => `<button class="chip" data-cl-st="${c.id}" data-st="${st}">→ ${st}</button>`).join('')}</div></div>`).join('') : '<div class="empty">아직 청구가 없어요</div>'}</div>`;
   $('clNew').onclick = () => claimForm(null);
   box.querySelectorAll('[data-cl-open]').forEach(b => b.onclick = () => claimForm(list.find(c => c.id === b.dataset.clOpen)));
@@ -387,10 +392,11 @@ async function renderClaims(){
 }
 function claimForm(c){
   const box = $('claimBox'); c = c || { insurer: '', claimant_name: '', claim_types: [], treat_date: '', amount: null, route: 'mobile_fax', memo: '', docs: {}, status: '작성' };
-  const ins = (window.INSURERS || []).map(x => x[1]);
+  const ins = [...new Set([...(window.INSURERS || []).map(x => x[1]), ...Object.keys(S.claimFax || {})])];
   box.innerHTML = `<div class="card"><h2>${c.id ? '청구 수정' : '새 청구'}</h2>
     <label>피보험자(청구 대상) 이름</label><input id="clName" value="${esc(c.claimant_name || '')}" />
     <label>보험사</label><input id="clIns" list="insList" value="${esc(c.insurer || '')}" placeholder="예: 메리츠화재" /><datalist id="insList">${ins.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <div id="clFaxInfo" class="muted" style="font-size:13px;margin-top:4px"></div>
     <label>청구 유형 (여러 개 선택)</label><div class="chips">${CLAIM_TYPES.map(t => `<button class="chip ${(c.claim_types || []).includes(t) ? 'done' : ''}" data-ct="${esc(t)}">${esc(t)}</button>`).join('')}</div>
     <div style="display:flex;gap:8px"><div style="flex:1"><label>진료·사고일</label><input id="clDate" type="date" value="${esc(c.treat_date || '')}" /></div><div style="flex:1"><label>예상 청구액(원)</label><input id="clAmt" inputmode="numeric" value="${c.amount || ''}" /></div></div>
     <label>접수 방법</label><select id="clRoute">${CLAIM_ROUTES.map(([k, l]) => `<option value="${k}" ${c.route === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -401,6 +407,8 @@ function claimForm(c){
   let types = [...(c.claim_types || [])]; const docs = { ...(c.docs || {}) };
   const drawDocs = () => { $('clDocs').innerHTML = claimDocs(types).map(d => `<label style="display:flex;gap:8px;align-items:center;font-weight:500;margin:4px 0"><input type="checkbox" style="width:auto" data-doc="${esc(d)}" ${docs[d] ? 'checked' : ''}/> ${esc(d)}</label>`).join(''); $('clDocs').querySelectorAll('[data-doc]').forEach(x => x.onchange = () => { docs[x.dataset.doc] = x.checked; }); };
   drawDocs();
+  const drawFax = () => { const f = faxOf($('clIns').value.trim()); $('clFaxInfo').innerHTML = $('clIns').value.trim() ? (f ? `📠 청구 FAX <b>${esc(f)}</b>` : '📠 등록된 청구 FAX가 없어요 — 보험사 앱·웹 접수나 고객 전용 가상팩스를 이용하세요') : ''; };
+  $('clIns').oninput = drawFax; drawFax();
   box.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => { const t = b.dataset.ct; types = types.includes(t) ? types.filter(x => x !== t) : [...types, t]; b.classList.toggle('done'); drawDocs(); });
   $('clCancel').onclick = () => renderClaims();
   const collect = () => ({ owner_id: S.me.id, claimant_name: $('clName').value.trim(), insurer: $('clIns').value.trim(), claim_types: types, treat_date: $('clDate').value || null,
@@ -424,6 +432,7 @@ function faxCover(r){
     <button class="noprint" onclick="print()" style="padding:10px 16px;font-size:15px;margin-bottom:16px">PDF로 저장 / 인쇄</button>
     <h1>FAX · 보험금 청구서류</h1>
     <table><tr><th>받는 곳</th><td>${esc(r.insurer)} 보험금 접수 담당${info ? ' (콜센터 ' + esc(info[3]) + ')' : ''}</td></tr>
+    <tr><th>수신 FAX</th><td style="font-size:18px;font-weight:700">${esc(faxOf(r.insurer) || '                    ')}</td></tr>
     <tr><th>보내는 사람</th><td>에즈금융서비스 파워지점 ${esc(S.me.name)} ${esc(S.me.grade)}${S.me.phone ? ' · ' + esc(S.me.phone) : ''}</td></tr>
     <tr><th>피보험자</th><td>${esc(r.claimant_name)}</td></tr>
     <tr><th>청구 내용</th><td>${esc((r.claim_types || []).join(', '))}${r.treat_date ? ' / 진료·사고일 ' + esc(r.treat_date) : ''}</td></tr>
@@ -652,7 +661,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.8</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.9</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
