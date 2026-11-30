@@ -141,7 +141,7 @@ function renderPending(){
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 function tabs(){
-  const t = [['home', '🏠', '내 업적'], ['rank', '🏆', '지점 랭킹']];
+  const t = [['home', '🏠', '내 업적'], ['work', '📋', '계약 관리'], ['rank', '🏆', '지점 랭킹']];
   if (isManager()) t.push(['manage', '👥', '팀원 관리']);
   t.push(['more', '⚙️', '내 정보']);
   return t;
@@ -152,7 +152,7 @@ function renderShell(){
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderShell(); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div></header><div id="view"></div>`;
-  ({ home: viewHome, rank: viewRank, manage: viewManage, more: viewMore }[S.tab] || viewHome)();
+  ({ home: viewHome, work: viewWork, rank: viewRank, manage: viewManage, more: viewMore }[S.tab] || viewHome)();
 }
 
 async function perf(range){
@@ -167,7 +167,11 @@ async function viewHome(){
   v.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
   const keys = ['week0', 'month0', 'conv', 'year0'];
   const ranges = keys.map(periodRange);
-  const rows = await Promise.all(ranges.map(perf));
+  const [rows, w3, ret] = await Promise.all([
+    Promise.all(ranges.map(perf)),
+    sb.rpc('three_w', { p_member: S.me.id }).then(r => (r.data || [])[0] || { streak: 0, best: 0, this_week: 0 }),
+    sb.rpc('retention', { p_member: S.me.id }).then(r => (r.data || [])[0] || { policies: 0, raised: 0, kept: 0, rate: null }),
+  ]);
   const mine = rows.map(r => r.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 });
   const rankOf = (r) => { const sorted = [...r].filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp); const i = sorted.findIndex(x => x.member_id === S.me.id); return i < 0 ? '-' : `${i + 1}위 / ${sorted.length}명`; };
   const conv = mine[2];
@@ -180,9 +184,88 @@ async function viewHome(){
     <div class="card"><h2>🎯 ${ranges[2].label} <span class="muted">CMIP 350만 · CANP 1,550만</span></h2>
       <div class="kpi"><div><b>${pc(conv.cmip, CONV_CMIP)}%</b><span>CMIP ${won(conv.cmip)}</span></div><div><b>${pc(conv.canp, CONV_CANP)}%</b><span>CANP ${won(conv.canp)}</span></div>
       <div><b>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp))}</b><span>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '🎉' : '남은 CANP'}</span></div></div></div>
+    <div class="card"><h2>🔥 3W <span class="muted">1만원 이상 주 3건 연속</span></h2>
+      <div class="kpi"><div><b>${w3.streak}주</b><span>현재 연속</span></div><div><b>${w3.this_week}/3</b><span>이번 주</span></div><div><b>${w3.best}주</b><span>최고 기록</span></div></div>
+      <div class="muted" style="margin-top:8px">${w3.this_week >= 3 ? '이번 주 달성! 다음 주도 이어가요.' : `이번 주 ${3 - w3.this_week}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
+    <div class="card"><h2>📈 유지율 <span class="muted">생보 · 유지분 ÷ 모집분</span></h2>
+      <div class="kpi"><div><b>${ret.rate == null ? '-' : ret.rate + '%'}</b><span>유지율</span></div><div><b>${won(ret.kept)}</b><span>유지분</span></div><div><b>${won(ret.raised)}</b><span>모집분(보험료×20)</span></div></div>
+      <div class="muted" style="margin-top:8px">계약 ${ret.policies}건 기준 · 유지분 = 보험료 × 낸 회차(최대 20회)</div></div>
     <div class="card"><h2>${ranges[3].label} 누적</h2>
       <div class="kpi"><div><b>${mine[3].cnt}</b><span>건수</span></div><div><b>${won(mine[3].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[3].canp)}</b><span>CANP</span></div></div></div>
     <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.</div>`;
+}
+
+/* 계약 관리: 프로세스 6단계 · 실효/미납 */
+const STEPS = [
+  { k: 'deliver', label: '증권전달', due: 7 },
+  { k: 'monitor', label: '모니터링', due: 7, damageOnly: true },
+  { k: 'frame', label: '액자', due: 7 },
+  { k: 'gift', label: '기프트' },
+  { k: 'kit', label: '용종키트·혈압혈당' },
+  { k: 'checkup', label: '건강검진' },
+];
+const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
+function stepDate(d, k){ if (!d) return null; if (k === 'deliver') return d.delivered_at; if (k === 'monitor') return d.monitored_at; return (d.checks || {})[k] || null; }
+async function viewWork(){
+  const v = $('view');
+  v.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  S.workView = S.workView || 'todo';
+  const since = iso(addD(new Date(), -120));
+  const [pol, del] = await Promise.all([
+    sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id')
+      .or(`owner_id.eq.${S.me.id},recruiter_id.eq.${S.me.id}`).order('receipt_date', { ascending: false }).limit(1000),
+    sb.from('deliveries').select('*').eq('member_id', S.me.id).not('policy_id', 'is', null),
+  ]);
+  if (pol.error){ v.innerHTML = `<div class="card"><div class="empty">불러오기 실패: ${esc(pol.error.message)}</div></div>`; return; }
+  const P = pol.data || []; const D = Object.fromEntries((del.data || []).map(d => [d.policy_id, d]));
+  const today = iso(new Date());
+  const fresh = P.filter(x => ['정상', '미결'].includes(x.status) && (x.contract_date || x.receipt_date || '') >= since);
+  const unpaid = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).sort((a, b) => (b.unpaid_count || 0) - (a.unpaid_count || 0));
+  const lapsed = P.filter(x => x.status === '실효');
+  const pending = (x) => STEPS.filter(s => !(s.damageOnly && x.kind !== 'damage') && !(D[x.id]?.excluded) && !stepDate(D[x.id], s.k));
+  const late = (x) => pending(x).filter(s => s.due && daysBetween(x.contract_date || x.receipt_date, today) > s.due);
+  const todo = fresh.filter(x => pending(x).length);
+  const lateCnt = fresh.filter(x => late(x).length).length;
+  const seg = [['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`]];
+  const list = S.workView === 'todo' ? todo : S.workView === 'all' ? fresh : S.workView === 'unpaid' ? unpaid : lapsed;
+  v.innerHTML = `
+    <div class="card"><div class="kpi"><div><b>${todo.length}</b><span>진행할 계약</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
+    <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${S.workView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${list.length ? list.map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요 👍' : '해당 계약이 없어요'}</div></div>`}
+    <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 항목을 누르면 오늘 날짜로 완료돼요(다시 누르면 취소).</div>`;
+  v.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; viewWork(); });
+  v.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pid, b.dataset.step, D[b.dataset.pid]));
+}
+function polHead(x){
+  const kind = { life: '생보', damage: '손보', auto: '자동차', general: '일반' }[x.kind] || '';
+  return `<div class="row-b"><b>${esc(x.contractor_name || '-')}</b><span class="muted">${esc(kind)} · ${esc(x.insurer)} · ${won(x.premium)}원</span></div>
+    <div class="muted" style="font-size:12px">${esc(x.product || '')} · 계약 ${esc((x.contract_date || x.receipt_date || '').slice(2))}${x.insured_name && x.insured_name !== x.contractor_name ? ' · 피 ' + esc(x.insured_name) : ''}</div>`;
+}
+function procCard(x, d, lateSteps){
+  const base = x.contract_date || x.receipt_date; const today = iso(new Date());
+  const chips = STEPS.filter(s => !(s.damageOnly && x.kind !== 'damage')).map(s => {
+    const done = stepDate(d, s.k); const over = !done && s.due && daysBetween(base, today) > s.due;
+    const left = s.due && !done ? s.due - daysBetween(base, today) : null;
+    return `<button class="chip ${done ? 'done' : over ? 'late' : ''}" data-step="${s.k}" data-pid="${x.id}">${done ? '✓ ' : ''}${s.label}${done ? ` <small>${done.slice(5)}</small>` : left != null ? ` <small>${left >= 0 ? 'D-' + left : (-left) + '일 지남'}</small>` : ''}</button>`;
+  }).join('');
+  return `<div class="card ${lateSteps.length ? 'warn' : ''}">${polHead(x)}<div class="chips">${chips}</div></div>`;
+}
+function lapseCard(x){
+  const n = x.unpaid_count || 0;
+  const tag = x.status === '실효' ? '<span class="tag red">실효 · 부활 안내</span>' : n >= 2 ? '<span class="tag red">실효 예정</span>' : '<span class="tag t-warn">미납 ' + n + '회</span>';
+  return `<div class="card">${polHead(x)}<div style="margin-top:6px">${tag} <span class="muted" style="font-size:12px">납입 ${x.paid_count ?? '-'}회${x.last_paid_month ? ' · 최종 ' + esc(x.last_paid_month) : ''}</span></div></div>`;
+}
+async function toggleStep(pid, k, d){
+  const today = iso(new Date());
+  const row = { member_id: S.me.id, policy_id: pid, checks: { ...(d?.checks || {}) } };
+  if (d) { row.delivered_at = d.delivered_at; row.monitored_at = d.monitored_at; }
+  const cur = stepDate(d, k);
+  if (k === 'deliver') row.delivered_at = cur ? null : today;
+  else if (k === 'monitor') row.monitored_at = cur ? null : today;
+  else { if (cur) delete row.checks[k]; else row.checks[k] = today; }
+  const { error } = await sb.from('deliveries').upsert(row, { onConflict: 'policy_id' });
+  if (error) return toast('저장 실패: ' + error.message);
+  toast(cur ? '취소했어요' : '완료!'); viewWork();
 }
 
 /* 지점 랭킹 · MVP */
