@@ -501,6 +501,13 @@ async function buildClaimPdf(t, r, v, d){
     if (d){ put('dateY', d.slice(0, 4)); put('dateM', d.slice(5, 7)); put('dateD', d.slice(8, 10)); }
     put('signY', ty); put('signM', tm); put('signD', td); put('signName', v.payee || v.insured);
     tick(injury ? 'injury' : 'disease');
+  } else if (t.name === 'DB손해보험'){
+    put('insuredRrn', rrn); if (!v.payee || v.payee === v.insured){ tick('toInsured'); put('payeePhone', v.phone); }
+    if (d){ put('yy', d.slice(0, 4)); put('mm', String(Number(d.slice(5, 7)))); put('dd', String(Number(d.slice(8, 10)))); }
+    put('signY', ty); put('signM', tm); put('signD', td); put('signInsured', v.insured); put('signPayee', v.payee);
+    tick('firstClaim'); tick(injury ? 'injury' : 'disease');
+    if (types.includes('실손(입원)') || types.includes('입원일당')) tick('입원'); if (types.includes('실손(통원)') || types.includes('실손(약제)')) tick('통원');
+    if (types.includes('수술')) tick('수술'); if (types.includes('진단')) tick('진단');
   } else if (t.name === '한화생명'){
     put('insuredRrn', rrn); put('insuredPhone', v.phone);
     put('payee', v.payee); if (v.payee && v.payee === v.insured){ put('payeeRrn', rrn); put('payeePhone', v.phone); } put('relation', v.relation);
@@ -733,7 +740,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.1</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.2</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };

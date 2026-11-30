@@ -35,4 +35,11 @@ window.CLAIM_FORMS = {
     bank: [104, 665], account: [238, 665], holder: [500, 665],
     signY: [38, 767], signM: [90, 767], signD: [124, 767], signName: [190, 767],
   }, checks: { toInsured: [204, 227], injury: [97, 397], disease: [170, 397], traffic: [246, 397] }},
+  'DB손해보험': { file: 'forms/claim_dbins.pdf', size: 9, fields: {
+    insured: [148, 146], insuredRrn: [288, 146], job: [472, 171], payeePhone: [148, 238],
+    yy: [124, 373], mm: [166, 373], dd: [198, 373], diagnosis: [376, 373], place: [148, 399], hospital: [376, 399], story: [148, 423],
+    account: [172, 554], bank: [372, 554], holder: [472, 554],
+    signY: [88, 692], signM: [145, 692], signD: [195, 692], signInsured: [432, 692], signPayee: [432, 726],
+  }, checks: { notMedicaid: [519, 146], toInsured: [170, 215], injury: [128, 348], disease: [169, 348], firstClaim: [404, 348],
+    '입원': [44, 512], '통원': [78, 512], '수술': [110, 512], '진단': [146, 512] }},
 };
