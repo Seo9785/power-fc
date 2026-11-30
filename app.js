@@ -1519,7 +1519,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.1</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.2</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
@@ -1538,6 +1538,15 @@ function installHint(){
     : '안드로이드: 아래 버튼을 누르거나, 크롬 메뉴(⋮) → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르세요.'}
     <button class="btn block ${deferredPrompt ? '' : 'hidden'}" id="installBtn">앱으로 설치</button></div>`;
 }
-function registerSW(){ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); }
+function registerSW(){
+  if (!('serviceWorker' in navigator)) return;
+  const had = !!navigator.serviceWorker.controller; let reloaded = false;
+  // 새 버전 서비스워커가 자리 잡으면 한 번만 새로고침 → 항상 최신 화면
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded){ reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });   // 앱으로 돌아올 때마다 새 버전 확인
+  }).catch(() => {});
+}
 
 boot();
