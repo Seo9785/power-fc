@@ -5,17 +5,22 @@
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+// 새 키 방식(SUPABASE_SECRET_KEYS)과 예전 방식(SUPABASE_SERVICE_ROLE_KEY) 둘 다 지원
+const SECRET = (() => { try { const j = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"); return j.default || Object.values(j)[0] || ""; } catch { return ""; } })()
+  || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const sb = createClient(Deno.env.get("SUPABASE_URL")!, SECRET as string, { auth: { persistSession: false } });
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
 const APP = "https://seo9785.github.io/power-fc/";
 
 async function config() {
-  const { data } = await sb.from("push_config").select("k,v");
+  const { data, error } = await sb.from("push_config").select("k,v");
+  if (error) throw new Error("설정 읽기 실패: " + error.message);
   const c: Record<string, string> = Object.fromEntries((data || []).map((r: any) => [r.k, r.v]));
   if (!c.vapid_public || !c.vapid_private) {
     const k = webpush.generateVAPIDKeys();
-    await sb.from("push_config").upsert([{ k: "vapid_public", v: k.publicKey }, { k: "vapid_private", v: k.privateKey }], { onConflict: "k", ignoreDuplicates: true });
+    const up = await sb.from("push_config").upsert([{ k: "vapid_public", v: k.publicKey }, { k: "vapid_private", v: k.privateKey }], { onConflict: "k", ignoreDuplicates: true });
+    if (up.error) throw new Error("키 저장 실패: " + up.error.message);
     const again = await sb.from("push_config").select("k,v");
     Object.assign(c, Object.fromEntries((again.data || []).map((r: any) => [r.k, r.v])));
   }
