@@ -79,3 +79,9 @@ begin
 end $$;
 revoke execute on function public.rank_snapshot_take(text, date, date) from anon, authenticated, public;
 grant execute on function public.rank_snapshot_take(text, date, date) to service_role;
+
+-- 알림 서버(service role) 권한 — 이 프로젝트는 새 테이블에 자동으로 안 붙음
+grant select, insert, update on public.push_config to service_role;
+grant select, update, delete on public.push_subs to service_role;
+grant select, insert, update on public.rank_snapshots to service_role;
+grant select on public.profiles, public.teams to service_role;
