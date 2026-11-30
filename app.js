@@ -1164,16 +1164,16 @@ async function viewManage(){
   $('mlist').innerHTML = list.length ? list.map(m => `
     <div class="member card" data-id="${m.id}">
       <div class="row" style="justify-content:space-between"><div><span class="nm">${esc(m.name)}</span> <span class="tag t-sub">${esc(f === 'pending' ? ({ FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무' }[m.requested_grade || 'FC']) + ' 신청' : (m.grade === '스태프' ? '총무' : m.grade === 'BM' ? '지점장' : m.grade))}</span> ${m.is_owner ? '<span class="tag t-ok">운영자</span>' : ''}${m.can_sync ? ' <span class="tag t-warn">동기화</span>' : ''}${m.rookie ? ' <span class="tag t-warn">신입</span>' : ''}</div>
-        <div class="muted">${esc(teamName(m.team_id))} · 사번 ${esc(m.emp_no || '-')}</div></div>
+        <div class="muted">${['BM', '스태프'].includes(m.grade) || (f === 'pending' && ['BM', '스태프'].includes(m.requested_grade)) ? '팀 소속 없음' : esc(teamName(m.team_id))} · 사번 ${esc(m.emp_no || '-')}</div></div>
       <div class="muted">${esc(m.phone || '')} · 가입 ${String(m.created_at).slice(0, 10)}${m.approved_at ? ` · 승인 ${String(m.approved_at).slice(0, 10)}` : ''}${m.left_at ? ` · 퇴사 ${m.left_at}` : ''}</div>
       ${f === 'pending' ? `<div class="row" style="margin-top:10px"><button class="btn small" data-act="approve">승인</button><button class="btn small ghost" data-act="reject">반려</button></div>` : ''}
       ${f === 'active' && m.id !== S.me.id ? `
         <div class="grid2">
           <div><label>직급</label><select data-k="grade">${gradeOpts(m.grade)}</select></div>
-          <div><label>소속 ASM</label><select data-k="asm_id"><option value="">없음</option>${asms.filter(a => a.id !== m.id && a.team_id === m.team_id).map(a => `<option value="${a.id}" ${a.id === m.asm_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
+          ${['BM', '스태프'].includes(m.grade) ? '' : `<div><label>소속 ASM</label><select data-k="asm_id"><option value="">없음</option>${asms.filter(a => a.id !== m.id && a.team_id === m.team_id).map(a => `<option value="${a.id}" ${a.id === m.asm_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`}
           <div><label>에즈 모집인 이름</label><input data-k="az_name" value="${esc(m.az_name || '')}" placeholder="${esc(m.name)}" /></div>
           <div><label>위촉일</label><input type="date" data-k="appointed_at" value="${m.appointed_at || ''}" /></div>
-          ${isBM ? `<div><label>팀</label><select data-k="team_id">${S.teams.map(t => `<option value="${t.id}" ${t.id === m.team_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}
+          ${isBM && !['BM', '스태프'].includes(m.grade) ? `<div><label>팀</label><select data-k="team_id">${S.teams.map(t => `<option value="${t.id}" ${t.id === m.team_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}
           <div><label>신입 순위 대상</label><select data-k="rookie"><option value="false">아니오</option><option value="true" ${m.rookie ? 'selected' : ''}>예</option></select></div>
           ${S.me.is_owner ? `<div><label>동기화 권한 (총무)</label><select data-k="can_sync"><option value="false">없음</option><option value="true" ${m.can_sync ? 'selected' : ''}>있음</option></select></div>` : ''}
         </div>
@@ -1441,7 +1441,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.6</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.7</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
