@@ -343,10 +343,10 @@ async function renderWeekly(){
   box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">주차별 실적</h2><input type="month" id="wkMonth" value="${m}" style="max-width:150px" /></div>
     <div class="kpi" style="margin-top:10px"><div><b>${won(s.premium)}</b><span>생보 월납</span></div><div><b>${won(Math.round(s.canp))}</b><span>CANP</span></div><div><b>${won(s.damage)}</b><span>손보 월납</span></div></div>
     <div style="margin-top:10px">${weeks.map(w => { const t = tg(w.week); const pct = t.targetCanp > 0 ? Math.min(Math.round(w.lifeCanp / t.targetCanp * 100), 999) : null; return `
-      <div class="stat-box"><div class="row-b"><b>${w.week}주</b><span>${w.is3W ? '<span class="tag t-ok">3W 인정</span>' : ''} ${w.bonus13 > 0 && !SAL.incCovered('w13', w.bonus13Insurer, m) ? `<span class="tag t-warn">13회차 800% (${esc(w.bonus13Insurer)}, 기본 가정)</span>` : ''}</span></div>
+      <div class="stat-box"><div class="row-b"><b>${w.week}주</b><span>${w.is3W ? '<span class="tag t-ok">3W 인정</span>' : ''} ${w.bonus13 > 0 && !SAL.incCovered('w13', w.bonus13Insurer, m, w.week) ? `<span class="tag t-warn">13회차 800% (${esc(w.bonus13Insurer)}, 기본 가정)</span>` : ''}</span></div>
         <div style="font-size:12px;margin-top:6px">생보 ${w.lifeCount}건 · 생보 월납 ${won(w.lifePremium)} · CANP ${won(Math.round(w.lifeCanp))}${pct != null ? ` <span class="tag t-sub">목표대비 ${pct}%</span>` : ''}</div>
         <div style="font-size:12px;margin-top:2px">손보 ${w.damageCount}건 · 손보 월납 ${won(w.damagePremium)}</div>
-        ${w.bonus13 > 0 && !SAL.incCovered('w13', w.bonus13Insurer, m) ? `<div style="font-size:12px;color:var(--warn);margin-top:2px">13회차 시책 보너스 ${won(w.bonus13)} (기본 가정)</div>` : ''}
+        ${w.bonus13 > 0 && !SAL.incCovered('w13', w.bonus13Insurer, m, w.week) ? `<div style="font-size:12px;color:var(--warn);margin-top:2px">13회차 시책 보너스 ${won(w.bonus13)} (기본 가정)</div>` : ''}
         ${(t.targetCanp || t.targetDamagePremium || t.targetLifeCount) ? `<div class="muted" style="font-size:11px;margin-top:2px">주목표 — ${t.targetLifeCount}건 · CANP ${won(t.targetCanp)} · 손보월납 ${won(t.targetDamagePremium)}</div>` : ''}</div>`; }).join('')}</div>
     <details style="margin-top:8px"><summary class="muted">주간 목표 설정</summary>
       ${weeks.map(w => { const t = tg(w.week); return `<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span style="width:34px;font-size:12px;font-weight:700">${w.week}주</span>

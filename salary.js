@@ -133,13 +133,16 @@
   function incDelay(inc) { return inc.kind === 'w13' ? WEEK13_PAY_DELAY : DAMAGE_CAMPAIGN_PAY_DELAY; }
   function incPayMonth(inc) { return (inc.config && inc.config.pay_month) || shiftMonth(ymOf(inc.period_to), incDelay(inc)); }
   function incEarnMonth(inc) { return shiftMonth(incPayMonth(inc), -incDelay(inc)); }   // 급여계산기 방식: 적립월 + 지연 = 지급월
-  function incCovered(kind, ins, monthStr) { // 이 달 이 보험사에 등록된 시책이 있나 (있으면 기본 가정 안 씀)
-    return ST.incentives.some(x => x.kind === kind && ymOf(x.period_from) <= monthStr && ymOf(x.period_to) >= monthStr && insOk(ins, x.insurer));
+  function weekRange(monthStr, w) { const last = new Date(Number(monthStr.slice(0, 4)), Number(monthStr.slice(5, 7)), 0).getDate();
+    const d = (n) => monthStr + '-' + String(n).padStart(2, '0'); return [d((w - 1) * 7 + 1), d(w === 5 ? last : Math.min(last, w * 7))]; }
+  function incCovered(kind, ins, monthStr, week) { // 등록된 시책이 이 보험사·기간(13회차는 그 주)에 있나 — 있으면 기본 가정 안 씀
+    const [f, t] = week ? weekRange(monthStr, week) : [monthStr + '-01', monthStr + '-31'];
+    return ST.incentives.some(x => x.kind === kind && x.period_from <= t && x.period_to >= f && insOk(ins, x.insurer) && !((x.config || {}).incl || []).length);   // 펫·단체처럼 특정 상품만 대상인 시책은 제외
   }
   function earned13Auto(memberId, monthStr) {
     const reg = ST.incentives.filter(x => x.kind === 'w13' && incEarnMonth(x) === monthStr).reduce((s, x) => s + incResult(x).pay, 0);
     const base = computeWeeklyStats(memberId, monthStr).reduce((s, w) => s + Object.entries(w.byInsurer)
-      .filter(([ins]) => !incCovered('w13', ins, monthStr)).reduce((a, [, amt]) => a + tieredBonus(amt, WEEK_13_THRESHOLD, WEEK_13_MULTIPLIER), 0), 0);
+      .filter(([ins]) => !incCovered('w13', ins, monthStr, w.week)).reduce((a, [, amt]) => a + tieredBonus(amt, WEEK_13_THRESHOLD, WEEK_13_MULTIPLIER), 0), 0);
     return reg + base;
   }
   function earnedDamageCampaignAuto(memberId, monthStr) {
