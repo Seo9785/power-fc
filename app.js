@@ -167,10 +167,11 @@ async function viewHome(){
   v.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
   const keys = ['week0', 'month0', 'conv', 'year0'];
   const ranges = keys.map(periodRange);
-  const [rows, w3, ret] = await Promise.all([
+  const [rows, w3, ret, ls] = await Promise.all([
     Promise.all(ranges.map(perf)),
     sb.rpc('three_w', { p_member: S.me.id }).then(r => (r.data || [])[0] || { streak: 0, best: 0, this_week: 0 }),
     sb.rpc('retention', { p_member: S.me.id }).then(r => (r.data || [])[0] || { policies: 0, raised: 0, kept: 0, rate: null }),
+    sb.rpc('last_sync').then(r => r.data),
   ]);
   const mine = rows.map(r => r.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 });
   const rankOf = (r) => { const sorted = [...r].filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp); const i = sorted.findIndex(x => x.member_id === S.me.id); return i < 0 ? '-' : `${i + 1}위 / ${sorted.length}명`; };
@@ -192,7 +193,7 @@ async function viewHome(){
       <div class="muted" style="margin-top:8px">계약 ${ret.policies}건 기준 · 유지분 = 보험료 × 낸 회차(최대 20회)</div></div>
     <div class="card"><h2>${ranges[3].label} 누적</h2>
       <div class="kpi"><div><b>${mine[3].cnt}</b><span>건수</span></div><div><b>${won(mine[3].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[3].canp)}</b><span>CANP</span></div></div></div>
-    <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.</div>`;
+    <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.<br>마지막 동기화: <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
 }
 
 /* 계약 관리: 프로세스 6단계 · 실효/미납 */
