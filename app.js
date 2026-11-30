@@ -1032,7 +1032,7 @@ function pickHtml(){
 }
 function bindPick(redraw){
   const pk = S.pick;
-  document.querySelectorAll('[data-pu]').forEach(b => b.onclick = () => { pk.unit = b.dataset.pu; if (pk.unit === 'range' && pk.from === pk.to){ pk.from = pk.date.slice(0, 8) + '01'; pk.to = pk.date; } redraw(); });
+  document.querySelectorAll('[data-pu]').forEach(b => b.onclick = () => { pk.unit = b.dataset.pu; if (pk.unit === 'range' && pk.from === pk.to){ const d = new Date(pk.date + 'T00:00:00'); const end = iso(new Date(d.getFullYear(), d.getMonth() + 1, 0)); pk.from = pk.date.slice(0, 8) + '01'; pk.to = end < iso(new Date()) ? end : iso(new Date()); } redraw(); });
   const step = (n) => { const d = new Date(pk.date + 'T00:00:00');
     if (pk.unit === 'week') d.setDate(d.getDate() + 7 * n); else if (pk.unit === 'month') d.setMonth(d.getMonth() + n, 1); else d.setMonth(d.getMonth() + 3 * n, 1);
     pk.date = iso(d); redraw(); };
