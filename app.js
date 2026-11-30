@@ -176,6 +176,7 @@ async function viewHome(){
   const mine = rows.map(r => r.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 });
   const rankOf = (r) => { const sorted = [...r].filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp); const i = sorted.findIndex(x => x.member_id === S.me.id); return i < 0 ? '-' : `${i + 1}위 / ${sorted.length}명`; };
   const conv = mine[2];
+  const seasonCards = await seasonHtml();
   const CONV_CANP = 15500000, CONV_CMIP = 3500000;
   const pc = (a, b) => Math.min(100, Math.round(a / b * 100));
   v.innerHTML = ranges.slice(0, 2).map((rg, i) => `
@@ -185,6 +186,7 @@ async function viewHome(){
     <div class="card"><h2>🎯 ${ranges[2].label} <span class="muted">CMIP 350만 · CANP 1,550만</span></h2>
       <div class="kpi"><div><b>${pc(conv.cmip, CONV_CMIP)}%</b><span>CMIP ${won(conv.cmip)}</span></div><div><b>${pc(conv.canp, CONV_CANP)}%</b><span>CANP ${won(conv.canp)}</span></div>
       <div><b>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp))}</b><span>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '🎉' : '남은 CANP'}</span></div></div></div>
+    ${seasonCards}
     <div class="card"><h2>🔥 3W <span class="muted">1만원 이상 주 3건 연속</span></h2>
       <div class="kpi"><div><b>${w3.streak}주</b><span>현재 연속</span></div><div><b>${w3.this_week}/3</b><span>이번 주</span></div><div><b>${w3.best}주</b><span>최고 기록</span></div></div>
       <div class="muted" style="margin-top:8px">${w3.this_week >= 3 ? '이번 주 달성! 다음 주도 이어가요.' : `이번 주 ${3 - w3.this_week}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
@@ -194,6 +196,67 @@ async function viewHome(){
     <div class="card"><h2>${ranges[3].label} 누적</h2>
       <div class="kpi"><div><b>${mine[3].cnt}</b><span>건수</span></div><div><b>${won(mine[3].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[3].canp)}</b><span>CANP</span></div></div></div>
     <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.<br>마지막 동기화: <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
+}
+
+/* 썸머·윈터 등 시즌 트래커 (관리자가 기준안 입력) */
+async function seasonHtml(){
+  const today = iso(new Date());
+  const { data } = await sb.from('award_events').select('*').eq('kind', 'season').eq('active', true).order('period_from');
+  const ev = (data || []).filter(e => e.period_to >= today && iso(addD(new Date(e.period_from), -45)) <= today);
+  if (!ev.length) return '';
+  const out = [];
+  for (const e of ev){
+    const rows = await perf({ from: e.period_from, to: e.period_to });
+    const m = rows.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 };
+    const tiers = (e.config?.tiers || []).slice().sort((a, b) => (a.canp || 0) - (b.canp || 0));
+    const ok = (t) => (!t.canp || m.canp >= t.canp) && (!t.cmip || m.cmip >= t.cmip) && (!t.cnt || m.cnt >= t.cnt);
+    const got = tiers.filter(ok).pop(); const next = tiers.find(t => !ok(t));
+    const started = e.period_from <= today;
+    const daysLeft = Math.max(0, daysBetween(today, e.period_to) + 1);
+    out.push(`<div class="card"><h2>${e.name.includes('윈터') ? '❄️' : e.name.includes('썸머') ? '☀️' : '🏅'} ${esc(e.name)} <span class="muted">${e.period_from.slice(5)} ~ ${e.period_to.slice(5)}${started ? ` · ${daysLeft}일 남음` : ' · 시작 전'}</span></h2>
+      <div class="kpi"><div><b>${won(m.canp)}</b><span>CANP</span></div><div><b>${won(m.cmip)}</b><span>CMIP</span></div><div><b>${m.cnt}</b><span>건수</span></div></div>
+      <div style="margin-top:10px">${tiers.map(t => { const pct = t.canp ? Math.min(100, Math.round(m.canp / t.canp * 100)) : (ok(t) ? 100 : 0); return `
+        <div style="margin:6px 0"><div class="row-b"><b>${ok(t) ? '✅ ' : ''}${esc(t.name)}</b><span class="muted" style="font-size:12px">${[t.canp ? 'CANP ' + won(t.canp) : '', t.cmip ? 'CMIP ' + won(t.cmip) : '', t.cnt ? t.cnt + '건' : ''].filter(Boolean).join(' · ')}${t.prize ? ' → ' + esc(t.prize) : ''}</span></div>
+        <div class="bar"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
+      <div class="muted" style="margin-top:6px">${got ? `<b>${esc(got.name)}</b> 달성! ` : ''}${next ? `${esc(next.name)}까지 ${[next.canp && m.canp < next.canp ? 'CANP ' + won(next.canp - m.canp) : '', next.cmip && m.cmip < next.cmip ? 'CMIP ' + won(next.cmip - m.cmip) : '', next.cnt && m.cnt < next.cnt ? (next.cnt - m.cnt) + '건' : ''].filter(Boolean).join(' · ')} 남았어요.` : (tiers.length ? '최고 단계 달성 🎉' : '기준안이 아직 없어요.')}</div></div>`);
+  }
+  return out.join('');
+}
+function seasonAdminHtml(){
+  if (!(S.me.is_owner || S.me.grade === 'BM')) return '';
+  const y = new Date().getFullYear(), mo = new Date().getMonth() + 1;
+  const sug = mo >= 11 || mo <= 2 ? { n: `${mo >= 11 ? y + 1 : y} 윈터`, f: `${mo >= 11 ? y + 1 : y}-01-01`, t: `${mo >= 11 ? y + 1 : y}-02-28` } : { n: `${y} 썸머`, f: `${y}-07-01`, t: `${y}-08-31` };
+  return `<div class="card"><h2>🏅 시즌 기준안 (썸머·윈터)</h2>
+    <div id="seasonList" class="muted">불러오는 중…</div>
+    <label>이름</label><input id="seName" value="${sug.n}" />
+    <div style="display:flex;gap:8px"><div style="flex:1"><label>시작</label><input id="seFrom" type="date" value="${sug.f}" /></div><div style="flex:1"><label>끝</label><input id="seTo" type="date" value="${sug.t}" /></div></div>
+    <label>단계 (한 줄에 하나: 이름, CANP, CMIP, 건수, 시상)</label>
+    <textarea id="seTiers" rows="5" placeholder="예)\n1단계, 6000000, 1500000, , 상금 50만\n2단계, 10000000, 2500000, , 해외연수\n금액은 숫자만, 없는 칸은 비워 두세요"></textarea>
+    <button class="btn block" id="seSave">기준안 저장</button>
+    <div class="muted" style="margin-top:6px">저장하면 기간 시작 45일 전부터 모든 FC의 '내 업적'에 목표와 남은 금액이 떠요.</div></div>`;
+}
+function parseTiers(txt){
+  return txt.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const p = l.split(/[,\t]/).map(x => x.trim()); const num = (x) => Number(String(x || '').replace(/[^\d]/g, '')) || null;
+    return { name: p[0], canp: num(p[1]), cmip: num(p[2]), cnt: num(p[3]), prize: p.slice(4).join(', ') || null };
+  }).filter(t => t.name && (t.canp || t.cmip || t.cnt));
+}
+async function bindSeasonAdmin(){
+  if (!$('seasonList')) return;
+  const { data } = await sb.from('award_events').select('*').eq('kind', 'season').order('period_from', { ascending: false });
+  $('seasonList').innerHTML = (data || []).length ? data.map(e => `<div class="row-b" style="margin:4px 0"><span><b>${esc(e.name)}</b> ${e.period_from.slice(5)}~${e.period_to.slice(5)} · ${(e.config?.tiers || []).length}단계${e.active ? '' : ' (꺼짐)'}</span><span><button class="chip" data-se-edit="${e.id}">수정</button> <button class="chip" data-se-off="${e.id}" data-on="${e.active ? 1 : 0}">${e.active ? '끄기' : '켜기'}</button></span></div>`).join('') : '아직 없어요';
+  const byId = Object.fromEntries((data || []).map(e => [e.id, e]));
+  let editing = null;
+  document.querySelectorAll('[data-se-edit]').forEach(b => b.onclick = () => { const e = byId[b.dataset.seEdit]; editing = e.id; $('seName').value = e.name; $('seFrom').value = e.period_from; $('seTo').value = e.period_to; $('seTiers').value = (e.config?.tiers || []).map(t => [t.name, t.canp || '', t.cmip || '', t.cnt || '', t.prize || ''].join(', ')).join('\n'); $('seSave').textContent = '수정 저장'; });
+  document.querySelectorAll('[data-se-off]').forEach(b => b.onclick = async () => { await sb.from('award_events').update({ active: b.dataset.on !== '1' }).eq('id', b.dataset.seOff); bindSeasonAdmin(); });
+  $('seSave').onclick = async () => {
+    const tiers = parseTiers($('seTiers').value);
+    if (!tiers.length) return toast('단계를 한 줄 이상 넣어 주세요');
+    const row = { kind: 'season', name: $('seName').value.trim() || '시즌', period_from: $('seFrom').value, period_to: $('seTo').value, config: { tiers }, active: true };
+    const { error } = editing ? await sb.from('award_events').update(row).eq('id', editing) : await sb.from('award_events').insert(row);
+    if (error) return toast('저장 실패: ' + error.message);
+    toast('기준안을 저장했어요'); $('seTiers').value = ''; $('seSave').textContent = '기준안 저장'; editing = null; bindSeasonAdmin();
+  };
 }
 
 /* 계약 관리: 프로세스 6단계 · 실효/미납 */
@@ -405,8 +468,10 @@ function viewMore(){
       <button class="btn block" id="saveMe">저장</button></div>
     <div class="card"><h2>비밀번호 바꾸기</h2><label>새 비밀번호 (8자 이상)</label><input id="np" type="password" autocomplete="new-password" />
       <button class="btn block" id="chgPw">바꾸기</button></div>
+    ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.1</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v0.4</div></div>`;
+  bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
   $('out').onclick = async () => { await sb.auth.signOut(); S.tab = 'home'; };
