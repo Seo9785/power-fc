@@ -1,6 +1,7 @@
-// 보험사 GA 전산 주소 · 콜센터 (출처: insuportal.com, 2026-11-30 확인)
+// 보험사 GA 전산 주소 · 콜센터 (출처: insuportal.com, 2026-12-01 접속 확인)
+// 5번째 값 'down' = 인슈포탈 주소로 접속이 안 됨 (새 주소 확인 필요). 운영자는 앱에서 주소를 고칠 수 있음(branch_settings.insurer_links)
 window.INSURERS = [
-  ['life','미래에셋생명','http://www.loveageplan.com/','1588-0220'],
+  ['life','미래에셋생명','http://www.loveageplan.com/','1588-0220','down'],
   ['life','신한라이프','https://ga.shinhanlife.co.kr/colgism001m.msv','1588-5580'],
   ['life','흥국생명','https://sales.heungkuklife.co.kr/','1588-2288'],
   ['life','삼성생명','http://ga.samsunglife.com','1588-3114'],
@@ -16,11 +17,11 @@ window.INSURERS = [
   ['life','NH농협생명','https://sfa.nhlife.co.kr:8443/websquare/websquare.jsp#w2xPath=/ui/sf/sc/SFSC0100M00.xml','1544-4000'],
   ['life','처브라이프','https://esmart.chubblife.co.kr/','1599-4600'],
   ['life','BNP파리바카디프','http://ga.cardif.co.kr','1688-1118'],
-  ['life','푸본현대생명','https://wsfa.hyundailife.com/','1577-3311'],
+  ['life','푸본현대생명','https://wsfa.hyundailife.com/','1577-3311','down'],
   ['life','하나생명','https://ga.hanalife.co.kr/','1577-1112'],
-  ['life','KDB생명','http://kss.kdblife.co.kr','1588-4040'],
+  ['life','KDB생명','https://sfa.kdblife.co.kr/','1588-4040'],   // 2026-09 'Smart K-Link'로 개편 (예전 kss.kdblife.co.kr 접속 안 됨)
   ['life','AIA생명','https://omni.aia.co.kr/imap/login','1588-9898'],
-  ['life','IBK연금보험','https://vpn.ibkinsu.co.kr','1577-4117'],
+  ['life','IBK연금보험','https://vpn.ibkinsu.co.kr','1577-4117','down'],
   ['damage','메리츠화재','http://sales.meritzfire.com','1566-7711'],
   ['damage','KB손해보험','http://sales.kbinsure.co.kr','1544-0114'],
   ['damage','한화손해보험','http://portal.hwgeneralins.com','1566-8000'],

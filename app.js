@@ -605,13 +605,16 @@ async function bindSeasonAdmin(){
 }
 
 /* 도구: 보험사 전산 · (청구서·동의서는 다음 버전) */
+async function loadInsOverrides(){ if (S.insOv) return; const { data } = await sb.from('branch_settings').select('value').eq('key', 'insurer_links').maybeSingle(); S.insOv = (data && data.value) || {}; }
 function viewTools(){
+  if (!S.insOv){ loadInsOverrides().then(viewTools).catch(() => { S.insOv = {}; viewTools(); }); return; }
   const v = $('view'); S.insKind = S.insKind || 'all'; S.insQ = S.insQ || '';
-  const list = (window.INSURERS || []).filter(x => (S.insKind === 'all' || x[0] === S.insKind) && (!S.insQ || x[1].toLowerCase().includes(S.insQ.toLowerCase())));
+  const list = (window.INSURERS || []).map(x => S.insOv[x[1]] ? [x[0], x[1], S.insOv[x[1]], x[3], 'fixed'] : x)
+    .filter(x => (S.insKind === 'all' || x[0] === S.insKind) && (!S.insQ || x[1].toLowerCase().includes(S.insQ.toLowerCase())));
   v.innerHTML = `<div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span></a><a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></div>`).join('') || '<div class="empty">없어요</div>'}
+      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
     <div id="consentBox"></div>
     <div id="healthBox"></div>
@@ -620,6 +623,16 @@ function viewTools(){
   renderClaims(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
+  v.querySelectorAll('[data-insedit]').forEach(b => b.onclick = async () => {   // 운영자: 전산 주소 고치기 (지점 전체에 적용)
+    const name = b.dataset.insedit; const cur = (S.insOv[name]) || ((window.INSURERS || []).find(x => x[1] === name) || [])[2] || '';
+    const url = prompt(`${name} 전산 주소 (비우면 기본 주소로)`, cur); if (url === null) return;
+    const ov = Object.assign({}, S.insOv); const u = url.trim();
+    if (u && !/^https?:\/\//.test(u)) return toast('http:// 또는 https:// 로 시작하는 주소를 넣어 주세요');
+    if (u) ov[name] = u; else delete ov[name];
+    const { error } = await sb.from('branch_settings').upsert({ key: 'insurer_links', value: ov });
+    if (error) return toast('저장 실패: ' + error.message);
+    S.insOv = ov; toast(u ? `${name} 주소를 바꿨어요` : `${name} 기본 주소로 돌렸어요`); viewTools();
+  });
 }
 
 /* 고객등록 동의서 FAX */
@@ -1519,7 +1532,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.2</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.3</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
