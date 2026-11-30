@@ -296,11 +296,11 @@ async function viewHome(){
     ${(() => { const st = SAL.rateStatus(thisYM()); const pc = Math.min(100, Math.round(st.canp / 20000000 * 100)); return `<div class="card"><div class="card-h"><h2>수당율</h2><span class="sub">${qLabel(st.quarter)} 생보 CANP → 다음 분기</span></div>
       ${kpi([[st.applied ? st.applied.rate + '%' : '-', '지금 적용'], [won(Math.round(st.canp)), qLabel(st.quarter) + ' CANP'], [st.nextRate + '%', '다음 분기 예상']])}
       <div class="goal"><div class="row-b"><span>${st.canp >= 20000000 ? '100% 확보' : st.canp >= 15000000 ? `100%까지 ${won(Math.round(20000000 - st.canp))}` : `90%까지 ${won(Math.round(15000000 - st.canp))} · 100%까지 ${won(Math.round(20000000 - st.canp))}`}</span><b>${pc}%</b></div><div class="bar"><i style="width:${pc}%"></i></div></div></div>`; })()}
-    <div id="incCard"></div>
-    <div class="card"><div class="card-h"><h2>3W</h2><span class="sub">1만원 이상 주(월~일) 3건 연속</span></div>
+    <div class="card"><div class="card-h"><h2>3W</h2><span class="sub">1만원 이상 · 계약일 월~일 주 3건 연속</span></div>
       ${kpi([[w3.streak + '주', '현재 연속'], [`${w3now}/3`, '이번 주'], [w3.best + '주', '최고 기록']])}
       ${S.withExp && w3now !== w3.this_week ? `<div class="exp-note">이번 주 예상 ${w3now - w3.this_week}건 포함</div>` : ''}
       <div class="foot">${w3now >= 3 ? `이번 주 달성${S.withExp && w3.this_week < 3 ? '(예상)' : ''} — 다음 주도 이어가요.` : `이번 주 ${3 - w3now}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
+    <div id="incCard"></div>
     <div id="expCard"></div>
     <div id="weeklyCard"></div>
     <div class="card"><div class="card-h"><h2>유지율</h2><span class="sub">생보 · 유지분 ÷ 모집분</span></div>
@@ -1059,7 +1059,7 @@ async function viewRank(){
   if (S.rankView === 'w3'){
     const { data } = await sb.rpc('three_w_board');
     const rows = (data || []).filter(r => r.grade !== 'BM').sort((a, b) => b.streak - a.streak || b.this_week - a.this_week || b.best - a.best);
-    body.innerHTML = `<div class="muted" style="margin-bottom:8px">1만원 이상 계약 주(월~일) 3건 연속 · 기간 선택과 상관없이 오늘 기준</div>` + (rows.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>이름</th><th class="num">연속</th><th class="num">이번 주</th><th class="num">최고</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.member_id === S.me.id ? 'me' : ''}"><td><span class="rank r${i + 1}">${i + 1}</span></td><td><b>${esc(r.name)}</b><div class="muted" style="font-size:11px">${esc(r.team || '')}</div></td><td class="num"><b>${r.streak}주</b></td><td class="num">${r.this_week}/3</td><td class="num">${r.best}주</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 데이터가 없어요.</div>');
+    body.innerHTML = `<div class="muted" style="margin-bottom:8px">1만원 이상 계약 주(월~일, 계약일 기준) 3건 연속 · 기간 선택과 상관없이 오늘 기준</div>` + (rows.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>이름</th><th class="num">연속</th><th class="num">이번 주</th><th class="num">최고</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.member_id === S.me.id ? 'me' : ''}"><td><span class="rank r${i + 1}">${i + 1}</span></td><td><b>${esc(r.name)}</b><div class="muted" style="font-size:11px">${esc(r.team || '')}</div></td><td class="num"><b>${r.streak}주</b></td><td class="num">${r.this_week}/3</td><td class="num">${r.best}주</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 데이터가 없어요.</div>');
     return;
   }
   const all = await perf(rg);
@@ -1519,7 +1519,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.0</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.1</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
