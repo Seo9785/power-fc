@@ -64,7 +64,7 @@ function renderLogin(mode = 'login'){
   $('tabbar').classList.add('hidden');
   const teamOpts = S.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   $('app').innerHTML = `
-    <header class="top"><div class="brand">POWER BRANCH</div><h1>파워지점 FC</h1><div class="who">에즈금융서비스 파워지점 전용</div></header>
+    <header class="top"><div class="brand">POWER BRANCH</div><h1>파워지점</h1><div class="who">에즈금융서비스 파워지점 전용</div></header>
     <div class="card">
       <div class="seg"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">로그인</button><button data-m="signup" class="${mode === 'signup' ? 'on' : ''}">가입 신청</button></div>
       ${mode === 'login' ? `
@@ -141,12 +141,30 @@ function renderPending(){
   if ($('re')) $('re').onclick = route;
 }
 
+/* 선 아이콘 (이모지 대신) */
+const ICONS = {
+  home: '<path d="M3 3v18h18"/><path d="M8 17v-4"/><path d="M13 17V8"/><path d="M18 17v-7"/>',
+  work: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  tools: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/>',
+  rank: '<path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/>',
+  manage: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  more: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  ext: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+};
+const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 function tabs(){
-  const t = [['home', '🏠', '내 업적'], ['work', '📋', '계약'], ['tools', '🧰', '도구'], ['rank', '🏆', '랭킹']];
-  if (isManager()) t.push(['manage', '👥', '팀원 관리']);
-  t.push(['more', '⚙️', '내 정보']);
+  const t = [['home', ic('home', 22), '내 업적'], ['work', ic('work', 22), '계약'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
+  if (isManager()) t.push(['manage', ic('manage', 22), '팀원 관리']);
+  t.push(['more', ic('more', 22), '내 정보']);
   return t;
 }
 function renderShell(){
@@ -167,11 +185,15 @@ async function perf(range){
 /* 내 업적 */
 async function viewHome(){
   S.homeView = S.homeView || 'perf';
-  const segHtml = `<div class="seg" style="margin-bottom:12px">${[['perf', '📊 실적'], ['pay', '💰 급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-  const bindSeg = () => document.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { S.homeView = b.dataset.hv; viewHome(); });
-  if (S.homeView === 'pay'){ $('view').innerHTML = segHtml + '<div id="payView"></div>'; bindSeg(); return viewSalary(); }
+  const top = () => `<div class="home-top"><div class="seg seg-pill">${[['perf', '실적'], ['pay', '급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <label class="switch-row"><span>예상 계약 포함</span><input type="checkbox" id="expSw" ${S.withExp ? 'checked' : ''} /><i></i></label></div>`;
+  const bindTop = () => {
+    document.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { S.homeView = b.dataset.hv; viewHome(); });
+    const sw = $('expSw'); if (sw) sw.onchange = () => { S.withExp = sw.checked; SAL.useExpected(S.withExp); viewHome(); };
+  };
+  if (S.homeView === 'pay'){ $('view').innerHTML = top() + '<div id="payView"></div>'; bindTop(); return viewSalary(); }
   const v = $('view');
-  v.innerHTML = segHtml + `<div class="card"><div class="empty">불러오는 중…</div></div>`; bindSeg();
+  v.innerHTML = top() + `<div class="card"><div class="empty">불러오는 중…</div></div>`; bindTop();
   const keys = ['week0', 'month0', 'conv', 'year0'];
   const ranges = keys.map(periodRange);
   const [rows, w3, ret, ls] = await Promise.all([
@@ -179,55 +201,129 @@ async function viewHome(){
     sb.rpc('three_w', { p_member: S.me.id }).then(r => (r.data || [])[0] || { streak: 0, best: 0, this_week: 0 }),
     sb.rpc('retention', { p_member: S.me.id }).then(r => (r.data || [])[0] || { policies: 0, raised: 0, kept: 0, rate: null }),
     sb.rpc('last_sync').then(r => r.data),
+    loadSalary(),
   ]);
-  const mine = rows.map(r => r.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 });
+  const real = rows.map(r => r.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 });
+  const ex = ranges.map(rg => S.withExp ? expSum(rg.from, rg.to) : { cnt: 0, cmip: 0, canp: 0 });
+  const mine = real.map((r, i) => ({ cnt: Number(r.cnt) + ex[i].cnt, cmip: Number(r.cmip) + ex[i].cmip, canp: Number(r.canp) + ex[i].canp }));
+  const exNote = (i) => S.withExp && ex[i].cnt ? `<div class="exp-note">예상 ${ex[i].cnt}건 · CANP ${won(ex[i].canp)} 포함</div>` : '';
   const rankOf = (r) => { const sorted = [...r].filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp); const i = sorted.findIndex(x => x.member_id === S.me.id); return i < 0 ? '-' : `${i + 1}위 / ${sorted.length}명`; };
   const conv = mine[2];
   const seasonCards = await seasonHtml();
   const CONV_CANP = 15500000, CONV_CMIP = 3500000;
   const pc = (a, b) => Math.min(100, Math.round(a / b * 100));
-  v.innerHTML = segHtml + ranges.slice(0, 2).map((rg, i) => `
-    <div class="card"><h2>${rg.label} <span class="muted">(${rg.from.slice(5)} ~ ${rg.to.slice(5)})</span></h2>
-      <div class="kpi"><div><b>${mine[i].cnt}</b><span>건수</span></div><div><b>${won(mine[i].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[i].canp)}</b><span>CANP</span></div></div>
-      <div class="muted" style="margin-top:8px">지점 CANP 순위: <b>${rankOf(rows[i])}</b></div></div>`).join('') + `
-    <div class="card"><h2>🎯 ${ranges[2].label} <span class="muted">CMIP 350만 · CANP 1,550만</span></h2>
-      <div class="kpi"><div><b>${pc(conv.cmip, CONV_CMIP)}%</b><span>CMIP ${won(conv.cmip)}</span></div><div><b>${pc(conv.canp, CONV_CANP)}%</b><span>CANP ${won(conv.canp)}</span></div>
-      <div><b>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp))}</b><span>${conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '🎉' : '남은 CANP'}</span></div></div></div>
+  const tgt = SAL.getParams(SAL.ME, thisYM());
+  const tgtLine = tgt.targetCanp > 0 ? `<div class="goal"><div class="row-b"><span>이번 달 목표 CANP ${won(tgt.targetCanp)}${S.smTargets?.[`me_${thisYM()}`] ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span><b>${pc(mine[1].canp, tgt.targetCanp)}%</b></div><div class="bar"><i style="width:${pc(mine[1].canp, tgt.targetCanp)}%"></i></div></div>` : '';
+  const w3now = w3.this_week + (S.withExp ? exp3w() : 0);
+  const kpi = (items) => `<div class="kpi">${items.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('')}</div>`;
+  v.innerHTML = top() + ranges.slice(0, 2).map((rg, i) => `
+    <div class="card"><div class="card-h"><h2>${rg.label}</h2><span class="sub">${rg.from.slice(5).replace('-', '.')} – ${rg.to.slice(5).replace('-', '.')}</span></div>
+      ${kpi([[mine[i].cnt, '건수'], [won(mine[i].cmip), 'CMIP'], [won(mine[i].canp), 'CANP']])}${exNote(i)}
+      ${i === 1 ? tgtLine : ''}
+      <div class="foot">지점 CANP 순위 <b>${rankOf(rows[i])}</b>${S.withExp ? ' <span class="sub">(실제 계약 기준)</span>' : ''}</div></div>`).join('') + `
+    <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2><span class="sub">CMIP 350만 · CANP 1,550만</span></div>
+      ${kpi([[pc(conv.cmip, CONV_CMIP) + '%', 'CMIP ' + won(conv.cmip)], [pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)],
+        [conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp)), conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '축하해요' : '남은 CANP']])}${exNote(2)}</div>
     ${seasonCards}
+    <div class="card"><div class="card-h"><h2>3W</h2><span class="sub">1만원 이상 주 3건 연속</span></div>
+      ${kpi([[w3.streak + '주', '현재 연속'], [`${w3now}/3`, '이번 주'], [w3.best + '주', '최고 기록']])}
+      ${S.withExp && w3now !== w3.this_week ? `<div class="exp-note">이번 주 예상 ${w3now - w3.this_week}건 포함</div>` : ''}
+      <div class="foot">${w3now >= 3 ? `이번 주 달성${S.withExp && w3.this_week < 3 ? '(예상)' : ''} — 다음 주도 이어가요.` : `이번 주 ${3 - w3now}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
+    <div id="expCard"></div>
     <div id="weeklyCard"></div>
-    <div class="card"><h2>🔥 3W <span class="muted">1만원 이상 주 3건 연속</span></h2>
-      <div class="kpi"><div><b>${w3.streak}주</b><span>현재 연속</span></div><div><b>${w3.this_week}/3</b><span>이번 주</span></div><div><b>${w3.best}주</b><span>최고 기록</span></div></div>
-      <div class="muted" style="margin-top:8px">${w3.this_week >= 3 ? '이번 주 달성! 다음 주도 이어가요.' : `이번 주 ${3 - w3.this_week}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
-    <div class="card"><h2>📈 유지율 <span class="muted">생보 · 유지분 ÷ 모집분</span></h2>
-      <div class="kpi"><div><b>${ret.rate == null ? '-' : ret.rate + '%'}</b><span>유지율</span></div><div><b>${won(ret.kept)}</b><span>유지분</span></div><div><b>${won(ret.raised)}</b><span>모집분(보험료×20)</span></div></div>
-      <div class="muted" style="margin-top:8px">1~18회차 생보 ${ret.policies}건 기준 · 모집분 = 보험료×20 · 유지분 = 지금 유지 중인 계약 보험료×20</div></div>
-    <div class="card"><h2>${ranges[3].label} 누적</h2>
-      <div class="kpi"><div><b>${mine[3].cnt}</b><span>건수</span></div><div><b>${won(mine[3].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[3].canp)}</b><span>CANP</span></div></div></div>
-    <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.<br>마지막 동기화: <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  bindSeg(); renderWeekly();
+    <div class="card"><div class="card-h"><h2>유지율</h2><span class="sub">생보 · 유지분 ÷ 모집분</span></div>
+      ${kpi([[ret.rate == null ? '-' : ret.rate + '%', '유지율'], [won(ret.kept), '유지분'], [won(ret.raised), '모집분']])}
+      <div class="foot">1~18회차 생보 ${ret.policies}건 · 모집분 = 보험료×20 · 유지분 = 유지 중인 계약 보험료×20</div></div>
+    <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2></div>
+      ${kpi([[mine[3].cnt, '건수'], [won(mine[3].cmip), 'CMIP'], [won(mine[3].canp), 'CANP']])}${exNote(3)}</div>
+    <div class="note">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일). 예상 계약은 나만 보이고 랭킹·시상 집계에는 들어가지 않아요.<br>마지막 동기화 <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
+  bindTop(); renderExpected(); renderWeekly();
 }
 
 /* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
-const SAL_KEY = 'salary';
+const SAL_KEY = 'salary', EXP_KEY = 'expected', TGT_KEY = 'salary_targets';
 async function loadSalary(force){
   if (S.salLoaded && !force) return;
   const [pol, st] = await Promise.all([
     (async () => { const all = []; for (let i = 0; i < 20; i++){ const r = await sb.from('policies').select('kind,insurer,product,premium,canp,contract_date,receipt_date,status').eq('recruiter_id', S.me.id).order('id').range(i * 1000, i * 1000 + 999); if (r.error) throw r.error; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all }; })(),
-    sb.from('member_settings').select('key,value').eq('member_id', S.me.id).in('key', [SAL_KEY, 'pay']),
+    sb.from('member_settings').select('key,value').eq('member_id', S.me.id).in('key', [SAL_KEY, 'pay', EXP_KEY, TGT_KEY]),
   ]);
   const map = Object.fromEntries((st.data || []).map(r => [r.key, r.value]));
   const saved = map[SAL_KEY] || { memberParams: {}, monthlyParams: {}, weeklyTargets: {} };
   if (!map[SAL_KEY] && map.pay){ // 예전(v0.7) 입력값 옮기기
     for (const [m, v] of Object.entries(map.pay)) saved.memberParams[`me_${m}`] = { commissionRate: v.commissionRate, retentionRate: v.retentionRate, maintenanceCanp: v.maintenanceCanp, currentBP: v.currentBP };
   }
-  SAL.load(pol.data || [], saved); S.salLoaded = true;
+  S.myPol = pol.data || []; S.exp = (map[EXP_KEY] && map[EXP_KEY].items) || []; S.smTargets = map[TGT_KEY] || {};
+  S.ownMonthly = saved.monthlyParams || {};
+  expMatch(); SAL.useExpected(S.withExp);
+  SAL.load(S.myPol, saved, expActive()); mergeTargets(); S.salLoaded = true;
 }
+function mergeTargets(){ // SM이 정한 목표가 있으면 그 달은 SM 목표가 우선
+  const out = JSON.parse(JSON.stringify(S.ownMonthly || {}));
+  for (const [k, v] of Object.entries(S.smTargets || {})) out[k] = Object.assign({}, out[k] || {}, v);
+  SAL.ST.monthlyParams = out;
+}
+function reloadSal(){ SAL.load(S.myPol, { memberParams: SAL.ST.memberParams, monthlyParams: {}, weeklyTargets: SAL.ST.weeklyTargets }, expActive()); mergeTargets(); }
 async function saveSalary(){
-  const value = { memberParams: SAL.ST.memberParams, monthlyParams: SAL.ST.monthlyParams, weeklyTargets: SAL.ST.weeklyTargets };
+  const value = { memberParams: SAL.ST.memberParams, monthlyParams: S.ownMonthly || {}, weeklyTargets: SAL.ST.weeklyTargets };
   const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: SAL_KEY, value });
   if (error) toast('저장 실패: ' + error.message);
   return !error;
 }
+
+/* 예상 계약 — 본인이 들어갈 것 같은 계약을 적어 두고 예상 급여·3W·컨벤션·시즌을 미리 보는 용도.
+   내 설정(member_settings)에만 저장돼서 랭킹·시상·지점 집계에는 절대 들어가지 않음. 실제 계약이 동기화되면 자동으로 '반영됨' 처리 */
+function expMatch(){
+  const pol = (S.myPol || []).filter(p => ['정상', '미결'].includes(p.status));
+  for (const x of S.exp || []){
+    x._matched = pol.some(p => p.kind === x.kind && (p.insurer || '').replace(/\s/g, '') === (x.insurer || '').replace(/\s/g, '') && Number(p.premium) === Number(x.premium)
+      && Math.abs(daysBetween(x.date, p.contract_date || p.receipt_date)) <= 30);
+  }
+}
+const expActive = () => (S.exp || []).filter(x => !x._matched);
+function expSum(from, to){
+  const l = expActive().filter(x => x.kind === 'life' && x.date >= from && x.date <= to);
+  return { cnt: l.length, cmip: l.reduce((s, x) => s + Number(x.premium || 0), 0), canp: l.reduce((s, x) => s + Number(x.canp || 0), 0) };
+}
+function exp3w(){ const s = iso(weekStart(new Date())), e = iso(addD(weekStart(new Date()), 6)); return expActive().filter(x => x.date >= s && x.date <= e && Number(x.premium) >= 10000).length; }
+async function saveExpected(){
+  const items = (S.exp || []).map(({ _matched, ...x }) => x);
+  const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: EXP_KEY, value: { items } });
+  if (error) toast('저장 실패: ' + error.message);
+  return !error;
+}
+function renderExpected(){
+  const box = $('expCard'); if (!box) return;
+  const list = (S.exp || []).slice().sort((a, b) => b.date.localeCompare(a.date));
+  const insOpts = [...new Set((window.INSURERS || []).map(x => x[1]))].map(n => `<option value="${esc(n)}">`).join('');
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>예상 계약</h2><span class="sub">나만 보여요 · 랭킹 제외</span></div>
+    ${list.length ? `<div class="exp-list">${list.map(x => `<div class="exp-item${x._matched ? ' done' : ''}" data-id="${x.id}">
+      <div><div class="t1">${esc(x.insurer)} <span class="tag ${x.kind === 'life' ? 't-sub' : 't-warn'}">${x.kind === 'life' ? '생보' : '손보'}</span>${x._matched ? ' <span class="tag t-ok">실제 계약 반영됨</span>' : ''}</div>
+        <div class="t2">${x.date.slice(5).replace('-', '.')}${x.product ? ' · ' + esc(x.product) : ''} · 월납 ${won(x.premium)}${x.kind === 'life' ? ' · CANP ' + won(x.canp) : ''}</div></div>
+      <button class="icon-btn" data-del="${x.id}" aria-label="삭제">${ic('x')}</button></div>`).join('')}</div>` : '<div class="empty" style="padding:10px">아직 없어요. 들어갈 것 같은 계약을 적어 두면 예상 급여에 반영돼요.</div>'}
+    <details class="add"><summary>${ic('plus')} 예상 계약 추가</summary>
+      <div class="grid2"><div><label>계약 예정일</label><input type="date" id="exDate" value="${iso(new Date())}" /></div>
+        <div><label>구분</label><select id="exKind"><option value="life">생보</option><option value="damage">손보</option></select></div>
+        <div><label>보험사</label><input id="exIns" list="exInsList" placeholder="예: 한화생명" /><datalist id="exInsList">${insOpts}</datalist></div>
+        <div><label>상품명 (선택)</label><input id="exProd" /></div>
+        <div><label>월납 보험료 (원)</label><input id="exPrem" inputmode="numeric" /></div>
+        <div id="exCanpBox"><label>CANP (원)</label><input id="exCanp" inputmode="numeric" placeholder="비우면 월납과 같게" /></div></div>
+      <button class="btn block" id="exAdd">추가</button></details>
+    <div class="foot">실제 계약이 동기화되면 (같은 보험사·같은 보험료, 30일 이내) 자동으로 '반영됨'으로 바뀌고 예상에서 빠져요.</div></div>`;
+  $('exKind').onchange = () => $('exCanpBox').classList.toggle('hidden', $('exKind').value !== 'life');
+  $('exAdd').onclick = async () => {
+    const prem = Number(String($('exPrem').value).replace(/[^\d]/g, '')) || 0, ins = $('exIns').value.trim(), kind = $('exKind').value;
+    if (!ins || !prem) return toast('보험사와 월납 보험료를 적어 주세요');
+    const canp = kind === 'life' ? (Number(String($('exCanp').value).replace(/[^\d]/g, '')) || prem) : 0;
+    S.exp = S.exp || []; S.exp.push({ id: Math.random().toString(36).slice(2, 10), date: $('exDate').value || iso(new Date()), kind, insurer: ins, product: $('exProd').value.trim(), premium: prem, canp });
+    expMatch(); if (await saveExpected()) { reloadSal(); toast('예상 계약을 추가했어요'); viewHome(); }
+  };
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    S.exp = S.exp.filter(x => x.id !== b.dataset.del);
+    if (await saveExpected()) { reloadSal(); toast('삭제했어요'); viewHome(); }
+  });
+}
+
 async function ensureChart(){ if (!window.Chart) await loadScript('https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js'); }
 const thisYM = () => iso(new Date()).slice(0, 7);
 const brow = (l, v, total) => `<div class="breakdown-row${total ? ' total' : ''}"><span>${l}</span><span class="amt">${v}</span></div>`;
@@ -240,7 +336,7 @@ async function renderWeekly(){
   const weeks = SAL.computeWeeklyStats(SAL.ME, m);
   const s = SAL.statsForMonth(SAL.ME, m);
   const tg = (w) => Object.assign({ targetLifeCount: 0, targetCanp: 0, targetDamagePremium: 0 }, SAL.ST.weeklyTargets[`me_${m}_w${w}`] || {});
-  box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">📅 주차별 실적</h2><input type="month" id="wkMonth" value="${m}" style="max-width:150px" /></div>
+  box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">주차별 실적</h2><input type="month" id="wkMonth" value="${m}" style="max-width:150px" /></div>
     <div class="kpi" style="margin-top:10px"><div><b>${won(s.premium)}</b><span>생보 월납</span></div><div><b>${won(Math.round(s.canp))}</b><span>CANP</span></div><div><b>${won(s.damage)}</b><span>손보 월납</span></div></div>
     <div style="margin-top:10px">${weeks.map(w => { const t = tg(w.week); const pct = t.targetCanp > 0 ? Math.min(Math.round(w.lifeCanp / t.targetCanp * 100), 999) : null; return `
       <div class="stat-box"><div class="row-b"><b>${w.week}주</b><span>${w.is3W ? '<span class="tag t-ok">3W 인정</span>' : ''} ${w.bonus13 > 0 ? `<span class="tag t-warn">13회차 800% (${esc(w.bonus13Insurer)})</span>` : ''}</span></div>
@@ -293,21 +389,22 @@ async function viewSalary(){
   renderSalaryResult(m);
 }
 function renderSalaryResult(m){
-  const r = SAL.computeSalary(SAL.ME, m), mi = SAL.getMemberInputs(SAL.ME, m), p = r.params;
+  const r = SAL.computeSalary(SAL.ME, m), mi = SAL.getMemberInputs(SAL.ME, m), p = r.params, smT = !!(S.smTargets || {})[`me_${m}`];
   const W = (n) => won(Math.round(n));
   $('salResult').innerHTML = `
-    <div class="result-hero"><div class="label">${m} 실지급 예상액 (세후, 3.3% 원천징수 반영)</div><div class="value">${W(r.netSalary)}</div></div>
-    <div class="result-hero" style="background:linear-gradient(135deg,#1e3f86,#132651)"><div class="label">${m} 실적 그대로면 ${SAL.shiftMonth(m, 1)} 받을 급여 (세후)</div><div class="value">${W(r.nextActual.net)}</div><div class="label" style="margin-top:4px">세전 ${W(r.nextActual.gross)}</div></div>
+    <div class="result-hero"><div class="label">${m} 실지급 예상액 (세후, 3.3% 원천징수 반영)${S.withExp ? ' · 예상 계약 포함' : ''}</div><div class="value">${W(r.netSalary)}</div></div>
+    <div class="result-hero" style="background:linear-gradient(135deg,#1e3f86,#132651)"><div class="label">${m} 실적${S.withExp ? '(예상 포함)' : ''} 그대로면 ${SAL.shiftMonth(m, 1)} 받을 급여 (세후)</div><div class="value">${W(r.nextActual.net)}</div><div class="label" style="margin-top:4px">세전 ${W(r.nextActual.gross)}</div></div>
     <div class="card"><h2>내 실적 직접 입력</h2>
       <div class="muted" style="font-size:12px">에즈 동기화 실적으로 기본값이 채워져 있어요. 실제 수당율·유지수당율·유지CANP·BP는 직접 확인해서 입력해 주세요.</div>
       ${MEMBER_INPUT_FIELDS.map(([key, label, ov]) => `<label>${label}</label><input class="mi" data-k="${key}" data-ov="${ov}" inputmode="decimal" value="${Math.round(mi[key] * 100) / 100}" />
         <div class="muted" style="font-size:11px">${ov ? `에즈 자동값: ${W(mi[key + 'Auto'])}${mi['has' + key[0].toUpperCase() + key.slice(1) + 'Override'] ? ' · <span style="color:var(--warn)">직접 수정됨</span>' : ' (자동 반영 중)'}` : '직전에 저장한 값을 이어서 사용 (매달 안 바꾸면 그대로 유지)'}</div>`).join('')}
       <button class="btn block" id="miSave" style="margin-top:12px">저장하고 다시 계산</button>
       <button class="btn ghost block" id="miReset" style="margin-top:8px">월납·CANP·손보월납 자동값으로 되돌리기</button></div>
-    <div class="card"><h2>이번달 실적 목표</h2>
-      ${TARGET_FIELDS.map(([key, label, unit]) => `<label>${label}</label><input class="tg" data-k="${key}" data-u="${unit}" inputmode="numeric" value="${p[key] / unit || ''}" />`).join('')}
-      <label>기타 조정 (원, 관리자 지급·공제)</label><input class="tg" data-k="extraAdd" data-u="1" inputmode="numeric" value="${p.extraAdd || ''}" />
-      <button class="btn block" id="tgSave" style="margin-top:12px">목표 저장</button>
+    <div class="card"><div class="card-h"><h2>이번달 실적 목표</h2>${smT ? '<span class="tag t-sub">SM 설정</span>' : ''}</div>
+      ${smT ? '<div class="foot" style="margin-top:0">팀장(SM)이 정한 목표예요. 바꾸려면 SM에게 말씀하세요.</div>' : ''}
+      ${TARGET_FIELDS.map(([key, label, unit]) => `<label>${label}</label><input class="tg" data-k="${key}" data-u="${unit}" inputmode="numeric" value="${p[key] / unit || ''}" ${smT ? 'disabled' : ''} />`).join('')}
+      <label>기타 조정 (원, 관리자 지급·공제)</label><input class="tg" data-k="extraAdd" data-u="1" inputmode="numeric" value="${p.extraAdd || ''}" ${smT ? 'disabled' : ''} />
+      ${smT ? '' : '<button class="btn block" id="tgSave" style="margin-top:12px">목표 저장</button>'}
       <div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)"><h3 style="margin:0 0 6px">지금까지 실적 (목표 대비 잔여)</h3>
         <canvas id="tgChart" height="150"></canvas>
         ${brow('생보 건수', `${r.totalLifeCount}건 (잔여 ${r.remainLifeCount}건)`)}${brow('CANP', `${W(r.totalCanp)} (잔여 ${W(r.remainCanp)})`)}${brow('손보 월납', `${W(r.totalDamage)} (잔여 ${W(r.remainDamagePremium)})`)}</div>
@@ -347,10 +444,10 @@ function renderSalaryResult(m){
     SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('저장했어요'); viewSalary(); }
   };
   $('miReset').onclick = async () => { const o = Object.assign({}, SAL.ST.memberParams[key] || {}); delete o.premiumOverride; delete o.canpOverride; delete o.damagePremiumOverride; SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('자동값으로 되돌렸어요'); viewSalary(); } };
-  $('tgSave').onclick = async () => {
-    const o = Object.assign({}, SAL.ST.monthlyParams[key] || {});
+  if ($('tgSave')) $('tgSave').onclick = async () => {
+    const o = Object.assign({}, (S.ownMonthly || {})[key] || {});
     document.querySelectorAll('.tg').forEach(i => { o[i.dataset.k] = (Number(String(i.value).replace(/[^\d.-]/g, '')) || 0) * (Number(i.dataset.u) || 1); });
-    SAL.ST.monthlyParams[key] = o; if (await saveSalary()) { toast('목표를 저장했어요'); viewSalary(); }
+    S.ownMonthly = S.ownMonthly || {}; S.ownMonthly[key] = o; mergeTargets(); if (await saveSalary()) { toast('목표를 저장했어요'); viewSalary(); }
   };
   $('ovSave').onclick = async () => { const o = Object.assign({}, SAL.ST.memberParams[key] || {}); o.earned13Override = Number($('ov13').value) || 0; o.earnedDamageCampaignOverride = Number($('ovDmg').value) || 0; SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('시책 적립액을 저장했어요'); viewSalary(); } };
   $('ovReset').onclick = async () => { const o = Object.assign({}, SAL.ST.memberParams[key] || {}); delete o.earned13Override; delete o.earnedDamageCampaignOverride; SAL.ST.memberParams[key] = o; if (await saveSalary()) { toast('자동계산으로 되돌렸어요'); viewSalary(); } };
@@ -365,18 +462,20 @@ async function seasonHtml(){
   const out = [];
   for (const e of ev){
     const rows = await perf({ from: e.period_from, to: e.period_to });
-    const m = rows.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 };
+    const m0 = rows.find(x => x.member_id === S.me.id) || { cnt: 0, cmip: 0, canp: 0 };
+    const ex = S.withExp ? expSum(e.period_from, e.period_to) : { cnt: 0, cmip: 0, canp: 0 };
+    const m = { cnt: Number(m0.cnt) + ex.cnt, cmip: Number(m0.cmip) + ex.cmip, canp: Number(m0.canp) + ex.canp };
     const tiers = (e.config?.tiers || []).slice().sort((a, b) => (a.canp || 0) - (b.canp || 0));
     const ok = (t) => (!t.canp || m.canp >= t.canp) && (!t.cmip || m.cmip >= t.cmip) && (!t.cnt || m.cnt >= t.cnt);
     const got = tiers.filter(ok).pop(); const next = tiers.find(t => !ok(t));
     const started = e.period_from <= today;
     const daysLeft = Math.max(0, daysBetween(today, e.period_to) + 1);
-    out.push(`<div class="card"><h2>${e.name.includes('윈터') ? '❄️' : e.name.includes('썸머') ? '☀️' : '🏅'} ${esc(e.name)} <span class="muted">${e.period_from.slice(5)} ~ ${e.period_to.slice(5)}${started ? ` · ${daysLeft}일 남음` : ' · 시작 전'}</span></h2>
-      <div class="kpi"><div><b>${won(m.canp)}</b><span>CANP</span></div><div><b>${won(m.cmip)}</b><span>CMIP</span></div><div><b>${m.cnt}</b><span>건수</span></div></div>
+    out.push(`<div class="card"><h2>${esc(e.name)} <span class="muted">${e.period_from.slice(5)} ~ ${e.period_to.slice(5)}${started ? ` · ${daysLeft}일 남음` : ' · 시작 전'}</span></h2>
+      <div class="kpi"><div><b>${won(m.canp)}</b><span>CANP</span></div><div><b>${won(m.cmip)}</b><span>CMIP</span></div><div><b>${m.cnt}</b><span>건수</span></div></div>${ex.cnt ? `<div class="exp-note">예상 ${ex.cnt}건 · CANP ${won(ex.canp)} 포함</div>` : ''}
       <div style="margin-top:10px">${tiers.map(t => { const pct = t.canp ? Math.min(100, Math.round(m.canp / t.canp * 100)) : (ok(t) ? 100 : 0); return `
-        <div style="margin:6px 0"><div class="row-b"><b>${ok(t) ? '✅ ' : ''}${esc(t.name)}</b><span class="muted" style="font-size:12px">${[t.canp ? 'CANP ' + won(t.canp) : '', t.cmip ? 'CMIP ' + won(t.cmip) : '', t.cnt ? t.cnt + '건' : ''].filter(Boolean).join(' · ')}${t.prize ? ' → ' + esc(t.prize) : ''}</span></div>
+        <div style="margin:6px 0"><div class="row-b"><b>${ok(t) ? '<span class="ok-dot"></span>' : ''}${esc(t.name)}</b><span class="muted" style="font-size:12px">${[t.canp ? 'CANP ' + won(t.canp) : '', t.cmip ? 'CMIP ' + won(t.cmip) : '', t.cnt ? t.cnt + '건' : ''].filter(Boolean).join(' · ')}${t.prize ? ' → ' + esc(t.prize) : ''}</span></div>
         <div class="bar"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
-      <div class="muted" style="margin-top:6px">${got ? `<b>${esc(got.name)}</b> 달성! ` : ''}${next ? `${esc(next.name)}까지 ${[next.canp && m.canp < next.canp ? 'CANP ' + won(next.canp - m.canp) : '', next.cmip && m.cmip < next.cmip ? 'CMIP ' + won(next.cmip - m.cmip) : '', next.cnt && m.cnt < next.cnt ? (next.cnt - m.cnt) + '건' : ''].filter(Boolean).join(' · ')} 남았어요.` : (tiers.length ? '최고 단계 달성 🎉' : '기준안이 아직 없어요.')}</div></div>`);
+      <div class="muted" style="margin-top:6px">${got ? `<b>${esc(got.name)}</b> 달성! ` : ''}${next ? `${esc(next.name)}까지 ${[next.canp && m.canp < next.canp ? 'CANP ' + won(next.canp - m.canp) : '', next.cmip && m.cmip < next.cmip ? 'CMIP ' + won(next.cmip - m.cmip) : '', next.cnt && m.cnt < next.cnt ? (next.cnt - m.cnt) + '건' : ''].filter(Boolean).join(' · ')} 남았어요.` : (tiers.length ? '최고 단계 달성' : '기준안이 아직 없어요.')}</div></div>`);
   }
   return out.join('');
 }
@@ -384,7 +483,7 @@ function seasonAdminHtml(){
   if (!(S.me.is_owner || S.me.grade === 'BM')) return '';
   const y = new Date().getFullYear(), mo = new Date().getMonth() + 1;
   const sug = mo >= 11 || mo <= 2 ? { n: `${mo >= 11 ? y + 1 : y} 윈터`, f: `${mo >= 11 ? y + 1 : y}-01-01`, t: `${mo >= 11 ? y + 1 : y}-02-28` } : { n: `${y} 썸머`, f: `${y}-07-01`, t: `${y}-08-31` };
-  return `<div class="card"><h2>🏅 시즌 기준안 (썸머·윈터)</h2>
+  return `<div class="card"><h2>시즌 기준안 (썸머·윈터)</h2>
     <div id="seasonList" class="muted">불러오는 중…</div>
     <label>이름</label><input id="seName" value="${sug.n}" />
     <div style="display:flex;gap:8px"><div style="flex:1"><label>시작</label><input id="seFrom" type="date" value="${sug.f}" /></div><div style="flex:1"><label>끝</label><input id="seTo" type="date" value="${sug.t}" /></div></div>
@@ -421,15 +520,15 @@ async function bindSeasonAdmin(){
 function viewTools(){
   const v = $('view'); S.insKind = S.insKind || 'all'; S.insQ = S.insQ || '';
   const list = (window.INSURERS || []).filter(x => (S.insKind === 'all' || x[0] === S.insKind) && (!S.insQ || x[1].toLowerCase().includes(S.insQ.toLowerCase())));
-  v.innerHTML = `<div class="card"><h2>🏢 보험사 전산 · 콜센터</h2>
+  v.innerHTML = `<div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ↗</span></a><a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">📞 ${esc(x[3])}</a></div>`).join('') || '<div class="empty">없어요</div>'}
+      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span></a><a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
     <div id="consentBox"></div>
     <div id="healthBox"></div>
     <div id="claimBox"></div>
-    <div class="card muted">📄 보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>`;
+    <div class="card muted">보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>`;
   renderClaims(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
@@ -438,7 +537,7 @@ function viewTools(){
 /* 고객등록 동의서 FAX */
 function renderConsent(){
   const box = $('consentBox'); if (!box) return; const F = window.CONSENT_FORMS || {};
-  box.innerHTML = `<div class="card"><h2>📠 고객등록 동의서</h2>
+  box.innerHTML = `<div class="card"><h2>고객등록 동의서</h2>
     <div class="muted" style="font-size:12px">보험사 양식에 고객 이름·날짜·담당자를 채워 PDF로 만들어요. <b>'동의함' 체크와 서명은 고객이 직접</b> 해야 해요.</div>
     <label>보험사</label><select id="csIns">${Object.keys(F).map(k => `<option>${esc(k)}</option>`).join('')}</select>
     <label>고객 이름</label><input id="csName" autocomplete="off" />
@@ -446,7 +545,7 @@ function renderConsent(){
     <div id="csInfo" class="muted" style="font-size:12px;margin-top:6px"></div>
     <button class="btn block" id="csGo" style="margin-top:8px">동의서 PDF 만들기</button>
     <div class="muted" style="font-size:12px;margin-top:6px">지금 있는 양식: ${esc(Object.keys(F).join(', '))} · 다른 보험사는 양식이 들어오는 대로 추가돼요</div></div>`;
-  const info = () => { const t = F[$('csIns').value] || {}; const fx = t.fax || faxOf($('csIns').value); $('csInfo').innerHTML = (fx ? `📠 보낼 FAX <b>${esc(fx)}</b>` : '📠 FAX 번호는 보험사 GA 전산에서 확인해 주세요') + (t.note ? ' · ' + esc(t.note) : ''); };
+  const info = () => { const t = F[$('csIns').value] || {}; const fx = t.fax || faxOf($('csIns').value); $('csInfo').innerHTML = (fx ? `보낼 FAX <b>${esc(fx)}</b>` : 'FAX 번호는 보험사 GA 전산에서 확인해 주세요') + (t.note ? ' · ' + esc(t.note) : ''); };
   $('csIns').onchange = info; info();
   $('csGo').onclick = async () => {
     const ins = $('csIns').value, t = F[ins], d = $('csDate').value || iso(new Date()), name = $('csName').value.trim();
@@ -474,8 +573,8 @@ async function buildFormPdf(t, v, filename){
 function renderHealth(res){
   const box = $('healthBox'); if (!box) return;
   const base = S.healthBase || iso(new Date());
-  box.innerHTML = `<div class="card"><h2>🩺 병력·고지사항 분석</h2>
-    <div class="muted" style="font-size:12px">고객이 <b>건강e음 → 진료정보 → 기본진료정보</b>를 PDF로 저장해 보내 주면 여기서 읽어요. 🔒 파일과 결과는 이 폰 화면에서만 쓰고 <b>서버에 저장하지 않아요</b>.</div>
+  box.innerHTML = `<div class="card"><h2>병력·고지사항 분석</h2>
+    <div class="muted" style="font-size:12px">고객이 <b>건강e음 → 진료정보 → 기본진료정보</b>를 PDF로 저장해 보내 주면 여기서 읽어요. 파일과 결과는 이 폰 화면에서만 쓰고 <b>서버에 저장하지 않아요</b>.</div>
     <div style="display:flex;gap:8px;align-items:end;margin-top:8px"><div style="flex:1"><label>기준일 (청약 예정일)</label><input id="hbBase" type="date" value="${base}" /></div></div>
     <label>건강e음 PDF</label><input id="hbFile" type="file" accept="application/pdf" />
     <div id="hbOut">${res ? healthHtml(res) : ''}</div></div>`;
@@ -505,7 +604,7 @@ function healthHtml(a){
     <h2>③ 5년 안 입원·7일 이상 치료·고액 진료 <span class="muted">입원·수술·계속치료 고지</span></h2>${tbl(a.q5y, '없어요')}
     <h2>④ 5년 안 중대질병 <span class="muted">암·뇌·심장·간경화·고혈압·당뇨 등</span></h2>${tbl(a.major, '없어요')}
     <details><summary class="muted">전체 질병 목록 (${a.list.length}개)</summary>${tbl(a.list, '')}</details>
-    <div class="muted" style="font-size:12px;margin-top:8px">⚠️ 참고용이에요. 건강e음 '기본진료정보'에는 <b>투약 일수</b>와 <b>수술명</b>이 없어서, 30일 이상 투약은 '투약정보'로 따로 확인하고, '고액(수술 확인)'은 진료비 30만원 이상 건을 표시한 거예요. 최종 고지 판단은 상품별 질문표 기준으로 해 주세요.</div>
+    <div class="muted" style="font-size:12px;margin-top:8px">참고용이에요. 건강e음 '기본진료정보'에는 <b>투약 일수</b>와 <b>수술명</b>이 없어서, 30일 이상 투약은 '투약정보'로 따로 확인하고, '고액(수술 확인)'은 진료비 30만원 이상 건을 표시한 거예요. 최종 고지 판단은 상품별 질문표 기준으로 해 주세요.</div>
     <button class="btn ghost block" id="hbPrint" style="margin-top:10px">결과 PDF로 저장</button></div>`;
 }
 
@@ -535,7 +634,7 @@ async function renderClaims(){
   S.claimFax = Object.fromEntries((fx.data || []).map(x => [x.insurer, x]));
   if (error){ box.innerHTML = `<div class="card"><div class="empty">청구 목록을 못 불러왔어요: ${esc(error.message)}</div></div>`; return; }
   const list = data || []; const open = list.filter(c => !['지급', '부지급', '취소'].includes(c.status));
-  box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">🧾 보험금 청구</h2><button class="btn" id="clNew" style="padding:7px 12px">+ 새 청구</button></div>
+  box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">보험금 청구</h2><button class="btn" id="clNew" style="padding:7px 12px">+ 새 청구</button></div>
     <div class="muted" style="margin:6px 0">진행 중 ${open.length}건 · 주민번호·계좌는 저장하지 않아요</div>
     ${list.length ? list.map(c => `<div style="padding:9px 0;border-top:1px solid var(--line)"><div class="row-b"><b>${esc(c.claimant_name || '-')}</b><span class="tag ${c.status === '지급' ? 't-ok' : c.status === '보완요청' ? 't-bad' : ['부지급', '취소'].includes(c.status) ? 't-sub' : 't-warn'}">${esc(c.status)}</span></div>
       <div class="muted" style="font-size:12px">${esc(c.insurer)}${faxOf(c.insurer) ? ' (FAX ' + esc(faxOf(c.insurer)) + ')' : ''} · ${esc((c.claim_types || []).join(', '))}${c.treat_date ? ' · 진료 ' + esc(c.treat_date.slice(2)) : ''}${c.amount ? ' · ' + won(c.amount) + '원' : ''}</div>
@@ -561,15 +660,15 @@ function claimForm(c){
     <div style="display:flex;gap:8px"><div style="flex:1"><label>진료·사고일</label><input id="clDate" type="date" value="${esc(c.treat_date || '')}" /></div><div style="flex:1"><label>예상 청구액(원)</label><input id="clAmt" inputmode="numeric" value="${c.amount || ''}" /></div></div>
     <label>접수 방법</label><select id="clRoute">${CLAIM_ROUTES.map(([k, l]) => `<option value="${k}" ${c.route === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label>메모</label><textarea id="clMemo" rows="2" placeholder="병원명, 진단명 등 (주민번호·계좌는 적지 마세요)">${esc(c.memo || '')}</textarea>
-    <h2 style="margin-top:14px">📎 구비서류 체크</h2><div id="clDocs"></div>
+    <h2 style="margin-top:14px">구비서류 체크</h2><div id="clDocs"></div>
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="clCancel" style="flex:1">닫기</button><button class="btn" id="clSave" style="flex:2">저장</button></div>
-    <button class="btn ghost block" id="clFax" style="margin-top:8px">📠 FAX 표지 만들기 (PDF로 저장)</button>
+    <button class="btn ghost block" id="clFax" style="margin-top:8px">FAX 표지 만들기 (PDF로 저장)</button>
     <div id="clForm"></div></div>`;
   let types = [...(c.claim_types || [])]; const docs = { ...(c.docs || {}) };
   const drawDocs = () => { $('clDocs').innerHTML = claimDocs(types).map(d => `<label style="display:flex;gap:8px;align-items:center;font-weight:500;margin:4px 0"><input type="checkbox" style="width:auto" data-doc="${esc(d)}" ${docs[d] ? 'checked' : ''}/> ${esc(d)}</label>`).join(''); $('clDocs').querySelectorAll('[data-doc]').forEach(x => x.onchange = () => { docs[x.dataset.doc] = x.checked; }); };
   drawDocs();
-  const drawFax = () => { const f = faxOf($('clIns').value.trim()); $('clFaxInfo').innerHTML = $('clIns').value.trim() ? (f ? `📠 청구 FAX <b>${esc(f)}</b>` : '📠 등록된 청구 FAX가 없어요 — 보험사 앱·웹 접수나 고객 전용 가상팩스를 이용하세요') : ''; };
-  const drawForm = () => { const t = formFor($('clIns').value.trim()); $('clForm').innerHTML = t ? `<button class="btn block" id="clPdf" style="margin-top:8px">📄 ${esc(t.name)} 공식 청구서 자동작성</button>` : ($('clIns').value.trim() ? '<div class="muted" style="font-size:12px;margin-top:8px">이 보험사 공식 청구서는 아직 앱에 없어요 (지금: ' + Object.keys(window.CLAIM_FORMS || {}).join(', ') + ')</div>' : ''); if (t) $('clPdf').onclick = () => claimPdfForm(t, collect()); };
+  const drawFax = () => { const f = faxOf($('clIns').value.trim()); $('clFaxInfo').innerHTML = $('clIns').value.trim() ? (f ? `청구 FAX <b>${esc(f)}</b>` : '등록된 청구 FAX가 없어요 — 보험사 앱·웹 접수나 고객 전용 가상팩스를 이용하세요') : ''; };
+  const drawForm = () => { const t = formFor($('clIns').value.trim()); $('clForm').innerHTML = t ? `<button class="btn block" id="clPdf" style="margin-top:8px">${esc(t.name)} 공식 청구서 자동작성</button>` : ($('clIns').value.trim() ? '<div class="muted" style="font-size:12px;margin-top:8px">이 보험사 공식 청구서는 아직 앱에 없어요 (지금: ' + Object.keys(window.CLAIM_FORMS || {}).join(', ') + ')</div>' : ''); if (t) $('clPdf').onclick = () => claimPdfForm(t, collect()); };
   $('clIns').oninput = () => { drawFax(); drawForm(); }; drawFax(); drawForm();
   box.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => { const t = b.dataset.ct; types = types.includes(t) ? types.filter(x => x !== t) : [...types, t]; b.classList.toggle('done'); drawDocs(); });
   $('clCancel').onclick = () => renderClaims();
@@ -610,8 +709,8 @@ function faxCover(r){
 function formFor(ins){ const F = window.CLAIM_FORMS || {}; if (!ins) return null; const k = Object.keys(F).find(n => ins.replace(/\s/g, '').includes(n) || n.includes(ins.replace(/\s/g, ''))); return k ? { name: k, ...F[k] } : null; }
 function claimPdfForm(t, r){
   const box = $('clForm'); const d = r.treat_date || '';
-  box.innerHTML = `<div class="card" style="margin-top:10px;background:#f7f9fc"><h2>📄 ${esc(t.name)} 청구서에 넣을 내용</h2>
-    <div class="muted" style="font-size:12px;margin-bottom:6px">🔒 아래 칸(주민번호·계좌 등)은 PDF 만들 때만 쓰고 <b>어디에도 저장하지 않아요</b>. 비워 두면 고객이 직접 적으면 돼요.</div>
+  box.innerHTML = `<div class="card" style="margin-top:10px;background:#f7f9fc"><h2>${esc(t.name)} 청구서에 넣을 내용</h2>
+    <div class="muted" style="font-size:12px;margin-bottom:6px">아래 칸(주민번호·계좌 등)은 PDF 만들 때만 쓰고 <b>어디에도 저장하지 않아요</b>. 비워 두면 고객이 직접 적으면 돼요.</div>
     ${[['insured', '피보험자 이름', r.claimant_name], ['rrn1', '피보험자 주민번호 앞 6자리', ''], ['rrn2', '주민번호 뒤 7자리', ''], ['phone', '휴대폰', ''], ['job', '하시는 일(직업)', ''],
        ['contractor', '계약자 이름 (피보험자와 같으면 그대로)', r.claimant_name], ['payee', '보험금 받을 분', r.claimant_name], ['relation', '피보험자와의 관계', '본인'],
        ['bank', '은행', ''], ['account', '계좌번호', ''], ['holder', '예금주', r.claimant_name],
@@ -766,7 +865,7 @@ async function viewWork(){
   v.innerHTML = `
     <div class="card"><div class="kpi"><div><b>${todo.length}</b><span>진행할 계약</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
     <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${S.workView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${list.length ? list.map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요 👍' : '해당 계약이 없어요'}</div></div>`}
+    ${list.length ? list.map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
     <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 항목을 누르면 오늘 날짜로 완료돼요(다시 누르면 취소).</div>`;
   v.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; viewWork(); });
   v.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pid, b.dataset.step, D[b.dataset.pid]));
@@ -781,7 +880,7 @@ function procCard(x, d, lateSteps){
   const chips = STEPS.filter(s => !(s.damageOnly && x.kind !== 'damage')).map(s => {
     const done = stepDate(d, s.k); const over = !done && s.due && daysBetween(base, today) > s.due;
     const left = s.due && !done ? s.due - daysBetween(base, today) : null;
-    return `<button class="chip ${done ? 'done' : over ? 'late' : ''}" data-step="${s.k}" data-pid="${x.id}">${done ? '✓ ' : ''}${s.label}${done ? ` <small>${done.slice(5)}</small>` : left != null ? ` <small>${left >= 0 ? 'D-' + left : (-left) + '일 지남'}</small>` : ''}</button>`;
+    return `<button class="chip ${done ? 'done' : over ? 'late' : ''}" data-step="${s.k}" data-pid="${x.id}">${done ? ic('check', 13) + ' ' : ''}${s.label}${done ? ` <small>${done.slice(5)}</small>` : left != null ? ` <small>${left >= 0 ? 'D-' + left : (-left) + '일 지남'}</small>` : ''}</button>`;
   }).join('');
   return `<div class="card ${lateSteps.length ? 'warn' : ''}">${polHead(x)}<div class="chips">${chips}</div></div>`;
 }
@@ -885,13 +984,15 @@ async function viewManage(){
   v.innerHTML = `<div class="card"><div class="seg">
       <button data-f="pending" class="${S.manageFilter === 'pending' ? 'on' : ''}">승인 대기</button>
       <button data-f="active" class="${S.manageFilter === 'active' ? 'on' : ''}">재직</button>
-      <button data-f="left" class="${S.manageFilter === 'left' ? 'on' : ''}">퇴사·반려</button></div>
+      <button data-f="left" class="${S.manageFilter === 'left' ? 'on' : ''}">퇴사·반려</button>
+      <button data-f="targets" class="${S.manageFilter === 'targets' ? 'on' : ''}">팀원 목표</button></div>
       <div class="muted">${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}만 보여요.</div></div><div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>`;
   v.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.manageFilter = b.dataset.f; viewManage(); });
   const { data, error } = await sb.from('profiles').select('*').order('name');
   if (error) return ($('mlist').innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   S.members = data || [];
   const f = S.manageFilter;
+  if (f === 'targets') return renderTargets();
   const list = S.members.filter(m => m.id !== S.me.id || f === 'active').filter(m =>
     f === 'pending' ? (!m.active && !m.approved_at && !m.left_at) : f === 'active' ? m.active : (!m.active && (m.left_at || m.approved_at)));
   const isBM = S.me.is_owner || S.me.grade === 'BM';
@@ -943,6 +1044,52 @@ async function viewManage(){
   });
 }
 
+/* 팀원 목표 (급여계산기 관리자 '팀원별 목표' 와 같음) — SM은 우리 팀, 지점장·운영자는 전체.
+   각 팀원의 내 설정(salary_targets)에 저장 → 그 달은 팀원 화면에서 SM 목표가 우선 적용 */
+async function renderTargets(){
+  const box = $('mlist'); const m = S.tgMonth || thisYM();
+  const all = S.me.is_owner || S.me.grade === 'BM';
+  const list = S.members.filter(x => x.active && !['스태프', 'BM'].includes(x.grade) && (all || x.team_id === S.me.team_id))
+    .sort((a, b) => (a.team_id || '').localeCompare(b.team_id || '') || a.name.localeCompare(b.name));
+  box.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const ids = list.map(x => x.id);
+  const from = m + '-01', to = iso(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0));
+  const [st, rows] = await Promise.all([
+    ids.length ? sb.from('member_settings').select('member_id,value').eq('key', TGT_KEY).in('member_id', ids) : { data: [] },
+    perf({ from, to }),
+  ]);
+  const T = Object.fromEntries((st.data || []).map(r => [r.member_id, r.value || {}]));
+  const P = Object.fromEntries(rows.map(r => [r.member_id, r]));
+  const teamName = (id) => S.teams.find(t => t.id === id)?.name || '-';
+  const k = `me_${m}`;
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>팀원 목표</h2><input type="month" id="tgM" value="${m}" style="max-width:160px" /></div>
+    <div class="foot" style="margin-top:0">여기서 정한 목표는 팀원 급여 화면에 'SM 설정'으로 나오고, 그 달은 팀원이 바꿀 수 없어요. 칸을 모두 비우고 저장하면 목표가 지워져요.</div></div>
+    ${list.length ? list.map(x => { const t = (T[x.id] || {})[k] || {}; const p = P[x.id] || { cnt: 0, canp: 0 }; const pct = t.targetCanp ? Math.min(100, Math.round(p.canp / t.targetCanp * 100)) : null; return `
+    <div class="card tg-row" data-id="${x.id}"><div class="card-h"><h2>${esc(x.name)} <span class="sub">${esc(x.grade)}${all ? ' · ' + esc(teamName(x.team_id)) : ''}</span></h2><span class="sub">현재 ${p.cnt}건 · CANP ${won(p.canp)}${pct != null ? ` · <b>${pct}%</b>` : ''}</span></div>
+      ${pct != null ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+      <div class="grid4"><div><label>생보 건수</label><input data-f="targetLifeCount" data-u="1" inputmode="numeric" value="${t.targetLifeCount || ''}" /></div>
+        <div><label>CANP (만원)</label><input data-f="targetCanp" data-u="10000" inputmode="numeric" value="${t.targetCanp ? t.targetCanp / 10000 : ''}" /></div>
+        <div><label>손보 월납 (만원)</label><input data-f="targetDamagePremium" data-u="10000" inputmode="numeric" value="${t.targetDamagePremium ? t.targetDamagePremium / 10000 : ''}" /></div>
+        <div><label>기타 조정 (원)</label><input data-f="extraAdd" data-u="1" inputmode="numeric" value="${t.extraAdd || ''}" /></div></div></div>`; }).join('')
+    + '<button class="btn block" id="tgSaveAll">목표 저장</button>' : '<div class="card"><div class="empty">팀원이 없어요.</div></div>'}`;
+  $('tgM').onchange = (e) => { S.tgMonth = e.target.value; renderTargets(); };
+  if (!$('tgSaveAll')) return;
+  $('tgSaveAll').onclick = async () => {
+    let n = 0, fail = 0;
+    for (const card of box.querySelectorAll('.tg-row')){
+      const id = card.dataset.id; const o = {}; let any = false;
+      card.querySelectorAll('[data-f]').forEach(i => { const raw = String(i.value).replace(/[^\d.-]/g, ''); if (raw !== ''){ any = true; o[i.dataset.f] = Number(raw) * Number(i.dataset.u); } });
+      const cur = Object.assign({}, T[id] || {}); const before = JSON.stringify(cur[k] || null);
+      if (any) cur[k] = Object.assign({ targetLifeCount: 0, targetCanp: 0, targetDamagePremium: 0, extraAdd: 0 }, o); else delete cur[k];
+      if (JSON.stringify(cur[k] || null) === before) continue;
+      const { error } = await sb.from('member_settings').upsert({ member_id: id, key: TGT_KEY, value: cur });
+      if (error) fail++; else { n++; T[id] = cur; }
+    }
+    toast(fail ? `${fail}명 저장 실패` : n ? `${n}명 목표를 저장했어요` : '바뀐 게 없어요');
+    if (S.me.id && ids.includes(S.me.id)) S.salLoaded = false;
+  };
+}
+
 /* 내 정보 */
 function viewMore(){
   const v = $('view');
@@ -954,7 +1101,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.9</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v2.0</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
@@ -969,7 +1116,7 @@ function installHint(){
   if (standalone) return '';
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   setTimeout(() => { const b = document.getElementById('installBtn'); if (b) b.onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); deferredPrompt = null; b.classList.add('hidden'); }; }, 0);
-  return `<div class="card install">📲 <b>폰 홈 화면에 설치하기</b><br>${ios ? '아이폰: 사파리 아래 <b>공유(□↑) → 홈 화면에 추가</b>를 누르세요.'
+  return `<div class="card install"><b>폰 홈 화면에 설치하기</b><br>${ios ? '아이폰: 사파리 아래 <b>공유(□↑) → 홈 화면에 추가</b>를 누르세요.'
     : '안드로이드: 아래 버튼을 누르거나, 크롬 메뉴(⋮) → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르세요.'}
     <button class="btn block ${deferredPrompt ? '' : 'hidden'}" id="installBtn">앱으로 설치</button></div>`;
 }

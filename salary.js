@@ -8,12 +8,17 @@
   const MONTH_CAMPAIGN_THRESHOLD = 100000, MONTH_CAMPAIGN_MULTIPLIER = 4;
   const WEEK_13_THRESHOLD = 100000, WEEK_13_MULTIPLIER = 8, W3_MIN_COUNT = 3, W3_MIN_PREMIUM = 10000;
 
-  function load(policies, saved) {
-    ST.contracts = (policies || []).filter(p => ['정상', '미결'].includes(p.status) && (p.contract_date || p.receipt_date) && ['life', 'damage'].includes(p.kind)).map(p => {
+  function load(policies, saved, expected) {
+    const toC = (p, exp) => { const d = p.contract_date || p.receipt_date; const prem = Number(p.premium) || 0;
+      return { memberId: ME, month: d.slice(0, 7), week: Math.min(5, Math.ceil(Number(d.slice(8, 10)) / 7)), type: p.kind, premium: prem,
+        rate: p.kind === 'life' && prem > 0 ? (Number(p.canp) || 0) / prem * 100 : 100, insurer: p.insurer, product: p.product, date: d, expected: !!exp }; };
+    ST.exp = (expected || []).filter(p => p.date && ['life', 'damage'].includes(p.kind)).map(p => toC({ ...p, contract_date: p.date }, true));
+    ST.base = (policies || []).filter(p => ['정상', '미결'].includes(p.status) && (p.contract_date || p.receipt_date) && ['life', 'damage'].includes(p.kind)).map(p => {
       const d = p.contract_date || p.receipt_date; const prem = Number(p.premium) || 0;
       return { memberId: ME, month: d.slice(0, 7), week: Math.min(5, Math.ceil(Number(d.slice(8, 10)) / 7)), type: p.kind, premium: prem,
         rate: p.kind === 'life' && prem > 0 ? (Number(p.canp) || 0) / prem * 100 : 100, insurer: p.insurer, product: p.product, date: d };
     });
+    ST.contracts = ST.withExp ? ST.base.concat(ST.exp) : ST.base;
     ST.memberParams = (saved && saved.memberParams) || {};
     ST.monthlyParams = (saved && saved.monthlyParams) || {};
     ST.weeklyTargets = (saved && saved.weeklyTargets) || {};
@@ -158,6 +163,7 @@
     }
     return rows;
   }
-  root.SAL = { ST, ME, load, statsForMonth, computeWeeklyStats, computeSalary, getMemberInputs, getParams, shiftMonth, monthsWithData, campaignHistory,
+  function useExpected(on) { ST.withExp = !!on; ST.contracts = on ? (ST.base || []).concat(ST.exp || []) : (ST.base || []); }
+  root.SAL = { ST, ME, load, useExpected, statsForMonth, computeWeeklyStats, computeSalary, getMemberInputs, getParams, shiftMonth, monthsWithData, campaignHistory,
     WEEK13_PAY_DELAY, DAMAGE_CAMPAIGN_PAY_DELAY };
 })(typeof window !== 'undefined' ? window : globalThis);

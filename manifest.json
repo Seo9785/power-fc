@@ -1,6 +1,6 @@
 {
-  "name": "파워지점 FC",
-  "short_name": "파워지점 FC",
+  "name": "파워지점",
+  "short_name": "파워지점",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
