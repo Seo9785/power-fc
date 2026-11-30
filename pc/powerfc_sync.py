@@ -128,6 +128,8 @@ def build_rows(headers, rows, products=None, match_product=None, today=None):
         unpaid = 0
         if status == "정상" and last and kind in ("life", "damage"):
             unpaid = max(0, months_diff(last, cur) - 1)   # 지난달까지 못 낸 달 수 (이번 달은 이체일 전일 수 있어 제외)
+            if unpaid > 2:   # 3달 넘게 안 냈는데 '정상'이면 납입완료·일시납·납입면제로 보고 미납에서 뺀다 (진짜 미납이면 실효가 됨)
+                unpaid = 0
         out.append(dict(insurer=ins, policy_no=no, kind=kind, product=get(r, "prod")[:120], premium=prem, canp=canp,
                         canp_source=src, contract_date=d.group(0), receipt_date=(recv.group(0) if recv else d.group(0)),
                         status=status, paid_count=to_int(get(r, "paid")), last_paid_month=last, unpaid_count=unpaid,
