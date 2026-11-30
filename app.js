@@ -72,20 +72,23 @@ function renderLogin(mode = 'login'){
         <label>비밀번호</label><input id="pw" type="password" autocomplete="current-password" />
         <button class="btn block" id="go">로그인</button>
         <div class="err" id="err"></div>
-        <div class="muted">비밀번호를 잊었으면 소속 팀 SM에게 말씀하세요.</div>`
+        <div class="muted">FC·SM·지점장·총무 모두 사원번호로 로그인해요. 비밀번호를 잊었으면 소속 팀 SM(지점장·총무는 운영자)에게 말씀하세요.</div>`
       : `
         <label>이름</label><input id="nm" autocomplete="name" />
         <label>사원번호 (로그인 아이디)</label><input id="emp" inputmode="numeric" autocomplete="username" />
-        <label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select>
+        <label>직급</label><select id="rg"><option value="FC">FC · ASM (설계사)</option><option value="SM">SM (팀장)</option><option value="BM">지점장 (BM)</option><option value="스태프">총무</option></select>
+        <div id="teamWrap"><label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select></div>
         <label>휴대폰 번호</label><input id="ph" inputmode="tel" placeholder="010-0000-0000" />
         <label>비밀번호 (8자 이상)</label><input id="pw" type="password" autocomplete="new-password" />
         <label>비밀번호 확인</label><input id="pw2" type="password" autocomplete="new-password" />
         <button class="btn block" id="go">가입 신청</button>
         <div class="err" id="err"></div>
-        <div class="muted">가입 신청 후 소속 팀 SM이 승인하면 사용할 수 있어요.</div>`}
+        <div class="muted" id="rgHint">가입 신청 후 소속 팀 SM이 승인하면 사용할 수 있어요.</div>`}
     </div>
     ${installHint()}`;
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => renderLogin(b.dataset.m));
+  if ($('rg')) $('rg').onchange = () => { const g = $('rg').value; $('teamWrap').style.display = (g === 'BM' || g === '스태프') ? 'none' : '';
+    $('rgHint').textContent = g === 'FC' ? '가입 신청 후 소속 팀 SM이 승인하면 사용할 수 있어요.' : '가입 신청 후 운영자(서정원)가 승인하면 사용할 수 있어요.'; };
   $('go').onclick = mode === 'login' ? doLogin : doSignup;
   ['pw', 'pw2'].forEach(id => { const el = $(id); if (el) el.onkeydown = (e) => { if (e.key === 'Enter') $('go').click(); }; });
 }
@@ -98,9 +101,9 @@ async function doLogin(){
   if (error) $('err').textContent = '사원번호 또는 비밀번호가 맞지 않아요.';
 }
 async function doSignup(){
-  const nm = $('nm').value.trim(), emp = $('emp').value.trim(), team = $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
+  const nm = $('nm').value.trim(), emp = $('emp').value.trim(), rg = $('rg').value, noTeam = rg === 'BM' || rg === '스태프', team = noTeam ? null : $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
   const err = (m) => ($('err').textContent = m);
-  if (!nm || !emp || !team) return err('이름, 사원번호, 소속 팀을 넣어 주세요.');
+  if (!nm || !emp || (!noTeam && !team)) return err(noTeam ? '이름, 사원번호를 넣어 주세요.' : '이름, 사원번호, 소속 팀을 넣어 주세요.');
   if (!/^[0-9A-Za-z]{4,20}$/.test(emp)) return err('사원번호는 숫자·영문 4~20자로 넣어 주세요.');
   if (pw.length < 8) return err('비밀번호는 8자 이상이어야 해요.');
   if (pw !== pw2) return err('비밀번호 확인이 달라요.');
@@ -108,7 +111,7 @@ async function doSignup(){
   const { data, error } = await sb.auth.signUp({ email: empToEmail(emp), password: pw, options: { data: { name: nm } } });
   if (error){ $('go').disabled = false; return err(/registered|exists/i.test(error.message) ? '이미 가입된 사원번호예요. 로그인해 주세요.' : '가입 실패: ' + error.message); }
   S.user = data.user;
-  const { error: e2 } = await sb.from('profiles').insert({ id: data.user.id, name: nm, emp_no: emp, team_id: team, phone: ph || null });
+  const { error: e2 } = await sb.from('profiles').insert({ id: data.user.id, name: nm, emp_no: emp, team_id: team, phone: ph || null, requested_grade: rg });
   $('go').disabled = false;
   if (e2) return err(/duplicate|unique/i.test(e2.message) ? '이미 등록된 사원번호예요. 소속 SM에게 문의하세요.' : '저장 실패: ' + e2.message);
   route();
@@ -129,9 +132,9 @@ function renderPending(){
   $('tabbar').classList.add('hidden');
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   const rejected = !!S.me.left_at;
-  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${rejected ? '사용할 수 없는 계정' : '승인 대기 중'}</h1><div class="who">${esc(S.me.name)} · ${esc(team)}</div></header>
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${rejected ? '사용할 수 없는 계정' : '승인 대기 중'}</h1><div class="who">${esc(S.me.name)}${team ? ' · ' + esc(team) : ''}</div></header>
     <div class="card">${rejected ? '<div class="muted">퇴사 또는 반려된 계정이에요. 소속 SM이나 지점에 문의하세요.</div>'
-      : `<div>가입 신청이 접수됐어요. <b>${esc(team)} SM</b>이 승인하면 바로 쓸 수 있어요.</div><div class="muted" style="margin-top:8px">승인되면 이 화면을 새로고침하세요.</div>
+      : `<div>가입 신청이 접수됐어요. <b>${(S.me.requested_grade || 'FC') === 'FC' ? esc(team) + ' SM' : '운영자(서정원)'}</b>이 승인하면 바로 쓸 수 있어요.</div><div class="muted" style="margin-top:8px">승인되면 이 화면을 새로고침하세요.</div>
          <button class="btn block" id="re">새로고침</button>`}
       <button class="btn ghost block" id="out">로그아웃</button></div>${installHint()}`;
   $('out').onclick = () => sb.auth.signOut();
@@ -813,10 +816,10 @@ async function viewManage(){
   const isBM = S.me.is_owner || S.me.grade === 'BM';
   const teamName = (id) => S.teams.find(t => t.id === id)?.name || '-';
   const asms = S.members.filter(m => m.active && m.grade === 'ASM');
-  const gradeOpts = (cur) => (isBM ? ['FC', 'ASM', 'SM', 'BM', '스태프'] : ['FC', 'ASM']).map(g => `<option ${g === cur ? 'selected' : ''}>${g}</option>`).join('');
+  const gradeOpts = (cur) => (isBM ? ['FC', 'ASM', 'SM', 'BM', '스태프'] : ['FC', 'ASM']).map(g => `<option value="${g}" ${g === cur ? 'selected' : ''}>${{ BM: '지점장(BM)', '스태프': '총무' }[g] || g}</option>`).join('');
   $('mlist').innerHTML = list.length ? list.map(m => `
     <div class="member card" data-id="${m.id}">
-      <div class="row" style="justify-content:space-between"><div><span class="nm">${esc(m.name)}</span> <span class="tag t-sub">${esc(m.grade)}</span> ${m.is_owner ? '<span class="tag t-ok">운영자</span>' : ''}${m.can_sync ? ' <span class="tag t-warn">동기화</span>' : ''}${m.rookie ? ' <span class="tag t-warn">신입</span>' : ''}</div>
+      <div class="row" style="justify-content:space-between"><div><span class="nm">${esc(m.name)}</span> <span class="tag t-sub">${esc(f === 'pending' ? ({ FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무' }[m.requested_grade || 'FC']) + ' 신청' : (m.grade === '스태프' ? '총무' : m.grade === 'BM' ? '지점장' : m.grade))}</span> ${m.is_owner ? '<span class="tag t-ok">운영자</span>' : ''}${m.can_sync ? ' <span class="tag t-warn">동기화</span>' : ''}${m.rookie ? ' <span class="tag t-warn">신입</span>' : ''}</div>
         <div class="muted">${esc(teamName(m.team_id))} · 사번 ${esc(m.emp_no || '-')}</div></div>
       <div class="muted">${esc(m.phone || '')} · 가입 ${String(m.created_at).slice(0, 10)}${m.approved_at ? ` · 승인 ${String(m.approved_at).slice(0, 10)}` : ''}${m.left_at ? ` · 퇴사 ${m.left_at}` : ''}</div>
       ${f === 'pending' ? `<div class="row" style="margin-top:10px"><button class="btn small" data-act="approve">승인</button><button class="btn small ghost" data-act="reject">반려</button></div>` : ''}
@@ -840,7 +843,14 @@ async function viewManage(){
   };
   $('mlist').querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
     const id = b.closest('[data-id]').dataset.id, m = S.members.find(x => x.id === id), act = b.dataset.act;
-    if (act === 'approve' && await upd(id, { active: true }, `${m.name} 승인했어요`)) viewManage();
+    if (act === 'approve'){
+      const rg = m.requested_grade || 'FC';
+      if (rg !== 'FC' && !S.me.is_owner) return toast('SM·지점장·총무 가입은 운영자(서정원)만 승인할 수 있어요');
+      const patch = { active: true }; if (rg !== 'FC') patch.grade = rg; if (rg === '스태프') patch.can_sync = true;
+      const label = { FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무(동기화 권한 포함)' }[rg];
+      if (rg !== 'FC' && !confirm(`${m.name}님을 ${label}(으)로 승인할까요?`)) return;
+      if (await upd(id, patch, `${m.name} ${label} 승인했어요`)) viewManage();
+    }
     if (act === 'reject' && confirm(`${m.name} 가입을 반려할까요?`) && await upd(id, { left_at: iso(new Date()) }, '반려했어요')) viewManage();
     if (act === 'leave' && confirm(`${m.name} 퇴사 처리할까요? 더 이상 로그인해도 쓸 수 없어요.`) && await upd(id, { active: false, left_at: iso(new Date()) }, '퇴사 처리했어요')) viewManage();
     if (act === 'restore' && await upd(id, { active: true, left_at: null }, '다시 승인했어요')) viewManage();
@@ -863,7 +873,7 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.7</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 FC v1.8</div></div>`;
   bindSeasonAdmin();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };

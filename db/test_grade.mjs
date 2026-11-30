@@ -1,0 +1,23 @@
+import { PGlite } from '@electric-sql/pglite';
+import fs from 'fs';
+const db = new PGlite(); const q=(s,p)=>db.query(s,p);
+await db.exec(`create role anon nologin; create role authenticated nologin; create schema auth; create table auth.users (id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.uid', true), '')::uuid $$;
+grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated; grant usage on schema public to anon, authenticated;`);
+for (const f of ['001_schema.sql','002_awards.sql','003_seed.sql','004_public_api.sql','011_requested_grade.sql']) await db.exec(fs.readFileSync('db/'+f,'utf8'));
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const U={owner:id(1),sm:id(2),cm:id(3),fc:id(4),bm:id(5)};
+for (const v of Object.values(U)) await q('insert into auth.users values ($1)',[v]);
+const T=Object.fromEntries((await q('select name,id from teams')).rows.map(r=>[r.name,r.id]));
+await q(`insert into profiles(id,name,grade,is_owner,can_sync,team_id,active,emp_no) values ($1,'서정원','SM',true,true,$2,true,'19110010')`,[U.owner,T['3팀']]);
+async function as(user, fn){ await db.exec(`select set_config('request.jwt.uid','${user}',false)`); await db.exec('set role authenticated'); try{ return await fn(); } finally { await db.exec('reset role'); } }
+await as(U.owner, ()=>q(`insert into profiles(id,name,grade,team_id,active) values ($1,'김SM','SM',$2,true)`,[U.sm,T['3팀']]));
+const r=[]; const t=async(l,fn)=>{ try{ r.push(l+': '+await fn()); }catch(e){ r.push(l+': ⛔ '+e.message.slice(0,50)); } };
+await t('총무 신청', ()=>as(U.cm, async()=>{ await q(`insert into profiles(id,name,team_id,requested_grade) values ($1,'총무',$2,'스태프')`,[U.cm,T['3팀']]); return JSON.stringify((await q('select grade,requested_grade,team_id,active from profiles where id=$1',[U.cm])).rows[0]); }));
+await t('FC 신청', ()=>as(U.fc, async()=>{ await q(`insert into profiles(id,name,team_id) values ($1,'신입',$2)`,[U.fc,T['3팀']]); return 'ok'; }));
+await t('BM 신청', ()=>as(U.bm, async()=>{ await q(`insert into profiles(id,name,requested_grade) values ($1,'지점장','BM')`,[U.bm]); return 'ok'; }));
+await t('SM이 FC 승인', ()=>as(U.sm, async()=>{ const x=await q(`update profiles set active=true where id=$1`,[U.fc]); return 'rows '+x.affectedRows; }));
+await t('SM이 총무 승인 시도', ()=>as(U.sm, async()=>{ const x=await q(`update profiles set active=true where id=$1`,[U.cm]); return 'rows '+x.affectedRows+'(팀 무관이면 0)'; }));
+await t('운영자가 총무 승인', ()=>as(U.owner, async()=>{ await q(`update profiles set active=true, grade='스태프', can_sync=true where id=$1`,[U.cm]); return 'ok'; }));
+await t('운영자가 BM 승인', ()=>as(U.owner, async()=>{ await q(`update profiles set active=true, grade='BM' where id=$1`,[U.bm]); return 'ok'; }));
+console.log(r.join('\n'));
