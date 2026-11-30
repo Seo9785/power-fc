@@ -193,7 +193,7 @@ async function viewHome(){
       <div class="muted" style="margin-top:8px">${w3.this_week >= 3 ? '이번 주 달성! 다음 주도 이어가요.' : `이번 주 ${3 - w3.this_week}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
     <div class="card"><h2>📈 유지율 <span class="muted">생보 · 유지분 ÷ 모집분</span></h2>
       <div class="kpi"><div><b>${ret.rate == null ? '-' : ret.rate + '%'}</b><span>유지율</span></div><div><b>${won(ret.kept)}</b><span>유지분</span></div><div><b>${won(ret.raised)}</b><span>모집분(보험료×20)</span></div></div>
-      <div class="muted" style="margin-top:8px">계약 ${ret.policies}건 기준 · 유지분 = 보험료 × 낸 회차(최대 20회)</div></div>
+      <div class="muted" style="margin-top:8px">1~18회차 생보 ${ret.policies}건 기준 · 모집분 = 보험료×20 · 유지분 = 지금 유지 중인 계약 보험료×20</div></div>
     <div class="card"><h2>${ranges[3].label} 누적</h2>
       <div class="kpi"><div><b>${mine[3].cnt}</b><span>건수</span></div><div><b>${won(mine[3].cmip)}</b><span>CMIP</span></div><div><b>${won(mine[3].canp)}</b><span>CANP</span></div></div></div>
     <div class="card muted">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일 기준). 동기화는 총무가 매일 해요.<br>마지막 동기화: <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;

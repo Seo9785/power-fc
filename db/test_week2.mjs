@@ -4,7 +4,7 @@ const db = new PGlite(); const q=(s,p)=>db.query(s,p);
 await db.exec(`create role anon nologin; create role authenticated nologin; create schema auth; create table auth.users (id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.uid', true), '')::uuid $$;
 grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated; grant usage on schema public to anon, authenticated;`);
-for (const f of ['001_schema.sql','002_awards.sql','003_seed.sql','004_public_api.sql','005_week2.sql','006_sync.sql','007_3w_public.sql']) await db.exec(fs.readFileSync('db/'+f,'utf8'));
+for (const f of ['001_schema.sql','002_awards.sql','003_seed.sql','004_public_api.sql','005_week2.sql','006_sync.sql','007_3w_public.sql','010_retention_18.sql']) await db.exec(fs.readFileSync('db/'+f,'utf8'));
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const U={owner:id(1),fc:id(2),other:id(3),sm9:id(4)};
 for (const v of Object.values(U)) await q('insert into auth.users values ($1)',[v]);
