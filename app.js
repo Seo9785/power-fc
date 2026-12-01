@@ -250,26 +250,20 @@ async function subjBar(rerender){
     ${mine() ? '' : `<div class="exp-note" style="margin:-4px 0 12px">${esc(S.subj.name)} ${esc(S.subj.grade)}님 화면을 보고 있어요 · 보기만 돼요</div>`}`;
 }
 
-/* 연월별 실적 조회 — ◀ ▶ 또는 달 고르기 */
-async function renderMonthPerf(){
-  const box = $('monthPerf'); if (!box) return;
-  const ym = S.perfYM || SAL.shiftMonth(thisYM(), -1);
-  const [y, m] = ym.split('-').map(Number);
-  const from = `${ym}-01`, to = iso(new Date(y, m, 0));
-  box.innerHTML = `<div class="card-h"><h2>월별 실적</h2><div style="display:flex;gap:6px;align-items:center">
-      <button class="icon-btn" id="mpPrev" aria-label="이전 달">◀</button><input type="month" id="mpYM" value="${ym}" max="${thisYM()}" style="width:auto;padding:6px 8px" />
-      <button class="icon-btn" id="mpNext" aria-label="다음 달" ${ym >= thisYM() ? 'disabled' : ''}>▶</button></div></div><div class="empty">불러오는 중…</div>`;
-  const go = (v) => { S.perfYM = v > thisYM() ? thisYM() : v; renderMonthPerf(); };
-  $('mpPrev').onclick = () => go(SAL.shiftMonth(ym, -1)); $('mpNext').onclick = () => go(SAL.shiftMonth(ym, 1)); $('mpYM').onchange = (e) => e.target.value && go(e.target.value);
-  const rows = await perf({ from, to });
-  if (!$('monthPerf') || (S.perfYM || SAL.shiftMonth(thisYM(), -1)) !== ym) return;
-  const me = rows.find(x => x.member_id === who().id) || { cnt: 0, cmip: 0, canp: 0 };
-  const sorted = rows.filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp);
-  const rk = sorted.findIndex(x => x.member_id === who().id);
-  const ex = S.withExp ? expSum(from, to) : { cnt: 0, cmip: 0, canp: 0 };
-  box.querySelector('.empty').outerHTML = `<div class="kpi"><div><b>${Number(me.cnt) + ex.cnt}</b><span>건수</span></div><div><b>${won(Number(me.cmip) + ex.cmip)}</b><span>CMIP</span></div><div><b>${won(Number(me.canp) + ex.canp)}</b><span>CANP</span></div></div>
-    ${S.withExp && ex.cnt ? `<div class="exp-note">예상 ${ex.cnt}건 · CANP ${won(ex.canp)} 포함</div>` : ''}
-    <div class="foot">${y}년 ${m}월 · 지점 CANP 순위 <b>${rk < 0 ? '-' : `${rk + 1}위 / ${sorted.length}명`}</b></div>`;
+/* 내 업적 카드마다 ◀ ▶ 로 기간 이동 (off = 0 이번, -1 지난…) */
+function periodAt(kind, off){
+  const now = new Date(), Y = now.getFullYear();
+  if (kind === 'week'){ const s = addD(weekStart(now), 7 * off); return { from: iso(s), to: iso(addD(s, 6)), label: weekLabel(s), kind }; }
+  if (kind === 'month'){ const m = new Date(Y, now.getMonth() + off, 1), e = new Date(m.getFullYear(), m.getMonth() + 1, 0);
+    return { from: iso(m), to: iso(e), label: `${m.getFullYear() !== Y ? m.getFullYear() + '년 ' : ''}${m.getMonth() + 1}월`, kind }; }
+  if (kind === 'conv'){ const s = new Date(Y, Math.floor(now.getMonth() / 2) * 2 + 2 * off, 1), e = new Date(s.getFullYear(), s.getMonth() + 2, 0);
+    return { from: iso(s), to: iso(e), label: `${s.getFullYear() !== Y ? s.getFullYear() + '년 ' : ''}${s.getMonth() + 1}·${s.getMonth() + 2}월 컨벤션`, kind }; }
+  if (kind === 'year'){ return { from: `${Y + off}-01-01`, to: `${Y + off}-12-31`, label: `${Y + off}년`, kind }; }
+  return periodRange(kind);
+}
+function pnav(kind, extra = ''){
+  const o = (S.off || {})[kind] || 0;
+  return `<span style="display:flex;gap:4px;align-items:center"><button class="icon-btn" data-pn="${kind}" data-d="-1" aria-label="이전">◀</button>${extra}<button class="icon-btn" data-pn="${kind}" data-d="1" aria-label="다음" ${o >= 0 ? 'disabled style="opacity:.3"' : ''}>▶</button>${o ? `<button class="btn small ghost" data-pr="${kind}" style="padding:2px 8px">지금</button>` : ''}</span>`;
 }
 async function viewHome(){
   S.homeView = S.homeView || 'perf';
@@ -284,8 +278,9 @@ async function viewHome(){
   if (S.homeView === 'pay'){ $('view').innerHTML = topF() + '<div id="payView"></div>'; bindTop(); return viewSalary(); }
   const v = $('view');
   v.innerHTML = topF() + `<div class="card"><div class="empty">불러오는 중…</div></div>`; bindTop();
-  const keys = ['week0', 'month0', 'conv', 'year0'];
-  const ranges = keys.map(periodRange);
+  const O = S.off = S.off || { week: 0, month: 0, conv: 0, year: 0, q: 0 };
+  const ranges = [periodAt('week', O.week), periodAt('month', O.month), periodAt('conv', O.conv), periodAt('year', O.year)];
+  const selYM = ranges[1].from.slice(0, 7);
   const [rows, w3, ret, ls] = await Promise.all([
     Promise.all(ranges.map(perf)),
     sb.rpc('three_w', { p_member: who().id }).then(r => (r.data || [])[0] || { streak: 0, best: 0, this_week: 0 }),
@@ -302,22 +297,23 @@ async function viewHome(){
   const seasonCards = await seasonHtml();
   const CONV_CANP = 15500000, CONV_CMIP = 3500000;
   const pc = (a, b) => Math.min(100, Math.round(a / b * 100));
-  const tgt = SAL.getParams(SAL.ME, thisYM());
-  const tgtLine = tgt.targetCanp > 0 ? `<div class="goal"><div class="row-b"><span>이번 달 목표 CANP ${won(tgt.targetCanp)}${S.smTargets?.[`me_${thisYM()}`] ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span><b>${pc(mine[1].canp, tgt.targetCanp)}%</b></div><div class="bar"><i style="width:${pc(mine[1].canp, tgt.targetCanp)}%"></i></div></div>` : '';
+  const tgt = SAL.getParams(SAL.ME, selYM);
+  const tgtLine = tgt.targetCanp > 0 ? `<div class="goal"><div class="row-b"><span>${O.month ? '그달' : '이번 달'} 목표 CANP ${won(tgt.targetCanp)}${S.smTargets?.[`me_${selYM}`] ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span><b>${pc(mine[1].canp, tgt.targetCanp)}%</b></div><div class="bar"><i style="width:${pc(mine[1].canp, tgt.targetCanp)}%"></i></div></div>` : '';
   const w3now = w3.this_week + (S.withExp ? exp3w() : 0);
   const kpi = (items) => `<div class="kpi">${items.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('')}</div>`;
   v.innerHTML = topF() + ranges.slice(0, 2).map((rg, i) => `
-    <div class="card"><div class="card-h"><h2>${rg.label}</h2><span class="sub">${rg.from.slice(5).replace('-', '.')} – ${rg.to.slice(5).replace('-', '.')}</span></div>
+    <div class="card"><div class="card-h"><h2>${rg.label}</h2>${i === 0 ? pnav('week') : pnav('month', `<input type="month" id="pnMonth" value="${selYM}" max="${thisYM()}" style="width:auto;padding:4px 6px;font-size:13px" />`)}</div>
+      <div class="sub" style="margin:-6px 0 6px">${rg.from.slice(2).replace(/-/g, '.')} – ${rg.to.slice(5).replace('-', '.')}</div>
       ${kpi([[mine[i].cnt, '건수'], [won(mine[i].cmip), 'CMIP'], [won(mine[i].canp), 'CANP']])}${exNote(i)}
       ${i === 1 ? tgtLine : ''}
       <div class="foot">지점 CANP 순위 <b>${rankOf(rows[i])}</b>${S.withExp ? ' <span class="sub">(실제 계약 기준)</span>' : ''}</div></div>`).join('') + `
-    <div class="card" id="monthPerf"></div>` + `
-    <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2><span class="sub">CMIP 350만 · CANP 1,550만</span></div>
+
+    <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2>${pnav('conv')}</div><div class="sub" style="margin:-6px 0 6px">CMIP 350만 · CANP 1,550만</div>
       ${kpi([[pc(conv.cmip, CONV_CMIP) + '%', 'CMIP ' + won(conv.cmip)], [pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)],
         [conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp)), conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '축하해요' : '남은 CANP']])}${exNote(2)}</div>
     ${seasonCards}
-    ${(() => { const st = SAL.rateStatus(thisYM()); const pc = Math.min(100, Math.round(st.canp / 20000000 * 100)); return `<div class="card"><div class="card-h"><h2>수당율</h2><span class="sub">${qLabel(st.quarter)} 생보 CANP → 다음 분기</span></div>
-      ${kpi([[st.applied ? st.applied.rate + '%' : '-', '지금 적용'], [won(Math.round(st.canp)), qLabel(st.quarter) + ' CANP'], [st.nextRate + '%', '다음 분기 예상']])}
+    ${(() => { const st = SAL.rateStatus(SAL.shiftMonth(thisYM(), 3 * O.q)); const pc = Math.min(100, Math.round(st.canp / 20000000 * 100)); return `<div class="card"><div class="card-h"><h2>수당율</h2>${pnav('q')}</div><div class="sub" style="margin:-6px 0 6px">${qLabel(st.quarter)} 생보 CANP → 다음 분기</div>
+      ${kpi([[st.applied ? st.applied.rate + '%' : '-', O.q ? '그때 적용' : '지금 적용'], [won(Math.round(st.canp)), qLabel(st.quarter) + ' CANP'], [st.nextRate + '%', '다음 분기 예상']])}
       <div class="goal"><div class="row-b"><span>${st.canp >= 20000000 ? '100% 확보' : st.canp >= 15000000 ? `100%까지 ${won(Math.round(20000000 - st.canp))}` : `90%까지 ${won(Math.round(15000000 - st.canp))} · 100%까지 ${won(Math.round(20000000 - st.canp))}`}</span><b>${pc}%</b></div><div class="bar"><i style="width:${pc}%"></i></div></div></div>`; })()}
     <div class="card"><div class="card-h"><h2>3W</h2><span class="sub">1만원 이상 · 계약일 월~일 주 3건 연속</span></div>
       ${kpi([[w3.streak + '주', '현재 연속'], [`${w3now}/3`, '이번 주'], [w3.best + '주', '최고 기록']])}
@@ -329,10 +325,13 @@ async function viewHome(){
     <div class="card"><div class="card-h"><h2>유지율</h2><span class="sub">생보 · 유지분 ÷ 모집분</span></div>
       ${kpi([[ret.rate == null ? '-' : ret.rate + '%', '유지율'], [won(ret.kept), '유지분'], [won(ret.raised), '모집분']])}
       <div class="foot">1~18회차 생보 ${ret.policies}건 · 모집분 = 보험료×20 · 유지분 = 유지 중인 계약 보험료×20</div></div>
-    <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2></div>
+    <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2>${pnav('year')}</div>
       ${kpi([[mine[3].cnt, '건수'], [won(mine[3].cmip), 'CMIP'], [won(mine[3].canp), 'CANP']])}${exNote(3)}</div>
     <div class="note">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일). 예상 계약은 나만 보이고 랭킹·시상 집계에는 들어가지 않아요.<br>마지막 동기화 <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  bindTop(); renderIncentives(); renderExpected(); renderWeekly(); pushPrompt(); renderMonthPerf();
+  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt();
+  v.querySelectorAll('[data-pn]').forEach(b => b.onclick = () => { const k = b.dataset.pn; O[k] = Math.min(0, (O[k] || 0) + Number(b.dataset.d)); viewHome(); });
+  v.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { O[b.dataset.pr] = 0; viewHome(); });
+  const pm = $('pnMonth'); if (pm) pm.onchange = () => { if (!pm.value) return; const [y, m] = pm.value.split('-').map(Number), n = new Date(); O.month = Math.min(0, (y - n.getFullYear()) * 12 + (m - 1 - n.getMonth())); viewHome(); };
 }
 
 /* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
@@ -1714,7 +1713,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.2</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.3</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
