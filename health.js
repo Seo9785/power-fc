@@ -86,10 +86,12 @@
       const major = (MAJOR.find(([, f]) => f(g.key + (g.codes.values().next().value || '').slice(3))) || [null])[0];
       // 같은 질병으로 5년 안에 '7일 이상 치료(통원 7회 이상)' 여부 (대략: 병·의원 내원일수 합계)
       const visits5y = v.filter(x => !x.pharmacy && within(x.date, 365 * 5));
-      const treatDays5y = visits5y.reduce((a, x) => a + (x.days || 1), 0);
+      // '계속하여 7일 이상 치료' — 30일 넘게 끊기면 새 치료로 보고, 한 번의 치료 기간 중 내원일수 합계의 최댓값
+      let treatDays5y = 0, run = 0, prev = null;
+      for (const x of visits5y) { if (prev && daysAgo(x.date, prev) > 30) run = 0; run += (x.days || 1); prev = x.date; treatDays5y = Math.max(treatDays5y, run); }
       const nm = Object.entries(g.names || {}).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0];
       return {
-        key: g.key, name: nm ? nm[0] : '', codes: [...g.codes], first, last, places: [...g.places],
+        key: g.key, name: nm ? nm[0] : '', codes: [...g.codes], first, last, places: [...g.places], visits: v,
         visitCount: visitDays.length, pharmCount: pharmDays.length, inpatient: inpatient.length,
         paid: v.reduce((a, x) => a + x.paid, 0), total: v.reduce((a, x) => a + x.total, 0), maxTotal: Math.max(...v.map(x => x.total)),
         major, oriental: v.every(x => x.oriental),
@@ -113,6 +115,98 @@
       },
     };
   }
+  // ── 질병 분류 → 담보별 영향 (플랜 조언용, 참고) ──
+  // cov: cancer 암 / brain 뇌 / heart 심장 / silson 실손 / surg 질병수술·입원 / injury 상해·골절 / dental 치아
+  // 값: 0 무관, 1 부위 부담보·할증 가능, 2 거절·간편심사 필요 수준
+  const CATS = [
+    { id: 'cancer', label: '암·악성종양', test: c => /^C/.test(c) || /^D0[0-9]/.test(c) || /^D3[7-9]|^D4[0-8]/.test(c), part: '해당 암', cov: { cancer: 2, brain: 1, heart: 1, silson: 2, surg: 2, injury: 0, dental: 0 } },
+    { id: 'thyroid', label: '갑상선 결절·질환', test: c => /^E0[0-7]/.test(c) || /^D34/.test(c), part: '갑상선', cov: { cancer: 1, brain: 0, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'benign', label: '양성종양·물혹', test: c => /^D1[0-9]|^D2[0-9]|^D3[0-6]/.test(c) || /^N6[0-4]/.test(c) || /^N83/.test(c), part: '해당 부위', cov: { cancer: 1, brain: 0, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'stroke', label: '뇌혈관질환', test: c => /^I6[0-9]/.test(c) || /^G4[56]/.test(c), part: '뇌혈관', cov: { cancer: 0, brain: 2, heart: 1, silson: 2, surg: 2, injury: 0, dental: 0 } },
+    { id: 'ihd', label: '허혈성 심장질환(협심증·심근경색)', test: c => /^I2[0-5]/.test(c), part: '심장', cov: { cancer: 0, brain: 1, heart: 2, silson: 2, surg: 2, injury: 0, dental: 0 } },
+    { id: 'heart', label: '기타 심장질환(부정맥·판막 등)', test: c => /^I0[5-9]|^I[3-5][0-9]/.test(c), part: '심장', cov: { cancer: 0, brain: 1, heart: 2, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'htn', label: '고혈압', test: c => /^I1[0-5]/.test(c), part: '', cov: { cancer: 0, brain: 1, heart: 1, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'dm', label: '당뇨병', test: c => /^E1[0-4]/.test(c), part: '', cov: { cancer: 0, brain: 1, heart: 1, silson: 2, surg: 1, injury: 0, dental: 0 } },
+    { id: 'lipid', label: '고지혈증', test: c => /^E78/.test(c), part: '', cov: { cancer: 0, brain: 1, heart: 1, silson: 0, surg: 0, injury: 0, dental: 0 } },
+    { id: 'liver', label: '간질환(간염·간경화)', test: c => /^K7[0-7]/.test(c) || /^B1[5-9]/.test(c), part: '간', cov: { cancer: 1, brain: 0, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'kidney', label: '신장질환', test: c => /^N0[0-9]|^N1[0-9]/.test(c), part: '신장', cov: { cancer: 0, brain: 1, heart: 1, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'mental', label: '정신건강(우울·불안 등)', test: c => /^F/.test(c), part: '', cov: { cancer: 0, brain: 0, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'neuro', label: '신경계(간질·파킨슨 등)', test: c => /^G(?!4[3-4])/.test(c), part: '', cov: { cancer: 0, brain: 1, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'dental', label: '치아·잇몸', test: c => /^K0[0-9]|^K1[0-4]/.test(c) || /^S02\.5/.test(c), part: '치아', cov: { cancer: 0, brain: 0, heart: 0, silson: 0, surg: 0, injury: 0, dental: 1 } },
+    { id: 'spine', label: '척추(허리·목 디스크·염좌)', test: c => /^M4[0-9]|^M5[0-4]/.test(c) || /^S(13|23|33)/.test(c) || /^S(12|22|32)/.test(c), part: '척추(목·허리)', cov: { cancer: 0, brain: 0, heart: 0, silson: 1, surg: 1, injury: 1, dental: 0 } },
+    { id: 'joint', label: '관절·근육(무릎·어깨 등)', test: c => /^M/.test(c), part: '해당 관절', cov: { cancer: 0, brain: 0, heart: 0, silson: 1, surg: 1, injury: 1, dental: 0 } },
+    { id: 'injury', label: '외상(골절·타박·염좌)', test: c => /^[ST]/.test(c), part: '다친 부위', cov: { cancer: 0, brain: 0, heart: 0, silson: 1, surg: 0, injury: 1, dental: 0 } },
+    { id: 'asthma', label: '천식·만성 호흡기', test: c => /^J4[0-7]/.test(c), part: '호흡기', cov: { cancer: 0, brain: 0, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'gi', label: '위·장 질환(궤양·용종 등)', test: c => /^K2[0-8]|^K5[0-1]|^K6[2-3]|^K8[0-7]/.test(c), part: '해당 장기', cov: { cancer: 1, brain: 0, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'women', label: '자궁·유방·비뇨생식', test: c => /^N[2-9]/.test(c) || /^O/.test(c), part: '해당 부위', cov: { cancer: 0, brain: 0, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } },
+    { id: 'mild', label: '가벼운 급성 질환(감기·비염·장염·결막염 등)', test: c => /^J0[0-6]|^J2[0-2]|^J3[0-1]|^J3[2-9]|^H[0-5]|^H6[0-9]|^K29|^K30|^K52|^A0|^L|^R|^Z|^B0|^K21|^G4[34]|^J1/.test(c), part: '', cov: { cancer: 0, brain: 0, heart: 0, silson: 0, surg: 0, injury: 0, dental: 0 } },
+  ];
+  const COVS = [['cancer', '암 진단비'], ['brain', '뇌혈관·뇌졸중 진단비'], ['heart', '허혈성 심장·심근경색 진단비'], ['silson', '실손의료비'], ['surg', '질병 수술비·입원일당'], ['injury', '상해·골절'], ['dental', '치아보험']];
+  function catOf(code) { return CATS.find(c => c.test(code)) || { id: 'etc', label: '기타 질환', part: '해당 부위', cov: { cancer: 0, brain: 0, heart: 0, silson: 1, surg: 1, injury: 0, dental: 0 } }; }
+
+  // 일반심사에서 고지하게 되는 질병 (표준 계약 전 알릴 의무 질문 기준)
+  function generalList(a) {
+    const set = new Map();
+    const add = (g, why) => { const e = set.get(g.key) || { g, why: [] }; if (!e.why.includes(why)) e.why.push(why); set.set(g.key, e); };
+    a.q3m.forEach(g => add(g, '3개월 내 진료'));
+    a.q1y.forEach(g => add(g, '1년 내 재검사 여부 확인'));
+    a.list.filter(g => g.inpatient5y).forEach(g => add(g, '5년 내 입원'));
+    a.list.filter(g => g.treat7 && g.in5y).forEach(g => add(g, '5년 내 7일↑ 치료'));
+    a.list.filter(g => g.bigCost5y).forEach(g => add(g, '수술 여부 확인'));
+    a.major.forEach(g => add(g, '10대 질병'));
+    return [...set.values()];
+  }
+  // 간편심사 3·N·5 — N(년)별 통과 여부
+  function simpleCheck(a) {
+    const base = a.base; const inN = (d, y) => { const x = daysAgo(base, d); return x >= 0 && x <= 365 * y; };
+    const q1 = a.list.filter(g => g.in3m && g.inpatient > 0);
+    const q1check = a.list.filter(g => g.in3m && !g.inpatient);
+    const q3 = a.list.filter(g => g.major && /암|뇌졸중|심근경색|협심증|심장판막증|간경화/.test(g.major) && g.in5y);
+    const types = [10, 5, 3, 2, 1, 0].map(n => {
+      const inp = n ? a.list.filter(g => g.visits.some(v => /입원/.test(v.type) && inN(v.date, n))) : [];
+      const surg = n ? a.list.filter(g => g.visits.some(v => !v.pharmacy && v.total >= 300000 && inN(v.date, n)) && !inp.includes(g)) : [];
+      const fail = q1.length || q3.length || inp.length;
+      return { n, label: `3.${n}.5`, inp, surg, status: fail ? 'no' : (surg.length || q1check.length) ? 'check' : 'ok' };
+    });
+    return { q1, q1check, q3, types };
+  }
+  // 담보별 영향 + 조언
+  function planAdvice(a) {
+    const rel = a.list.filter(g => g.in5y);
+    const items = rel.map(g => ({ g, cat: catOf(g.key + (g.codes[0] || '').slice(3)) }));
+    const covs = COVS.map(([k, label]) => {
+      const hit = items.filter(x => x.cat.cov[k] > 0);
+      const lvl = Math.max(0, ...hit.map(x => x.cat.cov[k]));
+      return { k, label, lvl, hit };
+    });
+    const cats = {}; for (const x of items) { (cats[x.cat.id] = cats[x.cat.id] || { cat: x.cat, gs: [] }).gs.push(x.g); }
+    const sc = simpleCheck(a); const gl = generalList(a);
+    const hard = covs.filter(c => c.lvl === 2);
+    const tips = [];
+    const ccc = covs.filter(c => ['cancer', 'brain', 'heart'].includes(c.k));
+    const free = ccc.filter(c => c.lvl === 0).map(c => c.label.replace(' 진단비', ''));
+    if (!gl.length) tips.push('알릴 병력이 없어요 → <b>일반심사(표준체)</b>로 가입하면 보험료가 가장 저렴해요.');
+    else if (!hard.length) {
+      tips.push(`고지할 병력은 있지만 <b>무거운 병력은 없어요</b> → 간편심사(유병자)보다 <b>일반심사로 고지하고 받는 쪽</b>이 보험료가 저렴해요.`);
+      if (free.length === 3) tips.push('<b>암·뇌·심 진단비는 이 병력들과 무관</b>해요 → 핵심 진단비는 그대로 표준체로 설계하면 돼요.');
+      else if (free.length) tips.push(`<b>${free.join('·')}</b> 진단비는 이 병력과 무관해요.`);
+    } else {
+      tips.push(`<b>${hard.map(c => c.label).join(', ')}</b>은(는) 일반심사에서 거절·제한될 수 있어요 → 해당 담보는 <b>간편심사 상품</b>으로 설계하는 걸 검토해 주세요.`);
+    }
+    for (const { cat, gs } of Object.values(cats)) {
+      if (cat.id === 'mild') { tips.push(`<b>${gs.map(g => g.name || g.key).slice(0, 3).join(', ')}</b> 같은 가벼운 급성 질환은 고지는 하되 완치됐으면 대부분 <b>조건 없이 승낙</b>돼요.`); continue; }
+      const aff = COVS.filter(([k]) => cat.cov[k] === 1).map(([, l]) => l);
+      const none = COVS.filter(([k]) => ['cancer', 'brain', 'heart'].includes(k) && cat.cov[k] === 0).map(([, l]) => l.replace(' 진단비', '').replace('허혈성 심장·', ''));
+      if (cat.id === 'spine') tips.push(`<b>허리·목(척추) 병력</b> → 암·뇌·심 진단비와는 상관없어요. 실손·수술·입원·상해 담보에서 <b>척추 부위 부담보</b>(보통 1~5년, 기간 지나면 보장)가 붙을 수 있어요. 최근 치료가 끝났으면 완치 확인서로 부담보 없이 받는 경우도 있어요.`);
+      else if (cat.id === 'dental') tips.push('<b>치아 치료 이력</b> → 치아보험만 영향(해당 치아 감액·부담보)이고 암·뇌·심·실손과는 상관없어요.');
+      else if (aff.length) tips.push(`<b>${cat.label}</b> → ${aff.join(', ')}에서 ${cat.part ? `<b>${cat.part} 부담보</b>나 ` : ''}할증이 붙을 수 있어요${none.length ? ` (${none.join('·')} 진단비와는 무관)` : ''}.`);
+    }
+    const best = sc.types.find(t => t.status === 'ok') || sc.types.find(t => t.status === 'check');
+    if (gl.length && hard.length && best) tips.push(`간편심사로 간다면 <b>${best.label}</b> 유형부터 들어갈 수 있어요 (N이 클수록 보험료가 저렴).`);
+    if (a.q3m.length) tips.push(`<b>최근 3개월 안 진료</b>(${a.q3m.map(g => g.name || g.key).slice(0, 3).join(', ')})가 있어요. 치료가 끝났으면 <b>완치 후 가입</b>하거나, 3개월이 지난 뒤 가입하면 고지 항목이 줄어요.`);
+    return { covs, tips, cats: Object.values(cats) };
+  }
+
   // 건강e음 PDF는 한글을 '실제 글자(ActualText)'로만 담고 있어서, 본문 스트림에서 순서대로 꺼낸다
   function pdfLiteral(src, i) { // src[i] === '(' 부터 문자열을 읽어 바이트 배열로
     const out = []; let depth = 0;
@@ -279,5 +373,5 @@
       return { rows: rowsFromScan(all), pagesFound: found };
     } finally { await kor.terminate(); await eng.terminate(); }
   }
-  root.HEALTH = { parse, analyze, readPdf, kcd, readScanned, gridOf, scanPage, rowsFromScan };
+  root.HEALTH = { parse, analyze, readPdf, kcd, readScanned, gridOf, scanPage, rowsFromScan, generalList, simpleCheck, planAdvice, catOf, COVS };
 })(typeof window !== 'undefined' ? window : globalThis);
