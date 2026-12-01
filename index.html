@@ -126,6 +126,10 @@
   .subj-bar.on select{border-color:var(--accent);background:#eef3fd}
   .pdf-ready{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:60;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px rgba(16,24,40,.18);padding:12px 12px 12px 16px;display:flex;gap:8px;align-items:center;max-width:696px;margin:0 auto}
   .pdf-ready > div{flex:1;min-width:0} .pdf-ready .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ac-wrap{position:relative}
+  .ac-list{position:absolute;left:0;right:0;top:100%;z-index:30;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(16,24,40,.14);max-height:300px;overflow:auto;margin-top:4px}
+  .ac-list button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line2);background:#fff;padding:10px 12px;font-family:inherit;font-size:13.5px;cursor:pointer}
+  .ac-list button:hover{background:var(--soft)} .ac-list button span{color:var(--sub);font-size:12px;white-space:nowrap} .ac-list .ac-empty{padding:12px;font-size:13px;color:var(--sub)}
 </style>
 </head>
 <body>

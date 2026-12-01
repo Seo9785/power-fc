@@ -82,6 +82,8 @@ async function route(){
   const qs = new URLSearchParams(location.search);
   if (qs.get('tab')){ S.tab = qs.get('tab');
     if (qs.get('week')){ S.period = 'pick'; S.pick = { unit: 'week', date: qs.get('week'), from: qs.get('week'), to: qs.get('week') }; S.rankView = 'fc'; }
+    if (qs.get('hv')) S.homeView = qs.get('hv');
+    if (qs.get('f')) S.manageFilter = qs.get('f');
     if (qs.get('month')){ S.period = 'pick'; S.pick = { unit: 'month', date: qs.get('month') + '-01', from: qs.get('month') + '-01', to: qs.get('month') + '-01' }; S.rankView = 'fc'; }
     history.replaceState(null, '', location.pathname); }
   renderShell();
@@ -294,8 +296,8 @@ async function renderConvYear(year){
     <div class="foot">${next ? (reach ? `${next[0]}회 달성하면 <b>${next[1]}</b> — ${next[0] - n}회 더 남았어요 (남은 기회 ${left}회)` : `올해 남은 기회로는 ${next[1]}(${next[0]}회)까지 어려워요`) : '최고 등급 GOLD 달성!'} · 3회 CHALLENGE · 4회 BRONZE · 5회 SILVER · 6회 GOLD</div>`;
 }
 async function viewHome(){
-  S.homeView = S.homeView || 'perf';
-  const top = () => `<div class="home-top"><div class="seg seg-pill">${[['perf', '실적'], ['pay', '급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  S.homeView = S.homeView || 'today';
+  const top = () => `<div class="home-top"><div class="seg seg-pill">${[['today', '오늘'], ['perf', '실적'], ['pay', '급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <label class="switch-row"><span>예상 계약 포함</span><input type="checkbox" id="expSw" ${S.withExp ? 'checked' : ''} /><i></i></label></div>`;
   const bindTop = () => {
     document.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { S.homeView = b.dataset.hv; viewHome(); });
@@ -304,6 +306,7 @@ async function viewHome(){
   const sbar = await subjBar(viewHome);
   const top0 = top; const topF = () => sbar + top0();
   if (S.homeView === 'pay'){ $('view').innerHTML = topF() + '<div id="payView"></div>'; bindTop(); return viewSalary(); }
+  if (S.homeView === 'today'){ $('view').innerHTML = topF() + '<div id="todayView"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; bindTop(); return viewToday(); }
   const v = $('view');
   v.innerHTML = topF() + `<div class="card"><div class="empty">불러오는 중…</div></div>`; bindTop();
   const O = S.off = S.off || { week: 0, month: 0, conv: 0, year: 0, q: 0 };
@@ -427,30 +430,248 @@ function renderExpected(){
   box.innerHTML = `<div class="card"><div class="card-h"><h2>예상 계약</h2><span class="sub">${mine() ? '나와 SM만 보여요' : '보기만'} · 랭킹 제외</span></div>
     ${list.length ? `<div class="exp-list">${list.map(x => `<div class="exp-item${x._matched ? ' done' : ''}" data-id="${x.id}">
       <div><div class="t1">${esc(x.insurer)} <span class="tag ${x.kind === 'life' ? 't-sub' : 't-warn'}">${x.kind === 'life' ? '생보' : '손보'}</span>${x._matched ? ' <span class="tag t-ok">실제 계약 반영됨</span>' : ''}</div>
-        <div class="t2">${x.date.slice(5).replace('-', '.')}${x.product ? ' · ' + esc(x.product) : ''} · 월납 ${won(x.premium)}${x.kind === 'life' ? ' · CANP ' + won(x.canp) : ''}</div></div>
+        <div class="t2">${x.date.slice(5).replace('-', '.')}${x.product ? ' · ' + esc(x.product) : ''}${x.rate ? ` · ${esc([x.variant, x.period].filter(Boolean).join(' '))} ${x.rate}%` : ''} · 월납 ${won(x.premium)}${x.kind === 'life' ? ' · CANP ' + won(x.canp) : ''}${x.rate_check ? ' <span class="tag t-warn">환산율 확인 필요</span>' : ''}</div></div>
       <button class="icon-btn" data-del="${x.id}" aria-label="삭제">${ic('x')}</button></div>`).join('')}</div>` : '<div class="empty" style="padding:10px">아직 없어요. 들어갈 것 같은 계약을 적어 두면 예상 급여에 반영돼요.</div>'}
     <details class="add${mine() ? '' : ' hidden'}"><summary>${ic('plus')} 예상 계약 추가</summary>
       <div class="grid2"><div><label>계약 예정일</label><input type="date" id="exDate" value="${iso(new Date())}" /></div>
         <div><label>구분</label><select id="exKind"><option value="life">생보</option><option value="damage">손보</option></select></div>
         <div><label>보험사</label><input id="exIns" list="exInsList" placeholder="예: 한화생명" /><datalist id="exInsList">${insOpts}</datalist></div>
-        <div><label>상품명 (선택)</label><input id="exProd" /></div>
+        <div class="ac-wrap" style="grid-column:1/-1"><label>상품명 <span class="sub">— 몇 글자나 초성(ㅅㅈㅎ)만 쳐도 환산율표에서 찾아요</span></label><input id="exProd" autocomplete="off" placeholder="예: 소중한종신, ㄷㅅㄹ" /><div class="ac-list hidden" id="exAc"></div></div>
+        <div id="exOptBox" class="hidden" style="grid-column:1/-1"><label>종형 · 납입기간 · 환산율</label><select id="exOpt"></select></div>
         <div><label>월납 보험료 (원)</label><input id="exPrem" inputmode="numeric" /></div>
-        <div id="exCanpBox"><label>CANP (원)</label><input id="exCanp" inputmode="numeric" placeholder="비우면 월납과 같게" /></div></div>
+        <div id="exCanpBox"><label>CANP (원)</label><input id="exCanp" inputmode="numeric" placeholder="상품·납기 고르면 자동" /></div></div>
+      <div class="foot" id="exRateNote" style="margin-top:-4px"></div>
       <button class="btn block" id="exAdd">추가</button></details>
     <div class="foot">실제 계약이 동기화되면 (같은 보험사·같은 보험료, 30일 이내) 자동으로 '반영됨'으로 바뀌고 예상에서 빠져요.</div></div>`;
   if (!mine()) box.querySelectorAll('[data-del]').forEach(b => b.remove());
-  $('exKind').onchange = () => $('exCanpBox').classList.toggle('hidden', $('exKind').value !== 'life');
+  $('exKind').onchange = () => { $('exCanpBox').classList.toggle('hidden', $('exKind').value !== 'life'); expRecalc(); };
+  bindExpAc();
   $('exAdd').onclick = async () => {
     const prem = Number(String($('exPrem').value).replace(/[^\d]/g, '')) || 0, ins = $('exIns').value.trim(), kind = $('exKind').value;
     if (!ins || !prem) return toast('보험사와 월납 보험료를 적어 주세요');
-    const canp = kind === 'life' ? (Number(String($('exCanp').value).replace(/[^\d]/g, '')) || prem) : 0;
-    S.exp = S.exp || []; S.exp.push({ id: Math.random().toString(36).slice(2, 10), date: $('exDate').value || iso(new Date()), kind, insurer: ins, product: $('exProd').value.trim(), premium: prem, canp });
+    const pick = kind === 'life' ? expPicked() : null, prod = $('exProd').value.trim();
+    const typed = Number(String($('exCanp').value).replace(/[^\d]/g, ''));
+    const canp = kind === 'life' ? (typed || (pick ? Math.round(prem * pick.rate / 100) : prem)) : 0;
+    const extra = pick ? { rate: pick.rate, variant: pick.variant, period: pick.period, rate_month: pick.effective_month } : {};
+    if (kind === 'life' && !pick) extra.rate_check = true;   // 환산율표에서 못 고름 → 총무·본인 확인
+    S.exp = S.exp || []; S.exp.push({ id: Math.random().toString(36).slice(2, 10), date: $('exDate').value || iso(new Date()), kind, insurer: ins, product: prod, premium: prem, canp, ...extra });
     expMatch(); if (await saveExpected()) { reloadSal(); toast('예상 계약을 추가했어요'); viewHome(); }
   };
   box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     S.exp = S.exp.filter(x => x.id !== b.dataset.del);
     if (await saveExpected()) { reloadSal(); toast('삭제했어요'); viewHome(); }
   });
+}
+
+/* 예상 계약 상품명 자동완성 — 환산율표(canp_rates)에서 계약 예정월에 맞는 표(없으면 가장 가까운 지난 표)로 찾기.
+   공백·한자 표기·(무배당) 차이 무시, 초성 검색(ㅅㅈㅎ) 가능. 상품 → 종형·납입기간 고르면 CANP = 월납 × 환산율 ÷ 100 */
+const rateMonthCache = {};
+async function ratesFor(ym){
+  if (rateMonthCache[ym]) return rateMonthCache[ym];
+  let { data: m } = await sb.from('canp_rates').select('effective_month').lte('effective_month', ym).order('effective_month', { ascending: false }).limit(1);
+  if (!m || !m.length) ({ data: m } = await sb.from('canp_rates').select('effective_month').order('effective_month').limit(1));
+  const month = m && m[0] ? m[0].effective_month : null; if (!month) return (rateMonthCache[ym] = { month: null, rows: [] });
+  const rows = []; for (let i = 0; i < 20; i++){ const r = await sb.from('canp_rates').select('insurer,name,variant,period,rate,effective_month').eq('effective_month', month).order('id').range(i * 1000, i * 1000 + 999); if (r.error) break; rows.push(...r.data); if (r.data.length < 1000) break; }
+  rows.forEach(r => { r._k = normProd(r.name); r._c = choseong(r._k); r._i = normIns(r.insurer); });
+  return (rateMonthCache[ym] = { month, rows });
+}
+const normProd = (s) => String(s || '').toLowerCase().replace(/\([^)]*[一-鿿][^)]*\)/g, '').replace(/\(?무배당\)?|\(무\)|무\)|\s|[·・\-_\[\]()]/g, '');
+const normIns = (s) => String(s || '').replace(/\s|\(주\)|주식회사|보험$|생명보험|손해보험/g, (m) => m === '생명보험' ? '생명' : m === '손해보험' ? '손해' : '');
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const choseong = (s) => Array.from(s).map(ch => { const c = ch.charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 ? CHO[Math.floor(c / 588)] : ch; }).join('');
+const insMatch = (a, b) => !a || !b || a.includes(b) || b.includes(a);
+function expSearch(rows, q, ins){
+  const k = normProd(q); if (!k) return [];
+  const onlyCho = /^[ㄱ-ㅎ]+$/.test(k); const I = normIns(ins);
+  const best = {};
+  for (const r of rows){
+    if (!insMatch(r._i, I)) continue;
+    const hay = onlyCho ? r._c : r._k; const pos = hay.indexOf(k);
+    let sc = pos === 0 ? 3 : pos > 0 ? 2 : 0;
+    if (!sc && !onlyCho){ let j = 0; for (const ch of r._k){ if (ch === k[j]) j++; if (j === k.length) break; } if (j === k.length) sc = 1; }   // 글자 순서만 맞아도
+    if (!sc) continue;
+    const key = r.insurer + '|' + r.name; const cur = best[key];
+    if (!cur || sc > cur.sc) best[key] = { sc, insurer: r.insurer, name: r.name, len: r.name.length };
+  }
+  return Object.values(best).sort((a, b) => b.sc - a.sc || a.len - b.len).slice(0, 8);
+}
+let expRates = null, expSel = null;   // expSel = {insurer, name} 고른 상품
+function expPicked(){ const o = $('exOpt'); if (!expSel || !o || o.value === '') return null; return expSel.opts[Number(o.value)] || null; }
+function expRecalc(){
+  const note = $('exRateNote'); if (!note) return;
+  const life = $('exKind').value === 'life', p = life ? expPicked() : null;
+  const prem = Number(String($('exPrem').value).replace(/[^\d]/g, '')) || 0;
+  if (p && prem){ $('exCanp').value = Math.round(prem * p.rate / 100); }
+  note.innerHTML = !life ? '' : p ? `CANP = 월납 × ${p.rate}% · ${esc(p.effective_month)} 환산율표${prem ? ` → <b>${won(Math.round(prem * p.rate / 100))}</b>` : ''}`
+    : expSel ? '종형·납입기간을 골라 주세요' : ($('exProd').value.trim() ? '환산율표에서 고르지 않으면 CANP를 직접 적어 주세요 (나중에 \'환산율 확인 필요\'로 표시돼요)' : '');
+}
+function bindExpAc(){
+  const inp = $('exProd'), list = $('exAc'); if (!inp) return;
+  expSel = null;
+  const ym = () => ($('exDate').value || iso(new Date())).slice(0, 7);
+  const show = async () => {
+    const q = inp.value.trim(); if (!q){ list.classList.add('hidden'); return; }
+    expRates = await ratesFor(ym());
+    const hits = expSearch(expRates.rows, q, $('exIns').value.trim());
+    if (inp.value.trim() !== q) return;
+    list.innerHTML = hits.length ? hits.map((h, i) => `<button type="button" data-ac="${i}"><b>${esc(h.name)}</b><span>${esc(h.insurer)}</span></button>`).join('')
+      : `<div class="ac-empty">${expRates.month ? `${esc(expRates.month)} 환산율표에 없어요${$('exIns').value.trim() ? ' (보험사를 비우고 찾아보세요)' : ''}` : '올라간 환산율표가 없어요'}</div>`;
+    list.classList.remove('hidden');
+    list.querySelectorAll('[data-ac]').forEach(b => b.onmousedown = (e) => { e.preventDefault(); pick(hits[Number(b.dataset.ac)]); });
+  };
+  const pick = (h) => {
+    inp.value = h.name; list.classList.add('hidden');
+    if (!$('exIns').value.trim()) $('exIns').value = h.insurer;
+    const opts = expRates.rows.filter(r => r.insurer === h.insurer && r.name === h.name).sort((a, b) => (a.variant || '').localeCompare(b.variant || '') || (a.period || '').localeCompare(b.period || ''));
+    expSel = { ...h, opts };
+    $('exOpt').innerHTML = (opts.length > 1 ? '<option value="">골라 주세요</option>' : '') + opts.map((o, i) => `<option value="${i}">${esc([o.variant, o.period].filter(Boolean).join(' · ') || '기본')} · ${o.rate}%</option>`).join('');
+    $('exOptBox').classList.toggle('hidden', $('exKind').value !== 'life');
+    if (opts.length === 1) $('exOpt').value = '0';   // 납기가 하나뿐이면 자동 선택
+    expRecalc();
+  };
+  let t; inp.oninput = () => { expSel = null; $('exOptBox').classList.add('hidden'); $('exOpt').innerHTML = ''; expRecalc(); clearTimeout(t); t = setTimeout(show, 180); };
+  inp.onfocus = () => { if (inp.value.trim() && !expSel) show(); };
+  inp.onblur = () => setTimeout(() => list.classList.add('hidden'), 150);
+  $('exOpt').onchange = expRecalc; $('exPrem').oninput = expRecalc;
+  $('exDate').onchange = () => { if (expSel){ const h = expSel; ratesFor(ym()).then(r => { expRates = r; const again = r.rows.find(x => x.insurer === h.insurer && x.name === h.name); if (again) pick(h); else { expSel = null; $('exOptBox').classList.add('hidden'); expRecalc(); } }); } };
+}
+
+/* ---------------- 오늘 (하루 루틴) ----------------
+   TA 하루 목표(daily_goal) · 오늘 할 일 체크 · 내일 할 일 · 하루 마무리 / 아침 영업방향(daily_notes) · 보험 이슈 브리핑(daily_briefs)
+   알림: FC 07:00 · 13:00 · 18:00 · (마무리 안 하면) 20:00, SM 전날 22:00 — 주말 포함 */
+const DAILY_FN = SUPABASE_URL + '/functions/v1/daily-notify';
+const GOAL_KEY = 'daily_goal', TA_DEFAULT = 20;
+async function loadDay(mid, day){
+  const { data } = await sb.from('daily_plans').select('*').eq('member_id', mid).eq('day', day).maybeSingle();
+  return data || { member_id: mid, day, ta_goal: null, ta_done: 0, tasks: [], closed_at: null, _new: true };
+}
+async function saveDay(row){
+  const { _new, ...r } = row; r.updated_at = new Date().toISOString();
+  const { error } = await sb.from('daily_plans').upsert(r);
+  if (error){ toast('저장 실패: ' + error.message); return false; }
+  row._new = false; return true;
+}
+async function loadGoal(mid){
+  const { data } = await sb.from('member_settings').select('value').eq('member_id', mid).eq('key', GOAL_KEY).maybeSingle();
+  return Object.assign({ ta: TA_DEFAULT, by: null }, data?.value || {});
+}
+async function saveGoal(mid, ta){
+  const { error } = await sb.from('member_settings').upsert({ member_id: mid, key: GOAL_KEY, value: { ta, by: S.me.id, at: new Date().toISOString() } });
+  if (error) toast('저장 실패: ' + error.message); return !error;
+}
+const lines = (t) => esc(t).replace(/\n/g, '<br>');
+async function viewToday(){
+  const box = $('todayView'); if (!box) return;
+  const me = who(), edit = mine();
+  if (['BM', '스태프'].includes(me.grade)) return (box.innerHTML = `<div class="card"><div class="empty">하루 루틴은 FC·ASM·SM용이에요.<br>팀원 관리 → 리딩에서 팀별로 볼 수 있어요.</div></div>`);
+  const today = iso(new Date()), tmr = iso(addD(new Date(), 1));
+  const [d, t, goal, note, brief] = await Promise.all([
+    loadDay(me.id, today), loadDay(me.id, tmr), loadGoal(me.id),
+    sb.from('daily_notes').select('title,body,data,sent_at').eq('member_id', me.id).eq('day', today).eq('kind', 'fc_morning').maybeSingle().then(r => r.data),
+    sb.from('daily_briefs').select('*').eq('day', today).maybeSingle().then(r => r.data),
+  ]);
+  if (!$('todayView')) return;
+  const G = d.ta_goal || goal.ta || TA_DEFAULT;
+  const pct = Math.min(100, Math.round((d.ta_done || 0) / G * 100));
+  const tasks = d.tasks || [], tTasks = t.tasks || [];
+  const doneN = tasks.filter(x => x.d).length;
+  const dir = note?.data?.directions || [];
+  const issues = brief?.summary?.issues || [];
+  box.innerHTML = `
+    <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
+      <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
+      <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
+      ${edit ? `<div style="display:flex;gap:6px;margin-top:12px"><button class="btn" style="flex:2" data-ta="1">+1 통화</button><button class="btn ghost" style="flex:1" data-ta="5">+5</button><button class="btn ghost" style="flex:1" data-ta="-1">-1</button></div>
+      <details style="margin-top:10px"><summary class="sub">하루 목표 바꾸기</summary><div style="display:flex;gap:6px;margin-top:8px"><input id="taGoal" inputmode="numeric" value="${goal.ta}" style="flex:1" /><button class="btn small" id="taGoalSave">저장</button></div>
+        <div class="foot">매일 기본 목표예요. SM도 리딩 화면에서 고칠 수 있어요.</div></details>` : ''}</div>
+
+    <div class="card"><div class="card-h"><h2>오늘의 영업방향</h2><span class="sub">${note?.sent_at ? '아침 7시 알림' : '매일 아침 7시'}</span></div>
+      ${dir.length ? `<div>${dir.map(x => `<div class="exp-item" style="display:block"><div class="t1">${esc(x.text)}</div></div>`).join('')}</div>`
+        : `<div class="empty" style="padding:8px">${note ? lines(note.body) : '전날 밤에 실적·3W·미납·목표를 보고 만들어져요. 내일 아침 7시부터 알림으로 와요.'}</div>`}</div>
+
+    <div class="card"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
+      ${tasks.length ? tasks.map((x, i) => `<label class="exp-item" style="justify-content:flex-start;cursor:pointer"><input type="checkbox" data-tk="${i}" ${x.d ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px;flex:none" />
+        <span class="t1" style="flex:1;${x.d ? 'text-decoration:line-through;color:var(--sub)' : ''}">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-tdel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</label>`).join('')
+        : '<div class="empty" style="padding:8px">어제 적어 둔 할 일이 없어요. 오늘 할 일을 적어 보세요.</div>'}
+      ${edit ? `<div style="display:flex;gap:6px;margin-top:10px"><input id="tkNew" placeholder="예: 홍길동님 상담 전화" style="flex:1" /><button class="btn small" id="tkAdd">추가</button></div>` : ''}</div>
+
+    <div class="card"><div class="card-h"><h2>내일 할 일</h2><span class="sub">${tmr.slice(5).replace('-', '.')} 아침 알림에 같이 와요</span></div>
+      ${tTasks.length ? tTasks.map((x, i) => `<div class="exp-item"><span class="t1">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-ndel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</div>`).join('') : '<div class="empty" style="padding:8px">아직 없어요.</div>'}
+      ${edit ? `<div style="display:flex;gap:6px;margin-top:10px"><input id="nkNew" placeholder="내일 할 일" style="flex:1" /><button class="btn small" id="nkAdd">추가</button></div>
+      <label class="switch-row" style="margin-top:12px"><span>못 한 일 내일로 넘기기</span><input type="checkbox" id="carry" checked /><i></i></label>
+      <button class="btn block" id="closeDay" style="margin-top:10px">${d.closed_at ? '마무리 다시 저장' : '오늘 하루 마무리'}</button>` : ''}
+      <div class="foot">저녁 6시에 마무리 알림이 와요. 안 하면 8시에 한 번 더 와요. SM은 밤 10시에 팀 기록을 보고 내일 리딩을 준비해요.</div></div>
+
+    <div class="card"><div class="card-h"><h2>오늘의 보험 이슈</h2><span class="sub">${brief ? '아침 자동 수집' : '매일 아침 6시 40분'}</span></div>
+      ${issues.length ? issues.map(x => `<div class="exp-item" style="display:block"><div class="t1">${esc(x.title)}</div><div class="t2">${esc(x.point || '')}</div>${x.talk ? `<div class="t2" style="color:var(--accent)">대화 소재: ${esc(x.talk)}</div>` : ''}</div>`).join('') : ''}
+      ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
+        : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
+      <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
+  if (!edit) return;
+  const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
+  box.querySelectorAll('[data-ta]').forEach(b => b.onclick = async () => { d.ta_done = Math.max(0, (d.ta_done || 0) + Number(b.dataset.ta)); if (await save()) viewToday(); });
+  $('taGoalSave').onclick = async () => { const n = Number(String($('taGoal').value).replace(/[^\d]/g, '')); if (!n) return toast('숫자로 적어 주세요');
+    if (await saveGoal(me.id, n)){ d.ta_goal = n; await saveDay(d); toast('하루 목표를 바꿨어요'); viewToday(); } };
+  box.querySelectorAll('[data-tk]').forEach(c => c.onchange = async () => { tasks[c.dataset.tk].d = c.checked; d.tasks = tasks; if (await save()) viewToday(); });
+  box.querySelectorAll('[data-tdel]').forEach(b => b.onclick = async (e) => { e.preventDefault(); tasks.splice(Number(b.dataset.tdel), 1); d.tasks = tasks; if (await save()) viewToday(); });
+  const addT = async () => { const v = $('tkNew').value.trim(); if (!v) return; tasks.push({ t: v, d: false }); d.tasks = tasks; if (await save()) viewToday(); };
+  $('tkAdd').onclick = addT; $('tkNew').onkeydown = (e) => { if (e.key === 'Enter') addT(); };
+  const addN = async () => { const v = $('nkNew').value.trim(); if (!v) return; t.tasks = [...tTasks, { t: v, d: false }]; if (await saveDay(t)) viewToday(); };
+  $('nkAdd').onclick = addN; $('nkNew').onkeydown = (e) => { if (e.key === 'Enter') addN(); };
+  box.querySelectorAll('[data-ndel]').forEach(b => b.onclick = async () => { tTasks.splice(Number(b.dataset.ndel), 1); t.tasks = tTasks; if (await saveDay(t)) viewToday(); });
+  $('closeDay').onclick = async () => {
+    if ($('carry').checked){ const have = new Set(tTasks.map(x => x.t)); const left = tasks.filter(x => !x.d && !have.has(x.t)).map(x => ({ t: x.t, d: false })); t.tasks = [...tTasks, ...left]; }
+    d.closed_at = new Date().toISOString();
+    if (await save() && await saveDay(t)){ toast(`마무리했어요 — TA ${d.ta_done || 0}/${G} · 할 일 ${doneN}/${tasks.length}`); viewToday(); }
+  };
+}
+
+/* 리딩 (팀원 관리 탭) — SM: 우리 팀 / 지점장·운영자: 팀 골라 보기
+   밤 10시에 만든 '내일 리딩 요약'(오전 조회 어드바이스 + 팀원별 리딩 포인트)과 팀원이 받은(받을) 아침 알림 내용 */
+async function renderLead(){
+  const box = $('mlist'); const isBM = S.me.is_owner || S.me.grade === 'BM';
+  const today = iso(new Date()), tmr = iso(addD(new Date(), 1));
+  S.leadDay = S.leadDay || (new Date().getHours() >= 22 ? tmr : today);
+  if (isBM) S.leadTeam = S.leadTeam || S.me.team_id || S.teams[0]?.id; else S.leadTeam = S.me.team_id;
+  const day = S.leadDay;
+  box.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  const { data: team, error } = await sb.rpc('team_coach', { p_day: day, p_team: S.leadTeam || null });
+  if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+  const ppl = (team || []).filter(Boolean);
+  const sm = ppl.find(x => x.grade === 'SM');
+  const ids = ppl.map(x => x.id);
+  const [{ data: notes }, { data: goals }] = await Promise.all([
+    ids.length ? sb.from('daily_notes').select('member_id,kind,title,body,data,sent_at').eq('day', day).in('member_id', ids) : { data: [] },
+    ids.length ? sb.from('member_settings').select('member_id,value').eq('key', GOAL_KEY).in('member_id', ids) : { data: [] },
+  ]);
+  const N = {}; (notes || []).forEach(n => (N[n.member_id] = N[n.member_id] || {})[n.kind] = n);
+  const GL = Object.fromEntries((goals || []).map(g => [g.member_id, g.value]));
+  let lead = sm && N[sm.id]?.sm_lead?.data;
+  if (!lead && sm){   // 아직 밤 10시 요약 전 → 지금 숫자로 미리 계산
+    const { data: ss } = await sb.auth.getSession();
+    const r = await fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'preview', member_id: sm.id, day }) }).then(r => r.json()).catch(() => null);
+    if (r && r.sm) lead = Object.assign({ preview: true }, r.sm.data);
+  }
+  if (!$('mlist')) return;
+  const R = Object.fromEntries((lead?.rows || []).map(r => [r.id, r]));
+  const dayLbl = (s) => `${s.slice(5).replace('-', '.')} (${'일월화수목금토'[new Date(s + 'T00:00:00').getDay()]})`;
+  box.innerHTML = `
+    <div class="card"><div class="seg" style="margin:0">${[[today, '오늘 ' + dayLbl(today)], [tmr, '내일 ' + dayLbl(tmr)]].map(([k, l]) => `<button data-ld="${k}" class="${day === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${isBM ? `<div class="seg" style="margin:8px 0 0">${S.teams.map(t => `<button data-lt="${t.id}" class="${S.leadTeam === t.id ? 'on' : ''}">${esc(t.name)}</button>`).join('')}</div>` : ''}</div>
+    <div class="card"><div class="card-h"><h2>오전 조회 어드바이스</h2><span class="sub">${lead ? (lead.preview ? '지금 숫자로 미리 계산' : '밤 10시 요약') : ''}</span></div>
+      ${lead?.tips?.length ? lead.tips.map(t => `<div class="exp-item" style="display:block"><div class="t1">${esc(t)}</div></div>`).join('') : `<div class="empty" style="padding:8px">${sm ? '아직 요약이 없어요.' : '이 팀에 SM이 없어요.'}</div>`}
+      <div class="foot">SM은 전날 밤 10시에 알림으로 받아요. 팀원은 아침 7시에 각자 영업방향을 받아요.</div></div>
+    ${ppl.filter(f => f.grade !== 'SM' || ppl.length === 1).map(f => { const r = R[f.id]; const fm = N[f.id]?.fc_morning; const tasks = f.tasks || []; const g = GL[f.id];
+      return `<div class="card" data-mid="${f.id}"><div class="card-h"><h2>${esc(f.name)} <span class="sub">${esc(f.grade)}</span></h2><span class="sub">${f.y_logged ? (f.y_closed ? '어제 마무리함' : '어제 마무리 안 함') : '어제 기록 없음'}</span></div>
+        <div class="kpi"><div><b>${f.y_ta_done}/${f.y_ta_goal}</b><span>어제 TA</span></div><div><b>${f.ta_done}/${f.ta_goal}</b><span>${day === today ? '오늘' : '그날'} TA</span></div><div><b>${f.w3_this}/3</b><span>3W ${f.w3_streak}주</span></div></div>
+        ${r ? `<div style="margin-top:8px">${r.points.map(p => `<div class="t1" style="padding:3px 0">· ${esc(p)}</div>`).join('')}</div>` : ''}
+        ${tasks.length ? `<div class="foot">할 일: ${tasks.map(x => `${x.d ? '✓ ' : ''}${esc(x.t)}`).join(' / ')}</div>` : ''}
+        <details style="margin-top:8px"><summary class="sub">${fm?.sent_at ? '아침에 받은 알림' : '아침 7시에 받을 알림'}</summary><div class="t2" style="margin-top:6px;line-height:1.6">${fm ? lines(fm.body) : (r?.dir || []).map(esc).join('<br>') || '아직 없어요'}</div></details>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:10px"><span class="sub" style="flex:1">하루 TA 목표${g?.by && g.by !== f.id ? ' (SM 설정)' : ''}</span><input class="lg" inputmode="numeric" value="${g?.ta || TA_DEFAULT}" style="width:80px;padding:8px;text-align:right" /><button class="btn small" data-lg="1">저장</button></div></div>`; }).join('') || '<div class="card"><div class="empty">팀원이 없어요.</div></div>'}`;
+  box.querySelectorAll('[data-ld]').forEach(b => b.onclick = () => { S.leadDay = b.dataset.ld; renderLead(); });
+  box.querySelectorAll('[data-lt]').forEach(b => b.onclick = () => { S.leadTeam = b.dataset.lt; renderLead(); });
+  box.querySelectorAll('[data-lg]').forEach(b => b.onclick = async () => { const c = b.closest('[data-mid]'); const n = Number(String(c.querySelector('.lg').value).replace(/[^\d]/g, ''));
+    if (!n) return toast('숫자로 적어 주세요'); if (await saveGoal(c.dataset.mid, n)) toast('하루 TA 목표를 바꿨어요'); });
 }
 
 async function ensureChart(){ if (!window.Chart) await loadScript('https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js'); }
@@ -1366,7 +1587,8 @@ async function viewManage(){
       <button data-f="pending" class="${S.manageFilter === 'pending' ? 'on' : ''}">승인 대기</button>
       <button data-f="active" class="${S.manageFilter === 'active' ? 'on' : ''}">재직</button>
       <button data-f="left" class="${S.manageFilter === 'left' ? 'on' : ''}">퇴사·반려</button>
-      <button data-f="targets" class="${S.manageFilter === 'targets' ? 'on' : ''}">팀원 목표</button></div>
+      <button data-f="targets" class="${S.manageFilter === 'targets' ? 'on' : ''}">팀원 목표</button>
+      <button data-f="lead" class="${S.manageFilter === 'lead' ? 'on' : ''}">리딩</button></div>
       <div class="muted">${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}만 보여요.</div></div><div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>`;
   v.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.manageFilter = b.dataset.f; viewManage(); });
   const { data, error } = await sb.from('profiles').select('*').order('name');
@@ -1374,6 +1596,7 @@ async function viewManage(){
   S.members = data || [];
   const f = S.manageFilter;
   if (f === 'targets') return renderTargets();
+  if (f === 'lead') return renderLead();
   const list = S.members.filter(m => m.id !== S.me.id || f === 'active').filter(m =>
     f === 'pending' ? (!m.active && !m.approved_at && !m.left_at) : f === 'active' ? m.active : (!m.active && (m.left_at || m.approved_at)));
   const isBM = S.me.is_owner || S.me.grade === 'BM';
@@ -1743,7 +1966,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.7</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.8</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
