@@ -244,8 +244,11 @@ async function subjBar(rerender){
   const tn = (id) => S.teams.find(t => t.id === id)?.name || '팀 없음';
   const groups = {}; people.filter(x => x.id !== S.me.id).forEach(x => (groups[tn(x.team_id)] = groups[tn(x.team_id)] || []).push(x));
   const opts = `<option value="">나 (${esc(S.me.name)})</option>` + Object.keys(groups).sort().map(g => `<optgroup label="${esc(g)}">${groups[g].map(x => `<option value="${x.id}" ${S.subj?.id === x.id ? 'selected' : ''}>${esc(x.name)} ${esc(x.grade)}</option>`).join('')}</optgroup>`).join('');
-  setTimeout(() => { const el = $('subjSel'); if (el) el.onchange = () => { S.subj = people.find(x => x.id === el.value) || null; S.salLoaded = false; rerender(); };
-    const back = $('subjBack'); if (back) back.onclick = () => { S.subj = null; S.salLoaded = false; rerender(); }; }, 0);
+  // 화면이 두 번 그려지면서 선택칸이 새로 만들어져도 동작하게 — 문서 전체에서 한 번만 받음
+  S.subjPeople = people; S.subjRerender = rerender;
+  if (!S.subjBound){ S.subjBound = true;
+    document.addEventListener('change', (e) => { if (e.target && e.target.id === 'subjSel'){ S.subj = (S.subjPeople || []).find(x => x.id === e.target.value) || null; S.salLoaded = false; S.subjRerender && S.subjRerender(); } });
+    document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('#subjBack')){ S.subj = null; S.salLoaded = false; S.subjRerender && S.subjRerender(); } }); }
   return `<div class="subj-bar${mine() ? '' : ' on'}"><span>${mine() ? '누구 화면' : ''}</span><select id="subjSel">${opts}</select>${mine() ? '' : `<button class="btn small ghost" id="subjBack">내 화면</button>`}</div>
     ${mine() ? '' : `<div class="exp-note" style="margin:-4px 0 12px">${esc(S.subj.name)} ${esc(S.subj.grade)}님 화면을 보고 있어요 · 보기만 돼요</div>`}`;
 }
@@ -1740,7 +1743,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.6</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.7</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
