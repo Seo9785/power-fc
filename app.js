@@ -1197,7 +1197,7 @@ async function toggleStep(pid, k, d){
 async function viewRank(){
   const v = $('view');
   const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['q0', '이번 분기'], ['year0', '올해'], ['pick', '날짜 지정']];
-  const views = [['fc', 'FC'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['promo', '진급경쟁전'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
+  const views = [['fc', '개인(FC·SM)'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['promo', '진급경쟁전'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
   const rg = periodRange(S.period);
   v.innerHTML = `<div class="card">
       <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -1713,7 +1713,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.3</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.4</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };

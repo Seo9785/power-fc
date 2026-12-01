@@ -57,7 +57,7 @@ function build(kind: string, p: { from: string; to: string; label?: string }, da
   const label = kind === "weekly" ? `위클리 랭킹 ${p.label ? p.label + " " : ""}(${md(p.from)}~${md(p.to)})` : `${Number(p.from.slice(5, 7))}월 먼슬리 랭킹${kind === "monthly_final" ? " 확정" : ""}`;
   const top = (r: any, f: (x: any) => string) => r ? f(r) : "-";
   const head = [
-    `FC CANP 1위 ${top(fcC.sorted[0], x => `${x.name} ${man(x.canp)}`)} · 건수 1위 ${top(fcN.sorted[0], x => `${x.name} ${x.cnt}건`)}`,
+    `개인 CANP 1위 ${top(fcC.sorted[0], x => `${x.name} ${man(x.canp)}`)} · 건수 1위 ${top(fcN.sorted[0], x => `${x.name} ${x.cnt}건`)}`,
     `팀 CANP 1위 ${top(tmC.sorted[0], x => `${x.team} ${man(x.canp)}`)} · 건수 1위 ${top(tmN.sorted[0], x => `${x.team} ${x.cnt}건`)}`,
   ];
   // 확정: 1일 기록과 비교
