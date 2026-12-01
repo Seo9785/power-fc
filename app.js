@@ -250,6 +250,27 @@ async function subjBar(rerender){
     ${mine() ? '' : `<div class="exp-note" style="margin:-4px 0 12px">${esc(S.subj.name)} ${esc(S.subj.grade)}님 화면을 보고 있어요 · 보기만 돼요</div>`}`;
 }
 
+/* 연월별 실적 조회 — ◀ ▶ 또는 달 고르기 */
+async function renderMonthPerf(){
+  const box = $('monthPerf'); if (!box) return;
+  const ym = S.perfYM || SAL.shiftMonth(thisYM(), -1);
+  const [y, m] = ym.split('-').map(Number);
+  const from = `${ym}-01`, to = iso(new Date(y, m, 0));
+  box.innerHTML = `<div class="card-h"><h2>월별 실적</h2><div style="display:flex;gap:6px;align-items:center">
+      <button class="icon-btn" id="mpPrev" aria-label="이전 달">◀</button><input type="month" id="mpYM" value="${ym}" max="${thisYM()}" style="width:auto;padding:6px 8px" />
+      <button class="icon-btn" id="mpNext" aria-label="다음 달" ${ym >= thisYM() ? 'disabled' : ''}>▶</button></div></div><div class="empty">불러오는 중…</div>`;
+  const go = (v) => { S.perfYM = v > thisYM() ? thisYM() : v; renderMonthPerf(); };
+  $('mpPrev').onclick = () => go(SAL.shiftMonth(ym, -1)); $('mpNext').onclick = () => go(SAL.shiftMonth(ym, 1)); $('mpYM').onchange = (e) => e.target.value && go(e.target.value);
+  const rows = await perf({ from, to });
+  if (!$('monthPerf') || (S.perfYM || SAL.shiftMonth(thisYM(), -1)) !== ym) return;
+  const me = rows.find(x => x.member_id === who().id) || { cnt: 0, cmip: 0, canp: 0 };
+  const sorted = rows.filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp);
+  const rk = sorted.findIndex(x => x.member_id === who().id);
+  const ex = S.withExp ? expSum(from, to) : { cnt: 0, cmip: 0, canp: 0 };
+  box.querySelector('.empty').outerHTML = `<div class="kpi"><div><b>${Number(me.cnt) + ex.cnt}</b><span>건수</span></div><div><b>${won(Number(me.cmip) + ex.cmip)}</b><span>CMIP</span></div><div><b>${won(Number(me.canp) + ex.canp)}</b><span>CANP</span></div></div>
+    ${S.withExp && ex.cnt ? `<div class="exp-note">예상 ${ex.cnt}건 · CANP ${won(ex.canp)} 포함</div>` : ''}
+    <div class="foot">${y}년 ${m}월 · 지점 CANP 순위 <b>${rk < 0 ? '-' : `${rk + 1}위 / ${sorted.length}명`}</b></div>`;
+}
 async function viewHome(){
   S.homeView = S.homeView || 'perf';
   const top = () => `<div class="home-top"><div class="seg seg-pill">${[['perf', '실적'], ['pay', '급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -290,6 +311,7 @@ async function viewHome(){
       ${kpi([[mine[i].cnt, '건수'], [won(mine[i].cmip), 'CMIP'], [won(mine[i].canp), 'CANP']])}${exNote(i)}
       ${i === 1 ? tgtLine : ''}
       <div class="foot">지점 CANP 순위 <b>${rankOf(rows[i])}</b>${S.withExp ? ' <span class="sub">(실제 계약 기준)</span>' : ''}</div></div>`).join('') + `
+    <div class="card" id="monthPerf"></div>` + `
     <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2><span class="sub">CMIP 350만 · CANP 1,550만</span></div>
       ${kpi([[pc(conv.cmip, CONV_CMIP) + '%', 'CMIP ' + won(conv.cmip)], [pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)],
         [conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp)), conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '축하해요' : '남은 CANP']])}${exNote(2)}</div>
@@ -310,7 +332,7 @@ async function viewHome(){
     <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2></div>
       ${kpi([[mine[3].cnt, '건수'], [won(mine[3].cmip), 'CMIP'], [won(mine[3].canp), 'CANP']])}${exNote(3)}</div>
     <div class="note">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일). 예상 계약은 나만 보이고 랭킹·시상 집계에는 들어가지 않아요.<br>마지막 동기화 <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  bindTop(); renderIncentives(); renderExpected(); renderWeekly(); pushPrompt();
+  bindTop(); renderIncentives(); renderExpected(); renderWeekly(); pushPrompt(); renderMonthPerf();
 }
 
 /* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
@@ -1692,7 +1714,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.1</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.2</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
