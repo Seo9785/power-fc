@@ -276,7 +276,7 @@ async function renderConvYear(year){
     const rows = await perf(p); const r = rows.find(x => x.member_id === who().id) || { cmip: 0, canp: 0 };
     const ex = S.withExp ? expSum(p.from, p.to) : { cmip: 0, canp: 0 };
     const cmip = Number(r.cmip) + ex.cmip, canp = Number(r.canp) + ex.canp;
-    const ok = canp >= CONV_CANP && cmip >= CONV_CMIP;
+    const ok = canp >= CONV_CANP;   // 컨벤션은 CANP만 달성하면 인정
     return { ...p, cmip, canp, st: ok ? 'ok' : p.to < today ? 'miss' : 'now' };
   }));
   if (!$('convYear')) return;
@@ -333,9 +333,10 @@ async function viewHome(){
       ${i === 1 ? tgtLine : ''}
       <div class="foot">지점 CANP 순위 <b>${rankOf(rows[i])}</b>${S.withExp ? ' <span class="sub">(실제 계약 기준)</span>' : ''}</div></div>`).join('') + `
 
-    <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2>${pnav('conv')}</div><div class="sub" style="margin:-6px 0 6px">CMIP 350만 · CANP 1,550만</div>
-      ${kpi([[pc(conv.cmip, CONV_CMIP) + '%', 'CMIP ' + won(conv.cmip)], [pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)],
-        [conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp)), conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '축하해요' : '남은 CANP']])}${exNote(2)}
+    <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2>${pnav('conv')}</div><div class="sub" style="margin:-6px 0 6px">두 달 CANP 1,550만 달성</div>
+      ${kpi([[pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)], [won(conv.cmip), 'CMIP (참고)'],
+        [conv.canp >= CONV_CANP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp)), conv.canp >= CONV_CANP ? '축하해요' : '남은 CANP']])}
+      <div class="bar" style="margin-top:8px"><i style="width:${pc(conv.canp, CONV_CANP)}%"></i></div>${exNote(2)}
       <div id="convYear" style="margin-top:10px"></div></div>
     ${seasonCards}
     ${(() => { const st = SAL.rateStatus(SAL.shiftMonth(thisYM(), 3 * O.q)); const pc = Math.min(100, Math.round(st.canp / 20000000 * 100)); return `<div class="card"><div class="card-h"><h2>수당율</h2>${pnav('q')}</div><div class="sub" style="margin:-6px 0 6px">${qLabel(st.quarter)} 생보 CANP → 다음 분기</div>
@@ -1739,7 +1740,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.5</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.6</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
