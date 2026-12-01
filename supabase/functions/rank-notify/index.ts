@@ -122,6 +122,14 @@ Deno.serve(async (req) => {
     }
     if (req.headers.get("x-cron-secret") !== c.cron_secret) return json({ error: "forbidden" }, 403);
     const kind = body.kind;
+    if (kind === "signup") {   // 가입 신청 → 운영자(서정원) 폰으로
+      const { data: pr } = await sb.from("profiles").select("name,requested_grade,active").eq("id", body.member_id).maybeSingle();
+      if (!pr || pr.active) return json({ skip: true });
+      const g = ({ FC: "FC", SM: "SM", BM: "지점장", "스태프": "총무" } as Record<string, string>)[pr.requested_grade || "FC"] || "FC";
+      const { data: owners } = await sb.from("profiles").select("id").eq("is_owner", true).eq("active", true);
+      const r = await sendTo((owners || []).map((x: any) => x.id), () => ({ title: "파워지점 가입 승인 요청", body: `${pr.name}님이 ${g}(으)로 가입을 신청했어요.\n눌러서 팀원 관리에서 승인해 주세요`, url: APP + "?tab=manage", tag: "signup-" + body.member_id }));
+      return json(r);
+    }
     if (!["weekly", "monthly", "monthly_final"].includes(kind)) return json({ error: "kind" }, 400);
     let p: { from: string; to: string; label?: string } = kind === "weekly" ? lastWeek() : lastMonth();
     if (kind === "weekly") {   // 주차 캘린더(week_calendar) 기준: 오늘 전에 끝난 가장 최근 주(화~월)
