@@ -231,7 +231,8 @@ const who = () => S.subj || S.me;
 const mine = () => !S.subj || S.subj.id === S.me.id;
 const canPeek = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 async function loadPeople(){
-  if (S.people) return S.people;
+  if (S.people && Date.now() - (S.peopleAt || 0) < 60000) return S.people;   // 새로 가입·승인된 사람도 1분 안에 목록에 뜨게
+  S.peopleAt = Date.now();
   const { data } = await sb.from('profiles').select('id,name,grade,team_id,active,asm_id').eq('active', true).order('name');
   const all = (data || []).filter(x => !['스태프'].includes(x.grade));
   S.people = (S.me.is_owner || S.me.grade === 'BM') ? all : all.filter(x => x.team_id && x.team_id === S.me.team_id);
@@ -1360,7 +1361,8 @@ async function viewManage(){
       const patch = { active: true }; if (rg !== 'FC') patch.grade = rg; if (rg === '스태프') patch.can_sync = true;
       const label = { FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무(동기화 권한 포함)' }[rg];
       if (rg !== 'FC' && !confirm(`${m.name}님을 ${label}(으)로 승인할까요?`)) return;
-      if (await upd(id, patch, `${m.name} ${label} 승인했어요`)) viewManage();
+      patch.approved_at = new Date().toISOString(); patch.approved_by = S.me.id;
+      if (await upd(id, patch, `${m.name} ${label} 승인했어요`)){ S.people = null; viewManage(); }
     }
     if (act === 'reject' && confirm(`${m.name} 가입을 반려할까요?`) && await upd(id, { left_at: iso(new Date()) }, '반려했어요')) viewManage();
     if (act === 'leave' && confirm(`${m.name} 퇴사 처리할까요? 더 이상 로그인해도 쓸 수 없어요.`) && await upd(id, { active: false, left_at: iso(new Date()) }, '퇴사 처리했어요')) viewManage();
@@ -1690,7 +1692,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.0</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.1</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
