@@ -134,8 +134,8 @@
     if (typeof DecompressionStream !== 'undefined') { const ds = new DecompressionStream('deflate'); const r = new Response(new Blob([u8]).stream().pipeThrough(ds)); return new Uint8Array(await r.arrayBuffer()); }
     return new Uint8Array(require('zlib').inflateSync(Buffer.from(u8)));
   }
-  async function actualTexts(buf, PDFLib) {
-    const doc = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+  async function actualTexts(buf, PDFLib, password) {
+    const doc = await PDFLib.PDFDocument.load(buf, password ? { password } : { ignoreEncryption: true });
     const res = [];
     for (const page of doc.getPages()) {
       const c = page.node.Contents(); const arr = c ? (c.asArray ? c.asArray() : [c]) : [];
@@ -152,9 +152,17 @@
     }
     return res;
   }
-  async function readPdf(buf, pdfjsLib, cMapUrl, PDFLib) {
-    const acts = PDFLib ? await actualTexts(buf.slice ? buf.slice(0) : buf, PDFLib) : null;
-    const doc = await pdfjsLib.getDocument({ data: buf, cMapUrl: cMapUrl || 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked: true }).promise;
+  // password: 건강e음 원본 암호(생년월일 8자리). 틀리거나 없으면 err.code = 'NEED_PW' | 'BAD_PW'
+  async function readPdf(buf, pdfjsLib, cMapUrl, PDFLib, password) {
+    const copy = buf.slice ? buf.slice(0) : buf;
+    let doc;
+    try { doc = await pdfjsLib.getDocument({ data: buf, password: password || undefined, cMapUrl: cMapUrl || 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked: true }).promise; }
+    catch (e) {
+      if (e && e.name === 'PasswordException') { const err = new Error(e.code === 2 ? '암호가 맞지 않아요' : '암호가 걸린 PDF예요'); err.code = e.code === 2 ? 'BAD_PW' : 'NEED_PW'; throw err; }
+      throw e;
+    }
+    let acts = null;
+    if (PDFLib) { try { acts = await actualTexts(copy, PDFLib, password); } catch (_) { acts = null; } }
     const pages = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const p = await doc.getPage(i); const vp = p.getViewport({ scale: 1 });

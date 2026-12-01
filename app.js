@@ -677,18 +677,33 @@ function renderHealth(res){
     <div class="muted" style="font-size:12px">고객이 <b>건강e음 → 진료정보 → 기본진료정보</b>를 PDF로 저장해 보내 주면 여기서 읽어요. 파일과 결과는 이 폰 화면에서만 쓰고 <b>서버에 저장하지 않아요</b>.</div>
     <div style="display:flex;gap:8px;align-items:end;margin-top:8px"><div style="flex:1"><label>기준일 (청약 예정일)</label><input id="hbBase" type="date" value="${base}" /></div></div>
     <label>건강e음 PDF (캠스캐너 스캔본·캡처 사진도 돼요)</label><input id="hbFile" type="file" accept="application/pdf,image/*" />
+    <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label>PDF 암호 — 고객 생년월일 8자리 (예: 19850421)</label><input id="hbPw" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="원본 PDF면 입력" /></div><button class="btn" id="hbGo" style="margin-bottom:2px">읽기</button></div>
     <div id="hbOut">${res ? healthHtml(res) : ''}</div></div>`;
   $('hbBase').onchange = (e) => { S.healthBase = e.target.value; if (S.healthRows) renderHealth(HEALTH.analyze(S.healthRows, S.healthBase)); };
-  $('hbFile').onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
+  const go = async () => {
+    const f = $('hbFile').files[0]; if (!f) return toast('PDF 파일을 먼저 골라 주세요');
+    const pw = ($('hbPw').value || '').replace(/\D/g, '');
     $('hbOut').innerHTML = '<div class="empty">읽는 중… (처음엔 몇 초 걸려요)</div>';
     try {
       if (!window.pdfjsLib){ await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
-      if (!window.PDFLib) await loadScript('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js');
+      if (!window.PDFLibDec) {   // 암호 풀 수 있는 pdf-lib(포크) — 청구서용 PDFLib과 섞이지 않게 따로 보관
+        const prev = window.PDFLib; try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; }
+        await loadScript('https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.min.js');
+        window.PDFLibDec = window.PDFLib; if (prev) window.PDFLib = prev; else { try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; } }
+      }
       const buf = new Uint8Array(await f.arrayBuffer());
       const isImg = /^image\//.test(f.type);
       let rows = [], scanned = false;
-      if (!isImg) { const pages = await HEALTH.readPdf(buf.slice(0), pdfjsLib, null, PDFLib); rows = HEALTH.parse(pages); }
+      if (!isImg) {
+        try { const pages = await HEALTH.readPdf(buf.slice(0), pdfjsLib, null, window.PDFLibDec, pw); rows = HEALTH.parse(pages); }
+        catch (err) {
+          if (err.code === 'NEED_PW' || err.code === 'BAD_PW') {
+            $('hbOut').innerHTML = `<div class="exp-note">${err.code === 'NEED_PW' ? '암호가 걸린 원본이에요. 위에 <b>고객 생년월일 8자리</b>를 넣고 <b>읽기</b>를 눌러 주세요.' : '<b>암호가 맞지 않아요.</b> 생년월일 8자리(예: 19850421)를 다시 확인해 주세요.'}</div>`;
+            $('hbPw').focus(); return;
+          }
+          throw err;
+        }
+      }
       if (!rows.length) {   // 캠스캐너·사진 같은 스캔본 → 글자 인식
         scanned = true;
         const prog = (t) => { const o = $('hbOut'); if (o) o.innerHTML = `<div class="empty">${t}</div>`; };
@@ -700,7 +715,7 @@ function renderHealth(res){
           const bm = await createImageBitmap(f); const sc = Math.min(1, 1600 / bm.width); const c = mk(Math.round(bm.width * sc), Math.round(bm.height * sc));
           c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); canvases.push(c);
         } else {
-          const doc = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+          const doc = await pdfjsLib.getDocument({ data: buf.slice(0), password: pw || undefined }).promise;
           for (let i = 1; i <= doc.numPages; i++) {
             const p = await doc.getPage(i); const vp0 = p.getViewport({ scale: 1 }); const vp = p.getViewport({ scale: 1400 / vp0.width });
             const c = mk(Math.round(vp.width), Math.round(vp.height)); const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
@@ -715,6 +730,9 @@ function renderHealth(res){
       S.healthRows = rows; S.healthScanned = scanned; renderHealth(HEALTH.analyze(rows, $('hbBase').value));
     } catch (err) { $('hbOut').innerHTML = `<div class="empty">읽기 실패: ${esc(err.message)}</div>`; }
   };
+  $('hbFile').onchange = go;
+  $('hbGo').onclick = go;
+  $('hbPw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   const pb = $('hbPrint'); if (pb) pb.onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('팝업을 허용해 주세요'); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>고지사항 정리</title><style>body{font-family:-apple-system,'Malgun Gothic',sans-serif;padding:24px;font-size:13px} table{border-collapse:collapse;width:100%;margin:6px 0 14px} td,th{border:1px solid #bbb;padding:5px;text-align:left} th{background:#f1f3f6} .noprint{margin-bottom:12px} @media print{.noprint{display:none}}</style></head><body><button class="noprint" onclick="print()">PDF로 저장 / 인쇄</button>${$('hbOut').innerHTML.replace(/<button[^>]*hbPrint[^>]*>.*?<\/button>/, '')}</body></html>`); w.document.close(); };
 }
 function healthHtml(a){
@@ -1576,7 +1594,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.6</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.7</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
