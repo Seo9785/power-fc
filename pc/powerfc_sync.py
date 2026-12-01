@@ -92,6 +92,15 @@ KIND = {"생보": "life", "장기": "damage", "자동차": "auto", "일반": "ge
 STATUS = {"해약": "해지"}
 
 
+def guess_kind(ins, prod):
+    """계약종류 칸이 없을 때(총무 계정 표): 보험사 이름·상품명으로 추정"""
+    if re.search(r"생명|라이프|카디프|연금보험|AIA|메트", ins or ""):
+        return "life"
+    if re.search(r"자동차|오토|이륜", prod or ""):
+        return "auto"
+    return "damage"
+
+
 def months_diff(a, b):  # 'YYYY-MM' → 개월 차이
     ya, ma = int(a[:4]), int(a[5:7]); yb, mb = int(b[:4]), int(b[5:7])
     return (yb - ya) * 12 + (mb - ma)
@@ -103,8 +112,9 @@ def build_rows(headers, rows, matcher=None, today=None):
     c = {k: col(headers, *v) for k, v in dict(
         rec=("모집인", "사원명"), own=("담당 FC", "담당FC"), ins=("보험사", "제휴사"), no=("증권번호",), kind=("계약종류",),
         prod=("보험상품", "상품명"), prem=("보험료",), canp=("CANP",), date=("계약일자", "계약일"), who=("계약자",),
-        paid=("납입회차",), last=("최종납일월", "최종납입월"), stat=("계약상태",), recv=("접수일",)).items()}
-    need = [k for k in ("rec", "ins", "no", "kind", "prem", "date", "stat") if c[k] is None]
+        paid=("납입회차", "종납횟수"), last=("최종납일월", "최종납입월", "종납년월"), stat=("계약상태",), recv=("접수일",)).items()}
+    # 총무 계정 표에는 계약종류·CANP·담당FC·접수일이 없음 → 종류는 보험사 이름으로 추정, 나머지는 서버에 있는 값 유지
+    need = [k for k in ("rec", "ins", "no", "prem", "date", "stat") if c[k] is None]
     if need:
         raise ValueError(f"앱 동기화: 필요한 칸을 못 찾았어요 {need} — 찾은 머리글: {' | '.join(headers)}")
     get = lambda r, k: (r[c[k]].strip() if c[k] is not None and c[k] < len(r) else "")
@@ -115,26 +125,29 @@ def build_rows(headers, rows, matcher=None, today=None):
         if not d or not no or not ins or (ins, no) in seen:
             continue
         seen.add((ins, no))
-        kind = KIND.get(get(r, "kind"), "general")
+        guess = c["kind"] is None
+        kind = guess_kind(ins, get(r, "prod")) if guess else KIND.get(get(r, "kind"), "general")
         prem = to_int(get(r, "prem")) or 0
         canp = to_int(get(r, "canp")) or 0
-        src = "az" if canp > 0 else "none"; note = None
+        src = "az" if canp > 0 else ("keep" if c["canp"] is None else "none"); note = None
         if kind == "life" and canp == 0 and prem > 0 and matcher is not None:   # 에즈 CANP 없음 → 앱에 올린 환산율표로 계산
             m = matcher.match(ins, get(r, "prod"), d.group(0)[:7])
             if m:
                 canp = round(prem * m[0] / 100); src = "rate"; note = m[1]; rate_used += 1
         recv = re.match(r"\d{4}-\d{2}-\d{2}", get(r, "recv"))
         status = STATUS.get(get(r, "stat"), get(r, "stat"))
-        last = get(r, "last")[:7] if re.match(r"\d{4}-\d{2}", get(r, "last")) else None
+        lm = re.match(r"(\d{4})[-./년 ]*(\d{1,2})", get(r, "last"))   # 2026-11 · 202611 · 2026.11 · 2026년 11월
+        last = f"{lm.group(1)}-{int(lm.group(2)):02d}" if lm and 1 <= int(lm.group(2)) <= 12 else None
         unpaid = 0
         if status == "정상" and last and kind in ("life", "damage"):
             unpaid = max(0, months_diff(last, cur) - 1)   # 지난달까지 못 낸 달 수 (이번 달은 이체일 전일 수 있어 제외)
             if unpaid > 2:   # 3달 넘게 안 냈는데 '정상'이면 납입완료·일시납·납입면제로 보고 미납에서 뺀다 (진짜 미납이면 실효가 됨)
                 unpaid = 0
-        out.append(dict(insurer=ins, policy_no=no, kind=kind, product=get(r, "prod")[:120], premium=prem, canp=canp,
-                        canp_source=src, canp_note=note, contract_date=d.group(0), receipt_date=(recv.group(0) if recv else d.group(0)),
+        out.append(dict(insurer=ins, policy_no=no, kind=kind, kind_guess=guess, product=get(r, "prod")[:120], premium=prem, canp=canp,
+                        canp_source=src, canp_note=note, contract_date=d.group(0),
+                        receipt_date=(recv.group(0) if recv else (None if c["recv"] is None else d.group(0))),
                         status=status, paid_count=to_int(get(r, "paid")), last_paid_month=last, unpaid_count=unpaid,
-                        recruiter=get(r, "rec"), owner=get(r, "own") or get(r, "rec"), contractor=get(r, "who")))
+                        recruiter=get(r, "rec"), owner=(get(r, "own") if c["own"] is not None else None), contractor=get(r, "who")))
     return out, rate_used
 
 
