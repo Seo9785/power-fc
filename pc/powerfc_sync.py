@@ -101,12 +101,12 @@ def build_rows(headers, rows, matcher=None, today=None):
     today = today or datetime.date.today()
     cur = today.strftime("%Y-%m")
     c = {k: col(headers, *v) for k, v in dict(
-        rec=("모집인",), own=("담당 FC", "담당FC"), ins=("보험사", "제휴사"), no=("증권번호",), kind=("계약종류",),
+        rec=("모집인", "사원명"), own=("담당 FC", "담당FC"), ins=("보험사", "제휴사"), no=("증권번호",), kind=("계약종류",),
         prod=("보험상품", "상품명"), prem=("보험료",), canp=("CANP",), date=("계약일자", "계약일"), who=("계약자",),
         paid=("납입회차",), last=("최종납일월", "최종납입월"), stat=("계약상태",), recv=("접수일",)).items()}
     need = [k for k in ("rec", "ins", "no", "kind", "prem", "date", "stat") if c[k] is None]
     if need:
-        raise ValueError(f"앱 동기화: 필요한 칸을 못 찾았어요 {need}")
+        raise ValueError(f"앱 동기화: 필요한 칸을 못 찾았어요 {need} — 찾은 머리글: {' | '.join(headers)}")
     get = lambda r, k: (r[c[k]].strip() if c[k] is not None and c[k] < len(r) else "")
     out, seen, rate_used = [], set(), 0
     for r in rows:
