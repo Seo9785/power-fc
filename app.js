@@ -265,6 +265,31 @@ function pnav(kind, extra = ''){
   const o = (S.off || {})[kind] || 0;
   return `<span style="display:flex;gap:4px;align-items:center"><button class="icon-btn" data-pn="${kind}" data-d="-1" aria-label="이전">◀</button>${extra}<button class="icon-btn" data-pn="${kind}" data-d="1" aria-label="다음" ${o >= 0 ? 'disabled style="opacity:.3"' : ''}>▶</button>${o ? `<button class="btn small ghost" data-pr="${kind}" style="padding:2px 8px">지금</button>` : ''}</span>`;
 }
+/* 컨벤션 연간 달성 횟수 (1·2 / 3·4 / … / 11·12월, 최대 6회) — 3회 Challenge · 4회 Bronze · 5회 Silver · 6회 Gold */
+const CONV_TIERS = [[6, 'GOLD', '#c9a227'], [5, 'SILVER', '#8a94a6'], [4, 'BRONZE', '#b0703c'], [3, 'CHALLENGE', '#2f6fde']];
+async function renderConvYear(year){
+  const box = $('convYear'); if (!box) return;
+  const CONV_CANP = 15500000, CONV_CMIP = 3500000, today = iso(new Date());
+  const ps = [0, 2, 4, 6, 8, 10].map(m0 => ({ from: iso(new Date(year, m0, 1)), to: iso(new Date(year, m0 + 2, 0)), label: `${m0 + 1}·${m0 + 2}` }));
+  const res = await Promise.all(ps.map(async p => {
+    if (p.from > today) return { ...p, st: 'future' };
+    const rows = await perf(p); const r = rows.find(x => x.member_id === who().id) || { cmip: 0, canp: 0 };
+    const ex = S.withExp ? expSum(p.from, p.to) : { cmip: 0, canp: 0 };
+    const cmip = Number(r.cmip) + ex.cmip, canp = Number(r.canp) + ex.canp;
+    const ok = canp >= CONV_CANP && cmip >= CONV_CMIP;
+    return { ...p, cmip, canp, st: ok ? 'ok' : p.to < today ? 'miss' : 'now' };
+  }));
+  if (!$('convYear')) return;
+  const n = res.filter(r => r.st === 'ok').length, left = res.filter(r => r.st === 'now' || r.st === 'future').length;
+  const tier = CONV_TIERS.find(([k]) => n >= k);
+  const next = CONV_TIERS.slice().reverse().find(([k]) => n < k);
+  const reach = next && n + left >= next[0];
+  const dot = (r) => { const c = r.st === 'ok' ? 'background:var(--ok,#1a9e5c);color:#fff' : r.st === 'miss' ? 'background:#eef0f4;color:#9aa3b2' : r.st === 'now' ? 'border:2px solid var(--brand,#1f3a8a);color:var(--brand,#1f3a8a)' : 'border:1px dashed #c7ccd6;color:#9aa3b2';
+    return `<div title="${r.label}월 ${r.st === 'ok' ? '달성' : r.st === 'miss' ? '미달성' : r.st === 'now' ? '진행 중' : '예정'}" style="flex:1;text-align:center;padding:6px 0;border-radius:8px;font-size:11px;font-weight:700;${c}">${r.label}월<div style="font-size:10px;font-weight:500">${r.st === 'ok' ? '달성' : r.st === 'miss' ? '미달' : r.st === 'now' ? '진행 중' : '-'}</div></div>`; };
+  box.innerHTML = `<div class="row-b"><span><b>${year}년 컨벤션 ${n}/6회 달성</b></span>${tier ? `<span class="tag" style="background:${tier[2]};color:#fff;border:none">${tier[1]}</span>` : '<span class="tag t-sub">등급 없음</span>'}</div>
+    <div style="display:flex;gap:4px;margin-top:8px">${res.map(dot).join('')}</div>
+    <div class="foot">${next ? (reach ? `${next[0]}회 달성하면 <b>${next[1]}</b> — ${next[0] - n}회 더 남았어요 (남은 기회 ${left}회)` : `올해 남은 기회로는 ${next[1]}(${next[0]}회)까지 어려워요`) : '최고 등급 GOLD 달성!'} · 3회 CHALLENGE · 4회 BRONZE · 5회 SILVER · 6회 GOLD</div>`;
+}
 async function viewHome(){
   S.homeView = S.homeView || 'perf';
   const top = () => `<div class="home-top"><div class="seg seg-pill">${[['perf', '실적'], ['pay', '급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -310,7 +335,8 @@ async function viewHome(){
 
     <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2>${pnav('conv')}</div><div class="sub" style="margin:-6px 0 6px">CMIP 350만 · CANP 1,550만</div>
       ${kpi([[pc(conv.cmip, CONV_CMIP) + '%', 'CMIP ' + won(conv.cmip)], [pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)],
-        [conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp)), conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '축하해요' : '남은 CANP']])}${exNote(2)}</div>
+        [conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '달성' : won(Math.max(0, CONV_CANP - conv.canp)), conv.canp >= CONV_CANP && conv.cmip >= CONV_CMIP ? '축하해요' : '남은 CANP']])}${exNote(2)}
+      <div id="convYear" style="margin-top:10px"></div></div>
     ${seasonCards}
     ${(() => { const st = SAL.rateStatus(SAL.shiftMonth(thisYM(), 3 * O.q)); const pc = Math.min(100, Math.round(st.canp / 20000000 * 100)); return `<div class="card"><div class="card-h"><h2>수당율</h2>${pnav('q')}</div><div class="sub" style="margin:-6px 0 6px">${qLabel(st.quarter)} 생보 CANP → 다음 분기</div>
       ${kpi([[st.applied ? st.applied.rate + '%' : '-', O.q ? '그때 적용' : '지금 적용'], [won(Math.round(st.canp)), qLabel(st.quarter) + ' CANP'], [st.nextRate + '%', '다음 분기 예상']])}
@@ -328,7 +354,7 @@ async function viewHome(){
     <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2>${pnav('year')}</div>
       ${kpi([[mine[3].cnt, '건수'], [won(mine[3].cmip), 'CMIP'], [won(mine[3].canp), 'CANP']])}${exNote(3)}</div>
     <div class="note">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일). 예상 계약은 나만 보이고 랭킹·시상 집계에는 들어가지 않아요.<br>마지막 동기화 <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt();
+  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt(); renderConvYear(+ranges[2].from.slice(0, 4));
   v.querySelectorAll('[data-pn]').forEach(b => b.onclick = () => { const k = b.dataset.pn; O[k] = Math.min(0, (O[k] || 0) + Number(b.dataset.d)); viewHome(); });
   v.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { O[b.dataset.pr] = 0; viewHome(); });
   const pm = $('pnMonth'); if (pm) pm.onchange = () => { if (!pm.value) return; const [y, m] = pm.value.split('-').map(Number), n = new Date(); O.month = Math.min(0, (y - n.getFullYear()) * 12 + (m - 1 - n.getMonth())); viewHome(); };
@@ -1713,7 +1739,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.4</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.5</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
