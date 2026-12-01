@@ -7,7 +7,7 @@ az.py 가 에즈에서 읽은 표를 받아서 앱 데이터베이스에 넣는�
 - 넣는 것: 보험사·증권번호·종류·상품·보험료·CANP·계약일·접수일·상태·납입회차·최종납입월·계약자 이름·모집인·담당FC
 - 넣지 않는 것: 연락처, 주민번호, 계좌, 병력
 """
-import json, re, getpass, datetime, urllib.request, urllib.error
+import os, json, re, getpass, datetime, urllib.request, urllib.error
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -166,6 +166,14 @@ def push(headers, rows, products=None, match_product=None):
             matcher = canp_rates.Matcher(rates)
     except Exception as e:
         say(f"   (환산율표를 못 불러와서 CANP 계산은 건너뛰어요: {e})")
+    # 파워지점 소속 계약만 앱에 올림 (총무 계정은 사업단 전체가 보일 수 있음)
+    si = col(headers, "소속")
+    branch = os.environ.get("AZ_BRANCH", "파워지점")
+    if si is not None and branch:
+        before = len(rows)
+        rows = [r for r in rows if si < len(r) and branch in r[si]]
+        if before != len(rows):
+            say(f"   소속 '{branch}' 계약만 올려요: {len(rows)}건 (다른 지점 {before - len(rows)}건 제외)")
     data, rate_used = build_rows(headers, rows, matcher)
     if not data:
         say("[파워지점 앱] 넣을 계약이 없어요."); return
