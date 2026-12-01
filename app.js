@@ -676,7 +676,7 @@ function renderHealth(res){
   box.innerHTML = `<div class="card"><h2>병력·고지사항 분석</h2>
     <div class="muted" style="font-size:12px">고객이 <b>건강e음 → 진료정보 → 기본진료정보</b>를 PDF로 저장해 보내 주면 여기서 읽어요. 파일과 결과는 이 폰 화면에서만 쓰고 <b>서버에 저장하지 않아요</b>.</div>
     <div style="display:flex;gap:8px;align-items:end;margin-top:8px"><div style="flex:1"><label>기준일 (청약 예정일)</label><input id="hbBase" type="date" value="${base}" /></div></div>
-    <label>건강e음 PDF</label><input id="hbFile" type="file" accept="application/pdf" />
+    <label>건강e음 PDF (캠스캐너 스캔본·캡처 사진도 돼요)</label><input id="hbFile" type="file" accept="application/pdf,image/*" />
     <div id="hbOut">${res ? healthHtml(res) : ''}</div></div>`;
   $('hbBase').onchange = (e) => { S.healthBase = e.target.value; if (S.healthRows) renderHealth(HEALTH.analyze(S.healthRows, S.healthBase)); };
   $('hbFile').onchange = async (e) => {
@@ -686,10 +686,33 @@ function renderHealth(res){
       if (!window.pdfjsLib){ await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
       if (!window.PDFLib) await loadScript('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js');
       const buf = new Uint8Array(await f.arrayBuffer());
-      const pages = await HEALTH.readPdf(buf, pdfjsLib, null, PDFLib);
-      const rows = HEALTH.parse(pages);
+      const isImg = /^image\//.test(f.type);
+      let rows = [], scanned = false;
+      if (!isImg) { const pages = await HEALTH.readPdf(buf.slice(0), pdfjsLib, null, PDFLib); rows = HEALTH.parse(pages); }
+      if (!rows.length) {   // 캠스캐너·사진 같은 스캔본 → 글자 인식
+        scanned = true;
+        const prog = (t) => { const o = $('hbOut'); if (o) o.innerHTML = `<div class="empty">${t}</div>`; };
+        prog('스캔본이라 글자를 인식하는 중이에요… (처음엔 인식 데이터 받느라 조금 걸려요)');
+        if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js');
+        const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+        const canvases = [];
+        if (isImg) {
+          const bm = await createImageBitmap(f); const sc = Math.min(1, 1600 / bm.width); const c = mk(Math.round(bm.width * sc), Math.round(bm.height * sc));
+          c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); canvases.push(c);
+        } else {
+          const doc = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+          for (let i = 1; i <= doc.numPages; i++) {
+            const p = await doc.getPage(i); const vp0 = p.getViewport({ scale: 1 }); const vp = p.getViewport({ scale: 1400 / vp0.width });
+            const c = mk(Math.round(vp.width), Math.round(vp.height)); const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+            await p.render({ canvasContext: cx, viewport: vp }).promise; canvases.push(c);
+          }
+        }
+        const res = await HEALTH.readScanned(canvases, Tesseract, mk, (i, n) => prog(`글자 인식 중… ${i}/${n}쪽`));
+        rows = res.rows;
+        if (!res.pagesFound) throw new Error('표를 찾지 못했어요. 비뚤게 찍힌 사진은 못 읽어요 — 건강e음에서 받은 PDF 원본이나 반듯하게 스캔한 파일로 올려 주세요');
+      }
       if (!rows.length) throw new Error('진료 내역을 찾지 못했어요. 건강e음 기본진료정보 PDF가 맞는지 확인해 주세요');
-      S.healthRows = rows; renderHealth(HEALTH.analyze(rows, $('hbBase').value));
+      S.healthRows = rows; S.healthScanned = scanned; renderHealth(HEALTH.analyze(rows, $('hbBase').value));
     } catch (err) { $('hbOut').innerHTML = `<div class="empty">읽기 실패: ${esc(err.message)}</div>`; }
   };
   const pb = $('hbPrint'); if (pb) pb.onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('팝업을 허용해 주세요'); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>고지사항 정리</title><style>body{font-family:-apple-system,'Malgun Gothic',sans-serif;padding:24px;font-size:13px} table{border-collapse:collapse;width:100%;margin:6px 0 14px} td,th{border:1px solid #bbb;padding:5px;text-align:left} th{background:#f1f3f6} .noprint{margin-bottom:12px} @media print{.noprint{display:none}}</style></head><body><button class="noprint" onclick="print()">PDF로 저장 / 인쇄</button>${$('hbOut').innerHTML.replace(/<button[^>]*hbPrint[^>]*>.*?<\/button>/, '')}</body></html>`); w.document.close(); };
@@ -697,7 +720,7 @@ function renderHealth(res){
 function healthHtml(a){
   const tag = (g) => [g.major ? `<span class="tag t-bad">${esc(g.major)}</span>` : '', g.inpatient5y ? '<span class="tag t-bad">입원</span>' : '', g.bigCost5y ? '<span class="tag t-warn">고액(수술 확인)</span>' : '', g.treat7 ? '<span class="tag t-warn">7일↑ 치료</span>' : '', g.oriental ? '<span class="tag t-sub">한방</span>' : ''].join(' ');
   const tbl = (list, empty) => list.length ? `<div class="scroll"><table><thead><tr><th>질병(코드)</th><th>기간</th><th class="num">내원</th><th class="num">본인부담</th></tr></thead><tbody>${list.map(g => `<tr><td><b>${esc(g.name || '-')}</b> <span class="muted">${esc(g.codes.join(', '))}</span><div>${tag(g)}</div><div class="muted" style="font-size:11px">${esc(g.places.slice(0, 3).join(', '))}</div></td><td style="font-size:12px">${esc(g.first.slice(2))}<br>~${esc(g.last.slice(2))}</td><td class="num">${g.visitCount}회${g.pharmCount ? `<div class="muted" style="font-size:11px">약국 ${g.pharmCount}</div>` : ''}</td><td class="num">${won(g.paid)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="muted" style="margin:4px 0 12px">${empty}</div>`;
-  return `<div style="margin-top:10px"><div class="kpi"><div><b>${a.rows.length}</b><span>진료 건</span></div><div><b style="color:${a.q3m.length ? '#d33' : 'inherit'}">${a.q3m.length}</b><span>3개월 내 질병</span></div><div><b style="color:${a.major.length ? '#d33' : 'inherit'}">${a.major.length}</b><span>중대질병</span></div></div>
+  return `<div style="margin-top:10px">${S.healthScanned ? '<div class="exp-note" style="margin-bottom:8px">스캔본이라 <b>글자 인식</b>으로 읽었어요. 날짜·질병코드·금액은 대부분 정확하지만 <b>병명·병원 이름은 오탈자가 있을 수 있으니</b> 원본과 한 번 대조해 주세요.</div>' : ''}<div class="kpi"><div><b>${a.rows.length}</b><span>진료 건</span></div><div><b style="color:${a.q3m.length ? '#d33' : 'inherit'}">${a.q3m.length}</b><span>3개월 내 질병</span></div><div><b style="color:${a.major.length ? '#d33' : 'inherit'}">${a.major.length}</b><span>중대질병</span></div></div>
     <div class="muted" style="font-size:12px;margin:8px 0">기준일 ${esc(a.base)} · 기간 ${esc(a.rows[a.rows.length - 1].date)} ~ ${esc(a.rows[0].date)}</div>
     <h2 style="margin-top:12px">① 최근 3개월 진료 <span class="muted">질병 확정·치료·투약 여부 고지</span></h2>${tbl(a.q3m, '없어요')}
     <h2>② 1년 안에 같은 질병으로 2번 이상 <span class="muted">추가검사(재검사) 여부 확인</span></h2>${tbl(a.q1y, '없어요')}
@@ -1553,7 +1576,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.5</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.6</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };

@@ -165,5 +165,111 @@
     }
     return pages;
   }
-  root.HEALTH = { parse, analyze, readPdf, kcd };
+
+  // ── 스캔본(캠스캐너·사진 PDF) — 표 격자를 찾아 칸마다 글자 인식(OCR). 전부 폰 안에서만 ──
+  const SCOLS = ['no', 'date', 'place', 'dept', 'type', 'code', 'name', 'days', 'total', 'covered', 'paid'];
+  function groupLines(flags, gap) {
+    const out = []; let s = -1;
+    for (let i = 0; i <= flags.length; i++) { if (i < flags.length && flags[i]) { if (s < 0) s = i; } else if (s >= 0) { out.push([s, i - 1]); s = -1; } }
+    const m = []; for (const g of out) { const l = m[m.length - 1]; if (l && g[0] - l[1] <= gap) l[1] = g[1]; else m.push(g.slice()); }
+    return m;
+  }
+  function gridOf(gray, W, H) {
+    const dark = (v) => v < 140;
+    const rf = new Array(H);
+    for (let y = 0; y < H; y++) { let c = 0; for (let x = 0; x < W; x++) if (dark(gray[y * W + x])) c++; rf[y] = c > W * 0.55; }
+    const ys = groupLines(rf, 2); if (ys.length < 3) return null;
+    const y0 = ys[0][0], y1 = ys[ys.length - 1][1];
+    const cf = new Array(W);
+    for (let x = 0; x < W; x++) { let c = 0; for (let y = y0; y <= y1; y++) if (dark(gray[y * W + x])) c++; cf[x] = c > (y1 - y0) * 0.8; }
+    return { ys, xs: groupLines(cf, 2) };
+  }
+  async function scanPage(cv, makeCanvas, ocr) {
+    const W = cv.width, H = cv.height, sx = cv.getContext('2d');
+    const d = sx.getImageData(0, 0, W, H).data, g = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) g[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) | 0;
+    const grid = gridOf(g, W, H);
+    if (!grid || grid.xs.length !== 12) return null;          // 건강e음 표(11칸)가 아님
+    const recs = [];
+    for (let r = 1; r < grid.ys.length - 1; r++) {             // 0번 줄은 머리글
+      const top = grid.ys[r][1] + 3, bot = grid.ys[r + 1][0] - 3; if (bot - top < 10) continue;
+      const rec = {};
+      for (let c = 0; c < 11; c++) {
+        const L = grid.xs[c][1] + 3, R = grid.xs[c + 1][0] - 3, w = R - L, h = bot - top; if (w < 4) continue;
+        const im = sx.getImageData(L, top, w, h), tmp = makeCanvas(w, h), tx = tmp.getContext('2d'), o = tx.createImageData(w, h);
+        let ink = 0;
+        for (let i = 0; i < w * h; i++) { const v = (im.data[i * 4] * 0.3 + im.data[i * 4 + 1] * 0.59 + im.data[i * 4 + 2] * 0.11) < 150 ? 0 : 255; if (!v) ink++; o.data[i * 4] = o.data[i * 4 + 1] = o.data[i * 4 + 2] = v; o.data[i * 4 + 3] = 255; }
+        if (ink < 8) { rec[SCOLS[c]] = ''; continue; }           // 빈칸
+        tx.putImageData(o, 0, 0);
+        const k = 2, big = makeCanvas(w * k + 20, h * k + 20), bx = big.getContext('2d');
+        bx.fillStyle = '#fff'; bx.fillRect(0, 0, big.width, big.height); bx.drawImage(tmp, 10, 10, w * k, h * k);
+        rec[SCOLS[c]] = String(await ocr(big, SCOLS[c]) || '').trim();
+      }
+      recs.push(rec);
+    }
+    return recs;
+  }
+  function fixCode(s) {   // OCR이 숫자를 글자로 읽는 것 바로잡기 (자리: [A|B][영문][숫자…])
+    let t = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (t.length < 4) return '';
+    const D = { O: '0', C: '0', D: '0', Q: '0', U: '0', I: '1', L: '1', T: '7', Z: '2', S: '5', B: '8', G: '6' };
+    const a = ({ '3': 'B', '8': 'B', '4': 'A' })[t[0]] || t[0];
+    const b = ({ '0': 'O', '1': 'I', '5': 'S', '2': 'Z', '8': 'B' })[t[1]] || t[1];
+    return a + b + t.slice(2).replace(/[A-Z]/g, (ch) => D[ch] || ch);
+  }
+  // 같은 코드 줄들 중 가장 깨끗하게 읽힌 병명으로 통일
+  const junk = (n) => (n.match(/[ㄱ-ㅎㅏ-ㅣ|\[\]<>_=]/g) || []).length * 3 + (n.match(/[^가-힣0-9,.() ]/g) || []).length;
+  function cleanNames(rows) {
+    const by = {};
+    for (const r of rows) if (r.codeRaw && r.name) (by[r.codeRaw] = by[r.codeRaw] || []).push(r.name);
+    for (const r of rows) {
+      const c = by[r.codeRaw]; if (!c) continue;
+      r.name = c.slice().sort((x, y) => junk(x) - junk(y) || c.filter(v => v === y).length - c.filter(v => v === x).length || y.length - x.length)[0];
+    }
+    return rows;
+  }
+  function rowsFromScan(recs) {
+    const rows = [];
+    for (const r of recs) {
+      const dm = String(r.date || '').replace(/[^\d]/g, ''); if (dm.length !== 8) continue;
+      const date = `${dm.slice(0, 4)}-${dm.slice(4, 6)}-${dm.slice(6, 8)}`;
+      const codeRaw = fixCode(r.code), place = (r.place || '').replace(/\s+/g, '');
+      const name = String(r.name || '').replace(/\s+/g, '').replace(/^\([^)]{0,4}\)|^\(?(양방|한방)\)?/, '');
+      rows.push({
+        date, place, dept: (r.dept || '').replace(/\s+/g, ''), type: /입원/.test(r.type || '') ? '입원' : '외래',
+        codeRaw, code: kcd(codeRaw), name, days: num(r.days) || 1, total: num(r.total), paid: num(r.paid),
+        pharmacy: /약국/.test(place), oriental: /^B/.test(codeRaw) || /한의원|한방/.test(place), ocr: true,
+      });
+    }
+    const seen = new Set();
+    return cleanNames(rows.filter(r => { const k = r.date + r.place + r.codeRaw + r.total; if (seen.has(k)) return false; seen.add(k); return true; }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+  const NUMSET = { no: '0123456789', date: '0123456789-', code: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', days: '0123456789', total: '0123456789,', covered: '0123456789,', paid: '0123456789,' };
+  // canvases: [캔버스…] (PDF 페이지를 그린 것 또는 사진), Tesseract: tesseract.js
+  async function readScanned(canvases, Tesseract, makeCanvas, onProgress) {
+    const base = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/';
+    const kor = await Tesseract.createWorker('kor', 1, { langPath: base + 'kor/4.0.0_best_int' });
+    const eng = await Tesseract.createWorker('eng', 1, { langPath: base + 'eng/4.0.0_best_int' });
+    try {
+      await kor.setParameters({ tessedit_pageseg_mode: '6' });
+      let lastSet = '';
+      const ocr = async (cv, kind) => {
+        if (kind === 'covered') return '';                      // 분석에 안 씀
+        if (NUMSET[kind]) {
+          if (lastSet !== kind) { await eng.setParameters({ tessedit_char_whitelist: NUMSET[kind], tessedit_pageseg_mode: '7' }); lastSet = kind; }
+          return (await eng.recognize(cv)).data.text;
+        }
+        return (await kor.recognize(cv)).data.text.replace(/\s+/g, '');
+      };
+      const all = []; let found = 0;
+      for (let i = 0; i < canvases.length; i++) {
+        if (onProgress) onProgress(i + 1, canvases.length);
+        const recs = await scanPage(canvases[i], makeCanvas, ocr);
+        if (recs) { found++; all.push(...recs); }
+      }
+      return { rows: rowsFromScan(all), pagesFound: found };
+    } finally { await kor.terminate(); await eng.terminate(); }
+  }
+  root.HEALTH = { parse, analyze, readPdf, kcd, readScanned, gridOf, scanPage, rowsFromScan };
 })(typeof window !== 'undefined' ? window : globalThis);
