@@ -780,6 +780,47 @@ function healthHtml(a, all){
 
 /* 보험금 청구 접수 관리 */
 function faxOf(ins){ const m = S.claimFax || {}; if (!ins) return ''; if (m[ins]) return m[ins].fax; const k = Object.keys(m).find(n => n.replace(/\s/g, '').includes(ins.replace(/\s/g, '')) || ins.replace(/\s/g, '').includes(n.replace(/\s/g, ''))); return k ? m[k].fax : ''; }
+function claimInfoOf(ins){ const m = S.claimFax || {}; if (!ins) return null; if (m[ins]) return m[ins]; const n0 = ins.replace(/\s/g, ''); const k = Object.keys(m).find(n => n.replace(/\s/g, '').includes(n0) || n0.includes(n.replace(/\s/g, ''))); return k ? m[k] : null; }
+/* 생보사 가상팩스: ARS 자동 걸기 — 메뉴 번호까지 자동으로 누르고, 주민번호는 FC가 직접 누름(앱에 안 남음) */
+function arsTel(phone, menu){ const d = String(phone || '').replace(/[^\d]/g, ''); const m = String(menu || '').replace(/[^0-9*#,]/g, '').replace(/^,+|,+$/g, ''); return 'tel:' + d + (m ? ',' + m.replace(/#/g, '%23') : ''); }
+function vfaxHtml(name){
+  const info = (window.INSURERS || []).find(x => x[1] === name) || null; const row = claimInfoOf(name) || {};
+  const phone = row.call_center || (info && info[3]) || '';
+  const canEdit = S.me.is_owner || S.me.grade === 'BM' || S.me.can_sync;
+  const menu = row.ars_menu || '';
+  return `<div class="exp-note" style="margin-top:8px">
+    <b>생보사는 청구할 때마다 고객 전용 가상팩스번호</b>를 받아서 보내요.
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+      ${phone ? `<a class="btn small" href="${arsTel(phone, menu)}">${ic('phone', 14)} ARS 걸기 ${esc(phone)}${menu ? ` → ${esc(menu.replace(/,/g, ' '))}` : ''}</a>` : '<span class="muted">ARS 번호가 없어요</span>'}
+      ${canEdit ? '<button class="btn small ghost" id="arsEdit">메뉴 순서 고치기</button>' : ''}
+    </div>
+    <div style="font-size:12px;line-height:1.55">${menu ? '메뉴 번호는 자동으로 눌러져요. ' : '아직 메뉴 순서가 등록 안 됐어요 — 안내를 들으며 직접 눌러 주세요. '}<b>주민번호 같은 본인확인은 직접</b> 눌러 주세요.${row.ars_note ? `<br>메모: ${esc(row.ars_note)}` : ''}${row.ars_by ? `<br><span class="muted">${esc(row.ars_by)} · ${esc(String(row.ars_at || '').slice(0, 10))} 수정</span>` : ''}</div>
+    <div id="arsForm"></div>
+    <div style="margin-top:8px"><label>발급받은 팩스번호 (이번 청구에만 써요)</label><input id="pf_vfax" inputmode="tel" placeholder="예: 0505-123-4567" autocomplete="off" /></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">청구서 PDF를 만들면 나오는 공유 창에서 <b>모바일팩스 앱</b>을 골라 이 번호로 보내면 돼요. FAX 표지에도 이 번호가 들어가요.</div>
+  </div>`;
+}
+function bindVfax(name, redraw){
+  const b = $('arsEdit'); if (!b) return;
+  b.onclick = () => {
+    const row = claimInfoOf(name) || {};
+    $('arsForm').innerHTML = `<div class="grid2" style="margin-top:6px">
+      <div><label>메뉴 순서 (쉼표 = 2초 쉬기)</label><input id="arsMenu" value="${esc(row.ars_menu || '')}" placeholder="예: 2,3,1" inputmode="tel" /></div>
+      <div><label>ARS 번호</label><input id="arsPhone" value="${esc(row.call_center || ((window.INSURERS || []).find(x => x[1] === name) || [])[3] || '')}" inputmode="tel" /></div></div>
+      <label>메모 (예: 주민번호 앞6자리+# 입력 → 2번 → 문자로 번호 옴)</label><input id="arsNote" value="${esc(row.ars_note || '')}" />
+      <div class="muted" style="font-size:12px;margin-top:4px">주민번호·비밀번호는 적지 마세요. 메뉴 번호만 적어요.</div>
+      <button class="btn small" id="arsSave" style="margin-top:6px">지점 전체에 저장</button>`;
+    $('arsSave').onclick = async () => {
+      const menu = $('arsMenu').value.replace(/[^0-9*#,]/g, ''), note = $('arsNote').value.trim(), phone = $('arsPhone').value.trim();
+      if (/\d{6}\s*-?\s*\d{7}/.test(note)) return toast('주민번호처럼 보이는 숫자는 저장할 수 없어요');
+      const rec = { insurer: (claimInfoOf(name) || {}).insurer || name, needs_personal_fax: true, call_center: phone || null, ars_menu: menu || null, ars_note: note || null, ars_by: S.me.name, ars_at: new Date().toISOString() };
+      const { error } = await sb.from('insurer_claim_info').upsert(rec, { onConflict: 'insurer' });
+      if (error) return toast('저장 실패: ' + error.message);
+      S.claimFax = S.claimFax || {}; S.claimFax[rec.insurer] = { ...(S.claimFax[rec.insurer] || {}), ...rec };
+      toast('저장했어요 — 지점 모두에게 적용돼요'); redraw();
+    };
+  };
+}
 const CLAIM_TYPES = ['실손(통원)', '실손(입원)', '실손(약제)', '진단', '수술', '입원일당', '골절·상해', '기타'];
 const CLAIM_ROUTES = [['mobile_fax', '모바일팩스'], ['fax', '팩스'], ['app', '보험사 앱·웹'], ['silson24', '실손24'], ['mail', '우편·등기'], ['visit', '방문']];
 const CLAIM_STATUS = ['작성', '발송', '접수', '보완요청', '지급', '부지급', '취소'];
@@ -797,7 +838,7 @@ function claimDocs(types){
 }
 async function renderClaims(){
   const box = $('claimBox'); if (!box) return;
-  if (!S.claimFax){ const fx = await sb.from('insurer_claim_info').select('insurer,fax,notes'); S.claimFax = Object.fromEntries((fx.data || []).map(x => [x.insurer, x])); }
+  if (!S.claimFax){ const fx = await sb.from('insurer_claim_info').select('insurer,fax,notes,needs_personal_fax,call_center,ars_menu,ars_note,ars_by,ars_at'); S.claimFax = Object.fromEntries((fx.data || []).map(x => [x.insurer, x])); }
   claimForm();
 }
 /* 보험금 청구서 만들기 — 입력값은 이 화면에서만 쓰고 어디에도 저장하지 않음 (PDF로 내려받기만) */
@@ -833,7 +874,10 @@ function claimForm(){
   const same = () => $('clSame').checked;
   const drawSame = () => { $('clInsured').classList.toggle('hidden', same()); $('clJobOnly').classList.toggle('hidden', !same()); };
   const drawIns = () => { const name = $('clIns').value.trim(); const fx = faxOf(name); const t = formFor(name);
-    $('clFaxInfo').innerHTML = name ? (fx ? `청구 FAX <b>${esc(fx)}</b>` : '등록된 청구 FAX가 없어요 — 보험사 앱·웹 접수나 고객 전용 가상팩스를 이용하세요') : '';
+    const life = ((window.INSURERS || []).find(x => x[1] === name) || [])[0] === 'life' || (claimInfoOf(name) || {}).needs_personal_fax;
+    const keep = ($('pf_vfax') || {}).value || '';
+    $('clFaxInfo').innerHTML = name ? (fx ? `청구 FAX <b>${esc(fx)}</b>` : life ? vfaxHtml(name) : '등록된 청구 FAX가 없어요 — 보험사 앱·웹 접수를 이용하세요') : '';
+    if (name && !fx && life){ if ($('pf_vfax')) $('pf_vfax').value = keep; bindVfax(name, drawIns); }
     $('clForm').innerHTML = t ? `<button class="btn block" id="pfGo">${esc(t.name)} 공식 청구서 PDF 만들기</button>`
       : name ? '<div class="foot">이 보험사는 아직 공식 청구서 양식이 없어요. 양식 PDF를 받으면 추가할게요. (FAX 표지는 만들 수 있어요)</div>' : '';
     if (t) $('pfGo').onclick = () => go(t); };
@@ -845,7 +889,7 @@ function claimForm(){
     else { v.insured = val('insured'); v.rrn1 = val('rrn1'); v.rrn2 = val('rrn2'); v.job = val('job'); }
     v.payee = val('payee') || v.insured; v.relation = val('relation') || (v.payee === v.insured ? '본인' : ''); v.holder = val('holder') || v.payee;
     return v; };
-  const rOf = (v) => ({ insurer: $('clIns').value.trim(), claimant_name: v.insured, claim_types: types, treat_date: $('clDate').value || null, docs });
+  const rOf = (v) => ({ insurer: $('clIns').value.trim(), claimant_name: v.insured, claim_types: types, treat_date: $('clDate').value || null, docs, vfax: val('vfax') });
   const wipe = () => box.querySelectorAll('#pf_crrn1,#pf_crrn2,#pf_rrn1,#pf_rrn2,#pf_account').forEach(i => i.value = '');
   const go = async (t) => {
     const v = collect(); if (!v.insured) return toast('피보험자(또는 계약자) 성함을 넣어 주세요');
@@ -872,7 +916,7 @@ function faxCover(r){
     <button class="noprint" onclick="print()" style="padding:10px 16px;font-size:15px;margin-bottom:16px">PDF로 저장 / 인쇄</button>
     <h1>FAX · 보험금 청구서류</h1>
     <table><tr><th>받는 곳</th><td>${esc(r.insurer)} 보험금 접수 담당${info ? ' (콜센터 ' + esc(info[3]) + ')' : ''}</td></tr>
-    <tr><th>수신 FAX</th><td style="font-size:18px;font-weight:700">${esc(faxOf(r.insurer) || '                    ')}</td></tr>
+    <tr><th>수신 FAX</th><td style="font-size:18px;font-weight:700">${esc(r.vfax || faxOf(r.insurer) || '                    ')}</td></tr>
     <tr><th>보내는 사람</th><td>에즈금융서비스 파워지점 ${esc(S.me.name)} ${esc(S.me.grade)}${S.me.phone ? ' · ' + esc(S.me.phone) : ''}</td></tr>
     <tr><th>피보험자</th><td>${esc(r.claimant_name)}</td></tr>
     <tr><th>청구 내용</th><td>${esc((r.claim_types || []).join(', '))}${r.treat_date ? ' / 진료·사고일 ' + esc(r.treat_date) : ''}</td></tr>
@@ -1623,7 +1667,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.8</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.9</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
