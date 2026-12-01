@@ -13,7 +13,7 @@
     (2026년 에즈 CANP 있는 계약으로 맞춰 보니 약 73% 일치 → 나머지는 앱 'CANP' 탭에서 납기를 골라 주세요)
   - 계약월 이하 가장 최근 표 (계약월보다 이른 표가 없으면 가장 이른 표)
 """
-import re, sys, json, difflib, collections
+import datetime, re, sys, json, difflib, collections
 from pathlib import Path
 
 # ---------------------------------------------------------------- PDF 읽기
@@ -193,14 +193,15 @@ def recompute(http, token, matcher, say=print):
     return n, miss
 
 
-def upload(paths):
+def upload(paths, ask=True):
+    """ask=False: 파일 이름에 날짜가 없으면 이번 달 표로 봄 (환산율표는 보통 그달 5~10일에 나옴)"""
     import powerfc_sync as P
     token = P.login()
     total = 0
     for f in paths:
         mon = month_of(f)
         if not mon:
-            mon = input(f"  {Path(f).name} 의 적용월 (예: 2026-11): ").strip()
+            mon = input(f"  {Path(f).name} 의 적용월 (예: 2026-11): ").strip() if ask else datetime.date.today().strftime("%Y-%m")
         P.say(f"📄 {Path(f).name} → {mon} 표 읽는 중…")
         rows = parse_pdf(f, mon)
         if not rows:
@@ -212,13 +213,52 @@ def upload(paths):
         total += len(rows)
     if total:
         recompute(P.http, token, Matcher(load_rates(P.http, token)), P.say)
+    return total
+
+
+RATES_DIR = Path(__file__).resolve().parent / "환산율표"
+
+
+def pending_pdfs(done):
+    """'환산율표' 폴더에 새로 넣은 PDF (이미 올린 건 이름·크기로 건너뜀)"""
+    if not RATES_DIR.exists():
+        RATES_DIR.mkdir(exist_ok=True)
+        return []
+    out = []
+    for f in sorted(RATES_DIR.glob("*.pdf")) + sorted(RATES_DIR.glob("*.PDF")):
+        key = f"{f.name}|{f.stat().st_size}"
+        if key not in done:
+            out.append((f, key))
+    return out
+
+
+def auto_upload(out_dir, say=print):
+    """동기화 때 자동으로: '환산율표' 폴더의 새 PDF 를 올리고 CANP 다시 계산"""
+    import json
+    mark = Path(out_dir) / "rates_done.json"
+    done = set(json.loads(mark.read_text(encoding="utf-8"))) if mark.exists() else set()
+    new = pending_pdfs(done)
+    if not new:
+        return 0
+    say(f"📄 '환산율표' 폴더에 새 PDF {len(new)}개 → 앱에 올려요")
+    n = upload([str(f) for f, _ in new], ask=False)
+    if n:
+        done |= {k for _, k in new}
+        Path(out_dir).mkdir(exist_ok=True)
+        mark.write_text(json.dumps(sorted(done), ensure_ascii=False), encoding="utf-8")
+    return n
 
 
 if __name__ == "__main__":
     files = [a for a in sys.argv[1:] if a.lower().endswith(".pdf")]
-    if not files:
-        print("환산율표 PDF 를 이 창(또는 환산율올리기.bat)에 끌어다 놓으세요.")
-        sys.exit(1)
+    if not files:   # 끌어다 놓지 않고 그냥 실행 → '환산율표' 폴더의 새 PDF
+        try:
+            n = auto_upload(Path(__file__).resolve().parent / "out")
+            print("✅ 끝났어요." if n else "'환산율표' 폴더에 새 PDF 가 없어요. PDF 를 그 폴더에 넣거나 이 아이콘 위로 끌어다 놓으세요.")
+        except Exception as e:
+            print("❌ 실패:", e)
+        input("\n엔터를 누르면 닫혀요.")
+        sys.exit(0)
     try:
         upload(files)
     except Exception as e:

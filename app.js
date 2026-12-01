@@ -321,7 +321,7 @@ async function loadSalary(force){
     (async () => { const all = []; for (let i = 0; i < 20; i++){ const r = await sb.from('policies').select('kind,insurer,product,premium,canp,contract_date,receipt_date,status,contractor_name').eq('recruiter_id', who().id).order('id').range(i * 1000, i * 1000 + 999); if (r.error) throw r.error; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all }; })(),
     sb.from('member_settings').select('key,value').eq('member_id', who().id).in('key', [SAL_KEY, 'pay', EXP_KEY, TGT_KEY]),
     sb.from('incentives').select('*').eq('active', true).gte('period_to', iso(addD(new Date(), -800))),
-  ]).then(([a, b, c]) => { SAL.setIncentives((c && c.data) || [], who().name); return [a, b]; });
+  ]).then(([a, b, c]) => { SAL.setIncentives(carryIncentives((c && c.data) || [], iso(new Date())), who().name); return [a, b]; });
   const map = Object.fromEntries((st.data || []).map(r => [r.key, r.value]));
   const saved = map[SAL_KEY] || { memberParams: {}, monthlyParams: {}, weeklyTargets: {} };
   if (!map[SAL_KEY] && map.pay){ // 예전(v0.7) 입력값 옮기기
@@ -1499,6 +1499,29 @@ async function renderCanpList(){
 /* 보험사 시책 — 진행 현황 카드 (내 업적) */
 const INC_KIND = { next: '익월', w13: '13회차', streak: '연속가동' };
 const man = (n) => { const v = Math.round(n / 10000 * 10) / 10; return (v % 1 ? v.toFixed(1) : v.toLocaleString()) + '만'; };
+/* 이번 달 시책표가 아직 안 나왔으면(보통 5~10일) 지난달 시책을 이번 달로 옮겨 '예상'으로 계산.
+   같은 보험사·같은 종류의 이번 달 시책이 등록되는 순간 예상분은 자동으로 빠짐 */
+function carryIncentives(list, today){
+  const cur = today.slice(0, 7), prev = SAL.shiftMonth(cur, -1);
+  const lastDay = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
+  const curEnd = `${cur}-${String(lastDay(cur)).padStart(2, '0')}`;
+  const real = list.filter(x => x.active !== false);
+  const covers = (x) => x.period_from <= curEnd && x.period_to >= cur + '-01';
+  const key = (x) => `${x.insurer || ''}|${x.kind}|${((x.config || {}).kinds || ['damage']).join(',')}`;
+  const have = new Set(real.filter(covers).map(key));
+  const moveDay = (d) => { const day = Math.min(+d.slice(8, 10), lastDay(cur)); return `${cur}-${String(day).padStart(2, '0')}`; };
+  const est = [];
+  for (const x of real) {
+    if (x.kind === 'streak' || x.period_from.slice(0, 7) !== prev || x.period_to.slice(0, 7) !== prev || have.has(key(x))) continue;
+    const whole = x.period_from === prev + '-01' && +x.period_to.slice(8, 10) === lastDay(prev);
+    const cfg = { ...(x.config || {}) };
+    if (cfg.pay_month) cfg.pay_month = SAL.shiftMonth(cfg.pay_month, 1);
+    cfg.note = '이번 달 시책표 나오기 전 — 지난달 조건으로 예상' + (cfg.note ? ' · ' + cfg.note : '');
+    est.push({ ...x, id: 'est-' + x.id, est: true, name: x.name.replace(/\d{1,2}월/, `${+cur.slice(5)}월`) + ' (예상)',
+      period_from: whole ? cur + '-01' : moveDay(x.period_from), period_to: whole ? curEnd : moveDay(x.period_to), config: cfg });
+  }
+  return real.concat(est);
+}
 function renderIncentives(){
   const box = $('incCard'); if (!box) return;
   const list = SAL.incentiveStatus(iso(new Date()));
@@ -1515,7 +1538,7 @@ function renderIncentives(){
         body = `<div class="t2">내 실적 <b>${man(r.amt)}</b>${(cfg.tiers || []).length ? '' : ` × ${cfg.rate}%`}${r.next ? ` · ${man(r.next.min)} 구간까지 <b>${man(r.next.min - r.amt)}</b> 남음 → ${man(r.next.pay)}` : (cfg.tiers || []).length ? ' · 최고 구간' : ''}</div>
           ${(cfg.tiers || []).length ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}`;
       }
-      return `<div class="exp-item" style="display:block"><div class="row-b"><div class="t1">${esc(x.name)} <span class="tag ${x.kind === 'w13' ? 't-warn' : x.kind === 'streak' ? 't-ok' : 't-sub'}">${INC_KIND[x.kind]}</span>${ended ? ' <span class="tag t-sub">마감</span>' : ''}</div><b style="white-space:nowrap">${won(r.pay)}</b></div>
+      return `<div class="exp-item" style="display:block"><div class="row-b"><div class="t1">${esc(x.name)} <span class="tag ${x.kind === 'w13' ? 't-warn' : x.kind === 'streak' ? 't-ok' : 't-sub'}">${INC_KIND[x.kind]}</span>${x.est ? ' <span class="tag t-warn">지난달 기준 예상</span>' : ''}${ended ? ' <span class="tag t-sub">마감</span>' : ''}</div><b style="white-space:nowrap">${won(r.pay)}</b></div>
         <div class="t2">${x.period_from.slice(5).replace('-', '.')} ~ ${x.period_to.slice(5).replace('-', '.')} · ${r.payMonth} 지급${cfg.note ? ' · ' + esc(cfg.note) : ''}</div>${body}</div>`; }).join('')}
     <div class="foot">에즈 동기화 계약으로 계산한 예상이에요. 실제 인정 실적·한도·환수는 보험사 기준을 따라요.</div></div>`;
 }
@@ -1667,7 +1690,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v3.9</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.0</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
