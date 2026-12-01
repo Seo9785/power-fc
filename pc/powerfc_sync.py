@@ -92,6 +92,10 @@ KIND = {"생보": "life", "장기": "damage", "자동차": "auto", "일반": "ge
 STATUS = {"해약": "해지"}
 
 
+# 보험사 이름 표기 통일 (총무 계정 표 기준) — 같은 계약이 두 번 들어가지 않게
+INS_ALIAS = {"KB생명": "KB라이프", "교보생명": "교보라이프", "NH농협생명": "농협생명"}
+
+
 def guess_kind(ins, prod):
     """계약종류 칸이 없을 때(총무 계정 표): 보험사 이름·상품명으로 추정"""
     if re.search(r"생명|라이프|카디프|연금보험|AIA|메트", ins or ""):
@@ -110,7 +114,7 @@ def build_rows(headers, rows, matcher=None, today=None):
     today = today or datetime.date.today()
     cur = today.strftime("%Y-%m")
     c = {k: col(headers, *v) for k, v in dict(
-        rec=("모집인", "사원명"), own=("담당 FC", "담당FC"), ins=("보험사", "제휴사"), no=("증권번호",), kind=("계약종류",),
+        rec=("모집인", "사원명"), emp=("사원번호",), own=("담당 FC", "담당FC"), ins=("보험사", "제휴사"), no=("증권번호",), kind=("계약종류",),
         prod=("보험상품", "상품명"), prem=("보험료",), canp=("CANP",), date=("계약일자", "계약일"), who=("계약자",),
         paid=("납입회차", "종납횟수"), last=("최종납일월", "최종납입월", "종납년월"), stat=("계약상태",), recv=("접수일",)).items()}
     # 총무 계정 표에는 계약종류·CANP·담당FC·접수일이 없음 → 종류는 보험사 이름으로 추정, 나머지는 서버에 있는 값 유지
@@ -121,7 +125,7 @@ def build_rows(headers, rows, matcher=None, today=None):
     out, seen, rate_used = [], set(), 0
     for r in rows:
         d = re.match(r"\d{4}-\d{2}-\d{2}", get(r, "date"))
-        no, ins = get(r, "no"), get(r, "ins")
+        no, ins = get(r, "no"), INS_ALIAS.get(get(r, "ins"), get(r, "ins"))
         if not d or not no or not ins or (ins, no) in seen:
             continue
         seen.add((ins, no))
@@ -147,7 +151,7 @@ def build_rows(headers, rows, matcher=None, today=None):
                         canp_source=src, canp_note=note, contract_date=d.group(0),
                         receipt_date=(recv.group(0) if recv else (None if c["recv"] is None else d.group(0))),
                         status=status, paid_count=to_int(get(r, "paid")), last_paid_month=last, unpaid_count=unpaid,
-                        recruiter=get(r, "rec"), owner=(get(r, "own") if c["own"] is not None else None), contractor=get(r, "who")))
+                        recruiter=get(r, "rec"), recruiter_emp=(get(r, "emp") or None), owner=(get(r, "own") if c["own"] is not None else None), contractor=get(r, "who")))
     return out, rate_used
 
 
