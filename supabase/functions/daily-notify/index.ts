@@ -246,6 +246,21 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const c = await config();
     const today = iso(kstNow());
+    if (body.action === "sync_alert") {   // 동기화 PC(az.py 자동): 에즈 로그인 풀림·동기화 실패 → 운영자·총무 폰으로
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await sb.auth.getUser(token);
+      if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
+      const { data: me } = await sb.from("profiles").select("id,is_owner,can_sync,active").eq("id", u.user.id).maybeSingle();
+      if (!(me?.active && (me.is_owner || me.can_sync))) return json({ error: "동기화 권한이 없어요" }, 403);
+      const { data: ppl } = await sb.from("profiles").select("id").eq("active", true).or("is_owner.eq.true,can_sync.eq.true");
+      const ids = (ppl || []).map((p: any) => p.id);
+      const login = body.kind === "login";
+      const msg = login
+        ? { title: "에즈 로그인이 풀렸어요", body: "동기화 PC에서 '5_에즈로그인' 실행 → 총무님 폰으로 온 인증번호 입력\n그 전까지 앱 계약 동기화가 멈춰요", url: APP, tag: "sync-login" }
+        : { title: "에즈 동기화 실패", body: String(body.detail || "동기화 PC의 out\\pf_error.txt 를 확인해 주세요").slice(0, 160), url: APP, tag: "sync-error" };
+      const r = await sendTo(ids, () => msg);
+      return json({ people: ids.length, ...r });
+    }
     if (body.action === "push_notice" || body.action === "push_happycall") {   // 앱: 공지·해피콜 알림 보내기 (권한 확인)
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);
