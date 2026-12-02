@@ -591,7 +591,7 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  box.innerHTML = `<div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
     <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
@@ -622,6 +622,7 @@ async function viewToday(){
       ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
         : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
+  if (edit) renderCarDue($('carToday'), true);
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
@@ -895,12 +896,82 @@ async function bindSeasonAdmin(){
 
 /* 도구: 보험사 전산 · (청구서·동의서는 다음 버전) */
 async function loadInsOverrides(){ if (S.insOv) return; const { data } = await sb.from('branch_settings').select('value').eq('key', 'insurer_links').maybeSingle(); S.insOv = (data && data.value) || {}; }
+/* ---------------- 다이렉트 자동차보험 ---------------- */
+const CAR_RE = /^https:\/\/azm\.kr\/[A-Za-z0-9_-]{2,40}$/;
+const normCar = (u) => { u = String(u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u.replace(/^http:\/\//i, 'https://').replace(/\/+$/, ''); };
+const fmtPhone = (p) => String(p || '').replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3');
+const kDate = (d) => { const x = new Date(d + 'T00:00:00'); return `${x.getMonth() + 1}월 ${x.getDate()}일`; };
+function carMsg(customer, renew){
+  const me = S.me;
+  return `안녕하세요${customer ? `, ${customer} 고객님` : ''}. ${me.name} 설계사입니다.
+${renew ? `자동차보험 갱신일(${kDate(renew)})이 다가와 안내드려요.` : '자동차보험 가입이나 갱신 준비하실 때 참고하시라고 안내드려요.'}
+아래 링크에서 여러 보험사의 다이렉트 자동차보험료를 비교해 보시고 바로 가입하실 수 있어요.
+👉 ${me.car_link}
+궁금하신 점은 언제든 편하게 연락 주세요.${me.phone ? ` (${fmtPhone(me.phone)})` : ''}`;
+}
+async function carSend(customer, policyId, renew){
+  if (!S.me.car_link){ toast('먼저 내 정보에서 다이렉트 자동차보험 내 주소를 등록해 주세요'); S.tab = 'more'; renderShell(); return false; }
+  const text = carMsg(customer, renew);
+  const copy = async () => { try { await navigator.clipboard.writeText(text); toast('안내 문구를 복사했어요. 카톡이나 문자에 붙여넣어 보내 주세요'); } catch (_) { prompt('아래 문구를 복사해서 보내 주세요', text); } };
+  try { if (navigator.share) await navigator.share({ text }); else await copy(); }
+  catch (e){ if (e && e.name === 'AbortError') return false; await copy(); }
+  await sb.from('car_sends').insert({ customer: customer || null, policy_id: policyId || null });
+  S.carDue = null; S.carHist = null;
+  return true;
+}
+async function loadCarDue(){
+  if (S.carDue && S.carDue.at > Date.now() - 60000) return S.carDue.rows;
+  const { data } = await sb.rpc('car_due', { p_member: S.me.id, p_days: 35 });
+  S.carDue = { at: Date.now(), rows: data || [] }; return S.carDue.rows;
+}
+async function renderCarDue(el, compact){
+  if (!el) return; const rows = await loadCarDue().catch(() => []);
+  if (!rows.length){ el.innerHTML = compact ? '' : '<div class="muted" style="margin-top:12px;font-size:12px">35일 안에 자동차보험 갱신이 다가오는 내 고객이 없어요.</div>'; return; }
+  const recent = (t) => t && (Date.now() - new Date(t)) < 60 * 864e5;
+  const left = rows.filter(r => !recent(r.last_sent)).length;
+  const list = rows.map(r => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><div><b>${esc(r.customer)}</b> <span class="tag ${r.days_left <= 7 ? 't-bad' : 't-warn'}">D-${r.days_left}</span>${recent(r.last_sent) ? ' <span class="tag t-ok">보냄</span>' : ''}
+      <div class="muted" style="font-size:12px">갱신 ${kDate(r.renew_on)} · ${esc(r.insurer || '')}</div></div>
+      <button class="btn small ${recent(r.last_sent) ? 'ghost' : ''}" data-car="${esc(r.policy_id)}">${recent(r.last_sent) ? '다시 보내기' : '안내 보내기'}</button></div>`).join('');
+  el.innerHTML = compact
+    ? `<div class="card" style="border-left:4px solid var(--warn)"><div class="row-b"><b>🚗 자동차보험 갱신 다가오는 고객 ${rows.length}명</b>${left ? `<span class="sub">안 보낸 ${left}명</span>` : ''}</div>${list}<div class="foot">버튼을 누르면 내 다이렉트 주소가 담긴 안내가 카톡·문자로 가요</div></div>`
+    : `<div style="margin-top:14px"><b>갱신 다가오는 고객</b> <span class="muted" style="font-size:12px">(35일 안 · ${rows.length}명)</span>${list}</div>`;
+  el.querySelectorAll('[data-car]').forEach(b => b.onclick = async () => {
+    const r = rows.find(x => x.policy_id === b.dataset.car);
+    if (await carSend(r.customer, r.policy_id, r.renew_on)) renderCarDue(el, compact);
+  });
+}
+async function renderCarTool(){
+  const box = $('carBox'); if (!box) return; const link = S.me.car_link;
+  box.innerHTML = `<div class="card"><h2>🚗 다이렉트 자동차보험 안내</h2>
+    ${!link ? `<div class="exp-note">에즈라이프 전산의 <b>내 고유 다이렉트 주소</b>를 내 정보에 한 번만 등록하면, 여기서 고객에게 바로 안내를 보낼 수 있어요.</div><button class="btn block" id="carGoMe" style="margin-top:10px">내 주소 등록하러 가기</button>`
+    : `<div class="muted" style="font-size:12px">내 주소 <a href="${esc(link)}" target="_blank" rel="noopener">${esc(link.replace('https://', ''))}</a> · 고객이 이 주소로 가입하면 내 실적으로 잡혀요</div>
+      <label>고객 이름 (선택)</label><input id="carCust" autocomplete="off" placeholder="예: 홍길동" />
+      <button class="btn block" id="carGo" style="margin-top:8px">카톡·문자로 안내 보내기</button>
+      <details style="margin-top:8px"><summary class="sub">보낼 문구 미리 보기</summary><div id="carPrev" style="white-space:pre-wrap;font-size:13px;margin-top:6px;background:var(--bg);padding:10px;border-radius:10px"></div></details>
+      <div id="carDueT"></div><div id="carHist"></div>`}</div>`;
+  if ($('carGoMe')) $('carGoMe').onclick = () => { S.tab = 'more'; renderShell(); };
+  if (!link) return;
+  const prev = () => { $('carPrev').textContent = carMsg($('carCust').value.trim()); };
+  prev(); $('carCust').oninput = prev;
+  $('carGo').onclick = async () => { const c = $('carCust').value.trim(); if (await carSend(c)){ $('carCust').value = ''; prev(); toast('보냈어요'); renderCarHist(); renderCarDue($('carDueT')); } };
+  renderCarDue($('carDueT')); renderCarHist();
+}
+async function renderCarHist(){
+  const el = $('carHist'); if (!el) return;
+  const { data } = await sb.from('car_sends').select('customer,sent_at').eq('member_id', S.me.id).order('sent_at', { ascending: false }).limit(5);
+  if (!data || !data.length) return (el.innerHTML = '');
+  const mon = new Date(); mon.setDate(1); mon.setHours(0, 0, 0, 0);
+  const { count } = await sb.from('car_sends').select('id', { count: 'exact', head: true }).eq('member_id', S.me.id).gte('sent_at', mon.toISOString());
+  el.innerHTML = `<div style="margin-top:14px"><b>최근 보낸 안내</b> <span class="muted" style="font-size:12px">이번 달 ${count || 0}건</span>
+    ${data.map(x => `<div class="row-b" style="padding:6px 0;font-size:13px"><span>${esc(x.customer || '(이름 없이 보냄)')}</span><span class="muted">${new Date(x.sent_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span></div>`).join('')}</div>`;
+}
+
 function viewTools(){
   if (!S.insOv){ loadInsOverrides().then(viewTools).catch(() => { S.insOv = {}; viewTools(); }); return; }
   const v = $('view'); S.insKind = S.insKind || 'all'; S.insQ = S.insQ || '';
   const list = (window.INSURERS || []).map(x => S.insOv[x[1]] ? [x[0], x[1], S.insOv[x[1]], x[3], 'fixed'] : x)
     .filter(x => (S.insKind === 'all' || x[0] === S.insKind) && (!S.insQ || x[1].toLowerCase().includes(S.insQ.toLowerCase())));
-  v.innerHTML = `<div class="card"><h2>보험사 전산 · 콜센터</h2>
+  v.innerHTML = `<div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
@@ -909,7 +980,7 @@ function viewTools(){
     <div id="healthBox"></div>
     <div id="claimBox"></div>
     <div class="card muted">보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>`;
-  renderClaims(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
+  renderCarTool(); renderClaims(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
   v.querySelectorAll('[data-insedit]').forEach(b => b.onclick = async () => {   // 운영자: 전산 주소 고치기 (지점 전체에 적용)
@@ -1636,7 +1707,7 @@ function bindCopy(){ const b = $('copyMvp'); if (b) b.onclick = async () => { tr
 /* ---------------- 공지·업데이트 ----------------
    패치노트(kind patch)는 새 버전을 처음 열 때 한 번 팝업 · 내 정보 › 공지·업데이트에 모두 모임
    운영자·지점장: 공지 쓰기 (대상: 전원 / SM·관리자 / 팀) + 폰 알림 */
-const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.2';
+const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.3';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 function noticeBody(n){
@@ -2326,6 +2397,10 @@ function viewMore(){
       <label>이름</label><input id="mName" value="${esc(S.me.name)}" />
       <label>휴대폰</label><input id="mPhone" value="${esc(S.me.phone || '')}" />
       <button class="btn block" id="saveMe">저장</button></div>
+    <div class="card"><h2>🚗 다이렉트 자동차보험 내 주소</h2>
+      <div class="muted" style="font-size:12px">에즈라이프 전산에 있는 <b>내 고유 주소</b>(azm.kr/…)를 붙여넣어 주세요. 고객이 이 주소로 가입해야 수수료가 나에게 잡혀요.</div>
+      <input id="carLink" inputmode="url" placeholder="https://azm.kr/xxxx" value="${esc(S.me.car_link || '')}" style="margin-top:8px" />
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" style="flex:2" id="carSave">저장</button>${S.me.car_link ? `<a class="btn ghost" style="flex:1;text-align:center" href="${esc(S.me.car_link)}" target="_blank" rel="noopener">열어 보기</a>` : ''}</div></div>
     <div class="card"><h2>비밀번호 바꾸기</h2><label>새 비밀번호 (8자 이상)</label><input id="np" type="password" autocomplete="new-password" />
       <button class="btn block" id="chgPw">바꾸기</button></div>
     <div id="pushCard"></div>
@@ -2334,6 +2409,13 @@ function viewMore(){
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
+  $('carSave').onclick = async () => {
+    const u = normCar($('carLink').value);
+    if (u && !CAR_RE.test(u)) return toast('에즈 다이렉트 주소(https://azm.kr/…)를 그대로 붙여넣어 주세요');
+    const { error } = await sb.from('profiles').update({ car_link: u || null }).eq('id', S.me.id);
+    if (error) return toast('저장 실패: ' + error.message);
+    toast(u ? '저장했어요. 도구 › 자동차보험 안내에서 보낼 수 있어요' : '주소를 지웠어요'); S.me.car_link = u || null; S.carDue = null; viewMore();
+  };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
   $('out').onclick = async () => { await sb.auth.signOut(); S.tab = 'home'; };
 }
