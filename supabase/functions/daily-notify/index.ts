@@ -40,13 +40,16 @@ type F = {
   y_ta_goal: number; y_ta_done: number; y_closed: boolean; y_logged: boolean; y_tasks_total: number; y_tasks_done: number;
   month_target: number; month_cnt: number; month_canp: number; month_days_left: number; month_days: number;
   conv_canp: number; conv_to: string; conv_days_left: number; w3_this: number; w3_streak: number; w3_days_left: number;
-  unpaid: number; lapse_soon: number;
+  unpaid: number; lapse_soon: number; hc_open?: number; hc_fix?: number; hc_deadline?: string | null;
 };
+// 마감 시각 (한국) 예: 12/11(금) 18시
+const kstLabel = (t?: string | null) => { if (!t) return ""; const d = new Date(new Date(t).getTime() + 9 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${DOW[d.getUTCDay()]}) ${d.getUTCHours()}시${d.getUTCMinutes() ? d.getUTCMinutes() + "분" : ""}`; };
 const CONV = 15500000;
 
 // ---- FC 영업방향: 오늘 집중할 것 (우선순위 순)
 function directions(f: F) {
   const out: { k: string; text: string; pri: number }[] = [];
+  if ((f.hc_open || 0) > 0) out.push({ k: "hc", pri: 99, text: `해피콜 미완료 ${f.hc_open}건${f.hc_fix ? ` (보완요청 ${f.hc_fix})` : ""} — 마감 ${kstLabel(f.hc_deadline)} 전에 고객께 안내` });
   if (f.lapse_soon > 0) out.push({ k: "lapse", pri: 100, text: `실효예정 ${f.lapse_soon}건 — 오전에 먼저 연락해서 납입 안내` });
   else if (f.unpaid > 0) out.push({ k: "unpaid", pri: 70, text: `미납 ${f.unpaid}건 — 실효 전에 연락` });
   if (f.w3_this < 3) {
@@ -77,6 +80,7 @@ function leadPoint(f: F) {
     if (f.y_ta_done < f.y_ta_goal) pts.push(`TA ${f.y_ta_done}/${f.y_ta_goal} 부족 — 통화 리스트 점검`);
     if (!f.y_closed) pts.push("마무리 체크 안 함");
   }
+  if ((f.hc_open || 0) > 0) pts.push(`해피콜 미완료 ${f.hc_open}건 확인`);
   if (f.lapse_soon > 0) pts.push(`실효예정 ${f.lapse_soon}건 연락 확인`);
   if (f.w3_streak > 0 && f.w3_this < 3 && f.w3_days_left <= 3) pts.push(`3W ${f.w3_streak}주 끊길 위험`);
   if (f.month_target > 0 && f.month_canp >= f.month_target) pts.push("이달 목표 달성 — 칭찬");
@@ -98,6 +102,8 @@ function morningMeeting(team: F[]) {
   if (w3risk.length) tips.push(`3W 이어가야 할 사람 ${w3risk.map(f => `${f.name}(${3 - f.w3_this}건)`).join(", ")} — 이번 주 약속 잡기`);
   if (taLow.length >= Math.max(2, Math.ceil(fcs.length / 2))) tips.push(`어제 TA 미달 ${taLow.length}명 — 조회 후 30분 함께 TA 타임`);
   if (noLog.length) tips.push(`어제 기록 안 한 사람 ${noLog.map(f => f.name).join(", ")} — 앱 쓰는 법 한 번 더`);
+  const hc = fcs.reduce((s, f) => s + (f.hc_open || 0), 0);
+  if (hc) tips.unshift(`해피콜 미완료 ${hc}건 (${fcs.filter(f => f.hc_open).map(f => f.name).join(", ")}) — 오늘 고객 안내 확인`);
   if (lapse) tips.push(`팀 실효예정 ${lapse}건 — 오전 중 연락 완료 목표`);
   if (best && best.y_ta_done > 0) tips.push(`어제 TA 1등 ${best.name} ${best.y_ta_done}통 — 칭찬하고 통화 노하우 1분 공유`);
   return tips.length ? tips.slice(0, 4) : ["팀 상황 무난 — 이번 주 목표와 오늘 할 일 확인"];
@@ -232,6 +238,39 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const c = await config();
     const today = iso(kstNow());
+    if (body.action === "push_notice" || body.action === "push_happycall") {   // 앱: 공지·해피콜 알림 보내기 (권한 확인)
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await sb.auth.getUser(token);
+      if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
+      const { data: me } = await sb.from("profiles").select("id,grade,is_owner,can_sync,active").eq("id", u.user.id).maybeSingle();
+      const isBm = !!(me?.active && (me.is_owner || me.grade === "BM")), canSync = !!(me?.active && (me.is_owner || me.can_sync));
+      const { data: ppl } = await sb.from("profiles").select("id,name,grade,team_id,is_owner,can_sync").eq("active", true);
+      const P = ppl || [];
+      if (body.action === "push_notice") {
+        if (!isBm) return json({ error: "운영자·지점장만 보낼 수 있어요" }, 403);
+        const { data: n } = await sb.from("notices").select("*").eq("id", body.notice_id).maybeSingle();
+        if (!n) return json({ error: "공지를 찾지 못했어요" }, 404);
+        const aud = String(n.audience || "all");
+        const ids = P.filter((p: any) => aud === "all" || p.is_owner || p.grade === "BM" || (aud === "managers" && (p.grade === "SM" || p.grade === "스태프" || p.can_sync))
+          || (aud.startsWith("team:") && p.team_id === aud.slice(5))).map((p: any) => p.id);
+        const first = String(n.body || "").split("\n").filter(Boolean).slice(0, 3).map((l: string) => l.replace(/^(NEW|UP|FIX)\s+/, "· ")).join("\n");
+        const r = await sendTo(ids, () => ({ title: (n.kind === "patch" ? `업데이트 ${n.version || ""} · ` : "공지 · ") + n.title, body: first || n.title, url: APP + "?notice=" + n.id, tag: "notice-" + n.id }));
+        await sb.from("notices").update({ pushed_at: new Date().toISOString() }).eq("id", n.id);
+        return json({ people: ids.length, ...r });
+      }
+      if (!(isBm || canSync)) return json({ error: "총무·운영자·지점장만 보낼 수 있어요" }, 403);
+      const { data: hcs } = await sb.from("happycalls").select("member_id,insurer,c_result,i_result,deadline").eq("status", "open").eq("insurer", body.insurer).not("member_id", "is", null);
+      const by: Record<string, any[]> = {}; (hcs || []).forEach((h: any) => (by[h.member_id] = by[h.member_id] || []).push(h));
+      const fcMsg = (id: string) => { const l = by[id]; if (!l) return null; const fix = l.filter((h: any) => /보완/.test(`${h.c_result}${h.i_result}`)).length; const dl = l.map((h: any) => h.deadline).filter(Boolean).sort()[0];
+        return { title: `${body.insurer} 해피콜 미완료 ${l.length}건`, body: `${fix ? `보완요청 ${fix}건 포함 · ` : ""}마감 ${kstLabel(dl)}\n계약관리 › 해피콜에서 확인하고, 안내 끝나면 '완료했어요'를 눌러 주세요`, url: APP + "?tab=work&wv=hc", tag: "hc-" + body.insurer };
+      };
+      // SM: 우리 팀 미완료 요약
+      const team: Record<string, number> = {}; Object.keys(by).forEach(id => { const t = P.find((p: any) => p.id === id)?.team_id; if (t) team[t] = (team[t] || 0) + by[id].length; });
+      const smMsg: Record<string, any> = {}; P.filter((p: any) => p.grade === "SM" && team[p.team_id]).forEach((p: any) => { smMsg[p.id] = { title: `우리 팀 ${body.insurer} 해피콜 미완료 ${team[p.team_id]}건`, body: "우리 팀 › 해피콜에서 팀원별로 확인할 수 있어요", url: APP + "?tab=manage&f=hc", tag: "hc-sm-" + body.insurer }; });
+      const r1 = await sendTo(Object.keys(by), fcMsg);
+      const r2 = await sendTo(Object.keys(smMsg).filter(id => !by[id]), id => smMsg[id]);
+      return json({ fc: Object.keys(by).length, sm: Object.keys(smMsg).length, ok: r1.ok + r2.ok, fail: r1.fail + r2.fail });
+    }
     if (body.action === "preview") {   // 앱: 로그인한 사람이 볼 수 있는 사람의 문구 미리보기
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);
