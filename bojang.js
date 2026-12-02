@@ -131,6 +131,7 @@
       const items = items0.map(t => ({ ...t, str: String(t.str).replace(/[\u0000￿]/g, '') })).filter(t => t.str.trim());
       const L = lines(items), first = (L[0] || {}).text || '';
       if (!out.name) { const m = L.map(l => l.text).join('\n').match(/(\S+)\s*고객님의/); if (m) out.name = m[1]; }
+      if (!out.birth) { const all = L.map(l => l.text).join(' '), b = all.match(/생일\s*(\d{4}\.\d{2}\.\d{2})/), g = all.match(/(남성|여성)\s*\/\s*(\d+)세/); if (b) out.birth = b[1]; if (g) out.gender = g[1]; }
       if (/^상품별 주요 정상 보장/.test(first)) {
         const head = L.find(l => /^상품명/.test(l.items[0].str) || l.items.some(t => t.str === '상품명'));
         const prem = L.find(l => l.items.some(t => t.str === '보험료' && t.x < 150));
@@ -201,7 +202,8 @@
       if (g('소액·유사암 진단비')) notes.push(`유사암 ${fmt(g('소액·유사암 진단비') / 10000)}`);
       if (/갱신/.test(c.name)) notes.push('갱신형');
       const count = d ? d.count : 0;
-      const con = { side: 'old', keep: true, ins, kind, product: productType(c.name), full: (d && d.product) || c.name, start: d ? d.date : '', cov,
+      const end = ((d && d.period) || '').split('~')[1];
+      const con = { side: 'old', keep: true, ins, kind, product: productType(c.name), full: (d && d.product) || c.name, start: d ? d.date : '', end: end ? end.trim() : '', renew: /갱신/.test(c.name), cov,
         premium: String(c.premium || (d && d.premium) || ''), term: count && count % 12 === 0 ? `${count / 12}년납` : (count ? `${count}회` : ''), note: notes.join(', ') };
       if (!Object.keys(cov).length) {   // 주요보장이 없어도 보유 계약은 모두 기재. 대표 보장 2개를 비고에
         const top = Object.entries(R).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k.replace(/\s+/g, ' ')} ${fmt(v / 10000)}`);
@@ -214,10 +216,49 @@
     return out;
   }
 
+
+  // ── 보장 진단 (상담 화면용) — 권장 기준은 지점 기본값, 바꾸려면 여기만 고치면 됨 (만원) ──
+  const BENCH = { surg: { b: 1000 }, hosp: { a: 3 }, cancer: { a: 10000 }, cancerSurg: { a: 1000, b: 5000 }, cancerHosp: { a: 10 }, brain: { a: 3000 }, heart: { a: 3000 }, silbi: 'have', driver: 'have' };
+  const benchText = (k) => { const b = BENCH[k]; if (!b) return ''; if (b === 'have') return '가입'; if (k === 'surg') return `5종 ${fmt(b.b)}`; if (b.b != null) return `${fmt(b.a)}/${fmt(b.b)}`; return fmt(b.a); };
+  function diagnose(cu, today) {
+    today = today || new Date().toISOString().slice(0, 10);
+    const list = (cu.contracts || []).filter(c => c.side === 'old');
+    const items = ITEMS.map(it => {
+      const t = sumItem(it, list), b = BENCH[it.k];
+      let status = 'info';
+      if (b === 'have') status = t.text ? 'ok' : 'none';
+      else if (b) {
+        const pairs = Object.entries(b);   // 모든 기준을 넘어야 충분
+        const vals = pairs.map(([s, v]) => [(t[s] || 0), v]);
+        status = vals.every(([x]) => !x) ? 'none' : vals.every(([x, v]) => x >= v) ? 'ok' : 'low';
+      }
+      return { item: it, now: t.text, rec: benchText(it.k), status, dup: !!t.dup };
+    });
+    const prem = list.reduce((s, c) => s + premOf(c), 0);
+    const renew = list.filter(c => c.renew || /갱신/.test(c.product || '')), renewSum = renew.reduce((s, c) => s + premOf(c), 0);
+    const noMain = list.filter(c => !ITEMS.some(it => cellText(it, (c.cov || {})[it.k]) && !(it.life && c.kind !== 'life'))), noMainSum = noMain.reduce((s, c) => s + premOf(c), 0);
+    const by = String(cu.birth || '').slice(0, 4) | 0;
+    const ended = list.filter(c => c.end && c.end.replace(/\./g, '-') < today);
+    const short = list.filter(c => c.end && !c.renew && !/갱신/.test(c.product || '') && !ended.includes(c) && by && (Number(c.end.slice(0, 4)) - by) < 80 && !/^9999/.test(c.end));
+    const types = {}; list.forEach(c => { const t = String(c.product || '').replace(/\(갱신\)/, ''); if (t) (types[t] = types[t] || []).push(c); });
+    const dups = Object.entries(types).filter(([t, cs]) => cs.length >= 2 && !/종합|건강|보장/.test(t)).map(([t, cs]) => ({ type: t, count: cs.length, sum: cs.reduce((s, c) => s + premOf(c), 0) }));
+    const tips = [];
+    const none = items.filter(x => x.status === 'none' && x.rec), low = items.filter(x => x.status === 'low');
+    if (none.length) tips.push(`비어 있는 보장: ${none.map(x => x.item.label).join(', ')}`);
+    if (low.length) tips.push(`권장보다 적은 보장: ${low.map(x => x.item.label).join(', ')}`);
+    if (renew.length) tips.push(`갱신형 ${renew.length}건 (월 ${won(renewSum)}원, 전체의 ${prem ? Math.round(renewSum / prem * 100) : 0}%). 갱신 때마다 보험료가 오를 수 있어요`);
+    if (short.length) tips.push(`80세 전에 보장이 끝나는 계약 ${short.length}건: ${short.map(c => `${c.ins} ${c.product}(${c.end.slice(0, 4)}년)`).join(', ')}`);
+    if (ended.length) tips.push(`보험기간이 이미 지난 계약 ${ended.length}건: ${ended.map(c => `${c.ins} ${c.product}`).join(', ')}. 유지 중인지 확인해 주세요`);
+    if (dups.length) tips.push(`비슷한 보험이 여러 개: ${dups.map(d => `${d.type} ${d.count}건(월 ${won(d.sum)}원)`).join(', ')}`);
+    if (noMain.length) tips.push(`9가지 주요보장이 없는 계약 ${noMain.length}건에 월 ${won(noMainSum)}원 (전체의 ${prem ? Math.round(noMainSum / prem * 100) : 0}%)`);
+    const silbi = items.find(x => x.item.k === 'silbi'); if (silbi && silbi.dup) tips.push(`실비가 여러 개예요 (${silbi.now}). 실비는 중복 보상이 안 돼요`);
+    return { items, prem, count: list.length, renew: renew.length, renewSum, noMain: noMain.length, noMainSum, short, ended, dups, tips, age: by ? Number(today.slice(0, 4)) - by : null };
+  }
+
   // "안성호" → "안 성 호"
   const spaced = (n) => String(n || '').trim().split('').join(' ');
   const colTitle = (c) => [c.ins || '', c.product || ''].filter(Boolean).join('\n');
   const signed = (n) => (n > 0 ? '+ ' : n < 0 ? '- ' : '') + won(Math.abs(n));
 
-  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, parseReport, insName, silbiGen };
+  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, parseReport, insName, silbiGen, diagnose, BENCH };
 })(typeof window !== 'undefined' ? window : globalThis);
