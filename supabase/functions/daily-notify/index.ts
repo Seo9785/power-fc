@@ -231,7 +231,10 @@ async function prepareTomorrow(day: string) {
   const all = await facts(day); const brief = null;   // 뉴스는 아침에 붙임
   const notes = all.map(f => { const m = fcMorning(f, brief); return { member_id: f.id, day, kind: "fc_morning", title: m.title, body: m.body, data: m.data }; });
   if (notes.length) await sb.from("daily_notes").upsert(notes);
-  const sms = all.filter(f => f.grade === "SM" && f.team_id);
+  // 팀원이 아직 없는 SM은 자기 자신을 리딩하는 요약이 되므로 보내지 않음 (베타: SM만 가입한 상태)
+  const sms = all.filter(f => f.grade === "SM" && f.team_id && all.some(x => x.team_id === f.team_id && x.id !== f.id));
+  const skip = all.filter(f => f.grade === "SM" && !sms.includes(f)).map(f => f.id);
+  if (skip.length) await sb.from("daily_notes").delete().eq("day", day).eq("kind", "sm_lead").in("member_id", skip);
   const smNotes = sms.map(sm => { const team = all.filter(f => f.team_id === sm.team_id); const m = smLead(sm, team, day); return { member_id: sm.id, day, kind: "sm_lead", title: m.title, body: m.body, data: m.data }; });
   if (smNotes.length) await sb.from("daily_notes").upsert(smNotes);
   return { all, smNotes };
