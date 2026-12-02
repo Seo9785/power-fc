@@ -1235,24 +1235,24 @@ const INFO_DEF = {
 편하실 때 연락 주세요!`,
   old: `안녕하세요 {서명}입니다.
 
-가입하신 지 10년이 넘은 보험은 요즘 의료 환경(비급여 치료, 간병, 통원 수술 등)과 보장이 맞지 않는 경우가 많아요.
+가입하신 지 3년이 넘으셨는데, 그사이 보험 상품과 의료 환경(실손 5세대, 간병·치매 보장, 통원 수술 등)이 많이 바뀌었어요.
 
-보험료는 그대로 두고 빠진 보장만 한번 확인해 드릴게요.
+지금 보장에서 빠진 부분은 없는지, 보험료는 적정한지 한번 점검해 드릴게요.
 5분이면 충분합니다. 편하실 때 연락 주세요!`,
 };
-const INFO_TOPICS = [['issue', '이번 주 이슈'], ['care', '간병인'], ['dementia', '치매·재가'], ['whole', '종신'], ['old', '10년+ 계약']];
+const INFO_TOPICS = [['issue', '이번 주 이슈'], ['care', '간병인'], ['dementia', '치매·재가'], ['whole', '종신'], ['old', '3년+ 계약']];
 const GAP_RE = { care: /간병|간호/, dementia: /치매|재가|요양|LTC/i, whole: /종신/ };
 const nmKey = (s) => String(s || '').replace(/\s/g, '');
 function customerGaps(P){
   const alive = P.filter(x => ['정상', '부활'].includes(x.status) && nmKey(x.contractor_name));
   const by = {}; alive.forEach(x => { const k = nmKey(x.contractor_name); (by[k] = by[k] || { name: x.contractor_name, pols: [] }).pols.push(x); });
-  const tenAgo = iso(addD(new Date(), -3652));
+  const oldCut = iso(addD(new Date(), -1096));   // 가입 3년 넘은 계약
   const custs = Object.values(by);
   const lack = (re) => custs.filter(c => !c.pols.some(x => re.test(x.product || '')));
   return {
     all: custs,
     care: lack(GAP_RE.care), dementia: lack(GAP_RE.dementia), whole: lack(GAP_RE.whole),
-    old: custs.filter(c => c.pols.some(x => x.contract_date && x.contract_date <= tenAgo)),
+    old: custs.filter(c => c.pols.some(x => x.contract_date && x.contract_date <= oldCut)),
   };
 }
 async function infoTpl(){
@@ -1291,7 +1291,7 @@ async function renderInfoToday(el){
   const P = await loadMyPols().catch(() => []); const G = customerGaps(P);
   const mk = weekKey(1); const sent = INFO_TOPICS.filter(([t]) => done[`${mk}:${t}`]).length;
   el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>📮 ${dow === 0 ? '내일(월) 정보전달 준비됐어요' : '월요일 정보전달'}</b>${dow === 1 ? `<span class="tag ${sent ? 't-ok' : 't-warn'}">${sent}/${INFO_TOPICS.length} 보냄</span>` : ''}</div>
-    <div class="foot" style="margin-top:4px">간병인 없는 고객 <b>${G.care.length}</b> · 치매·재가 없는 <b>${G.dementia.length}</b> · 종신 없는 <b>${G.whole.length}</b> · 10년+ 계약 <b>${G.old.length}</b> · 이번 주 이슈</div>
+    <div class="foot" style="margin-top:4px">간병인 없는 고객 <b>${G.care.length}</b> · 치매·재가 없는 <b>${G.dementia.length}</b> · 종신 없는 <b>${G.whole.length}</b> · 3년+ 계약 <b>${G.old.length}</b> · 이번 주 이슈</div>
     <button class="btn block" id="infoOpen" style="margin-top:8px">대상·문구 보기</button></div>`;
   $('infoOpen').onclick = () => infoSheet('mon', () => renderInfoToday(el));
 }
@@ -1311,7 +1311,7 @@ async function infoSheet(which, after){
     const sentNames = new Set((done[dk + ':names'] || []));
     d.querySelector('.nt-card').innerHTML = `<div class="row-b"><h2 style="margin:0">${isSat ? '📮 토요일 청구 정보전달' : '📮 월요일 정보전달'}</h2><button class="icon-btn" id="ifX" aria-label="닫기">${ic('x')}</button></div>
       ${isSat ? '' : `<div class="seg" style="margin-top:10px">${INFO_TOPICS.map(([k, l]) => `<button data-it="${k}" class="${topic === k ? 'on' : ''}">${l}${k !== 'issue' ? ` ${G[k].length}` : ''}${done[`${weekKey(1)}:${k}`] ? ' ✓' : ''}</button>`).join('')}</div>`}
-      <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 10년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
+      <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 3년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
       <label style="margin-top:10px">서명</label><input id="ifSign" value="${esc(infoSign(T))}" placeholder="예: 서정원 부지점장" />
       <label>보낼 문구</label><textarea id="ifMsg" rows="12" style="font-size:13px;line-height:1.55">${esc(msg)}</textarea>
       ${topic === 'issue' && issues.length > 3 ? `<details style="margin-top:6px"><summary class="sub">다른 소식 ${issues.length - 3}개 더 보기</summary>${issues.slice(3).map(it => `<div style="font-size:12px;padding:4px 0">· ${esc(it.title)}</div>`).join('')}</details>` : ''}
