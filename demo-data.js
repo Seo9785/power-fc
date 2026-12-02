@@ -61,7 +61,8 @@
   const today = day(0);
   const DB = {
     teams: [{ id: T1, name: '체험1팀' }, { id: T2, name: '체험2팀' }],
-    profiles: [me, ...mates],
+    profiles: [me, ...mates, ...(MODE_SM ? [{ id: 'demo-pend', name: '정신입', grade: 'FC', requested_grade: 'FC', team_id: T1, active: false, left_at: null, phone: '01000000000', created_at: day(0) }] : [])],
+    feedback: [],
     policies, leads, lead_logs,
     daily_plans: [{ member_id: ME, day: today, ta_goal: 20, ta_done: 7, tasks: [{ t: '한지민님 상담 자료 준비', d: true }, { t: '미납 고객 2명 연락', d: false }, { t: '토요일 청구 안내 보내기', d: false }], closed_at: null }],
     daily_notes: [{ member_id: ME, day: today, kind: 'fc_morning', title: '오늘의 영업방향', body: '', sent_at: nowIso(),
@@ -109,7 +110,7 @@
           if (i >= 0){ Object.assign(t[i], p); out.push(t[i]); continue; }
           if (op === 'insert' && table === 'leads' && p.ref && t.some(r => r.member_id === (p.member_id || ME) && r.ref === p.ref)) return { data: null, error: { message: '이미 담긴 고객이에요' } };
           const row = Object.assign({ id: nid(table), member_id: ME, created_at: nowIso(), updated_at: nowIso(), at: nowIso(), sent_at: nowIso() },
-            table === 'leads' ? { stage: 'new', calls: 0, source: '직접' } : {}, table === 'recruits' ? { stage: 'lead', owner_id: ME } : {}, p);
+            table === 'leads' ? { stage: 'new', calls: 0, source: '직접' } : {}, table === 'recruits' ? { stage: 'lead', owner_id: ME } : {}, table === 'feedback' ? { status: 'new' } : {}, p);
           t.push(row); out.push(row);
           if (table === 'lead_logs'){ const L = DB.leads.find(x => x.id === p.lead_id); if (L){ const ord = ['new', 'called', 'talked', 'appt', 'consult', 'won'];
             const nx = { call: 'called', noanswer: 'called', talk: 'talked', appt: 'appt', consult: 'consult', won: 'won', lost: 'lost' }[p.kind];

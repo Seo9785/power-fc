@@ -207,9 +207,10 @@ function tabs(){
 function renderShell(){
   const tb = $('tabbar'); tb.classList.remove('hidden');
   $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
-  $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderShell(); });
+  $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); S.tab = b.dataset.tab; renderShell(); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
-  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div></header><div id="view"></div>`;
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><button class="fb-top" id="fbTop" type="button">의견</button></header><div id="view"></div>`;
+  $('fbTop').onclick = () => fbSheet(screenLabel());
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
   if (S.tab === 'canp' && !isBranch() && S.me.can_sync && S.me.grade !== 'SM') return viewHub();   // 총무
   if (['manage', 'canp', 'team', 'branch'].includes(S.tab) && !(S.tab === 'canp' && !isBranch())){   // 예전 주소(?tab=manage)·알림 링크도 새 탭으로
@@ -592,7 +593,7 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `<div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  box.innerHTML = `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
     <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
@@ -623,7 +624,7 @@ async function viewToday(){
       ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
         : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
-  if (edit){ renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
+  if (edit){ renderPendToday($('pendToday')); renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
@@ -2499,7 +2500,7 @@ function bindCopy(){ const b = $('copyMvp'); if (b) b.onclick = async () => { tr
 /* ---------------- 공지·업데이트 ----------------
    패치노트(kind patch)는 새 버전을 처음 열 때 한 번 팝업 · 내 정보 › 공지·업데이트에 모두 모임
    운영자·지점장: 공지 쓰기 (대상: 전원 / SM·관리자 / 팀) + 폰 알림 */
-const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.6b';
+const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.7';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 function noticeBody(n){
@@ -2687,7 +2688,7 @@ async function hubHC(){
 function hubSecs(){
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
   if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
-    ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사']] : [])];
+    ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사'], ['feedback', '의견']] : [])];
   return [['lead', '리딩'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
@@ -2695,7 +2696,8 @@ async function viewHub(){
   if (!secs.some(([k]) => k === S.hubSec)) S.hubSec = secs[0][0];
   if (isBranch() && !S.leadTeam) S.leadTeam = S.me.team_id || S.teams[0]?.id;
   const rcNew = S.hubSec === 'recruit' ? 0 : await rcNewCount().catch(() => 0);
-  $('view').innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg" style="margin:0">${secs.map(([k, l]) => `<button data-hs="${k}" class="${S.hubSec === k ? 'on' : ''}">${l}${k === 'recruit' && rcNew ? ` <b style="color:var(--bad)">${rcNew}</b>` : ''}</button>`).join('')}</div></div><div id="hub"></div>`;
+  const fbNew = S.me.is_owner && S.hubSec !== 'feedback' ? await fbNewCount().catch(() => 0) : 0;
+  $('view').innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg" style="margin:0">${secs.map(([k, l]) => `<button data-hs="${k}" class="${S.hubSec === k ? 'on' : ''}">${l}${k === 'recruit' && rcNew ? ` <b style="color:var(--bad)">${rcNew}</b>` : ''}${k === 'feedback' && fbNew ? ` <b style="color:var(--bad)">${fbNew}</b>` : ''}</button>`).join('')}</div></div><div id="hub"></div>`;
   $('view').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => { S.hubSec = b.dataset.hs; viewHub(); });
   const hub = $('hub'), sec = S.hubSec;
   if (sec === 'lead' || sec === 'targets'){ hub.innerHTML = '<div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; return sec === 'lead' ? renderLead() : renderTargets(); }
@@ -2707,6 +2709,7 @@ async function viewHub(){
   if (sec === 'funnel') return hubFunnel();
   if (sec === 'recruit') return hubRecruit();
   if (sec === 'rookie') return hubRookie();
+  if (sec === 'feedback') return hubFeedback();
   return hubStatus();
 }
 function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
@@ -3213,7 +3216,7 @@ async function pushPrompt(){ // 알림 안 켠 사람에게 한 번 안내 (닫�
 
 function viewMore(){
   const v = $('view');
-  v.innerHTML = `<div id="noticeCard"></div><div class="card"><h2>내 정보</h2>
+  v.innerHTML = `<div id="noticeCard"></div><div id="fbCard"></div><div class="card"><h2>내 정보</h2>
       <label>이름</label><input id="mName" value="${esc(S.me.name)}" />
       <label>휴대폰</label><input id="mPhone" value="${esc(S.me.phone || '')}" />
       <button class="btn block" id="saveMe">저장</button></div>
@@ -3228,7 +3231,7 @@ function viewMore(){
     ${seasonAdminHtml()}
     ${installHint()}
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
-  bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs();
+  bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('carSave').onclick = async () => {
     const u = normCar($('carLink').value);
@@ -3239,6 +3242,89 @@ function viewMore(){
   };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
   $('out').onclick = async () => { await sb.auth.signOut(); S.tab = 'home'; };
+}
+
+/* ---------------- 의견 보내기 (베타) ----------------
+   어느 화면에서든 머리글 '의견' 버튼 → 지금 화면 이름이 같이 저장됨. 운영자는 지점 관리 › 의견에서 보고 '반영함' 처리 */
+const HV_L = { today: '오늘', cust: '고객', perf: '실적', pay: '급여' };
+const WV_L = { hc: '해피콜', todo: '할 일', all: '최근 계약', unpaid: '미납·실효예정', lapsed: '실효', silson: '실손 5세대', every: '전체' };
+function screenLabel(){
+  const t = S.tab;
+  if (t === 'home') return '홈 › ' + (HV_L[S.homeView || 'today'] || '오늘');
+  if (t === 'work') return '계약관리 › ' + (WV_L[S.workView || 'todo'] || '');
+  if (t === 'team' || t === 'branch'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return (t === 'team' ? '우리 팀' : '지점 관리') + (sec ? ' › ' + sec : ''); }
+  return ({ tools: '도구', rank: '랭킹', more: '내 정보', canp: '총무' })[t] || t;
+}
+const fbTime = (d) => { const x = new Date(d); return `${x.getMonth() + 1}.${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+const FB_SCREENS = ['홈 › 오늘', '홈 › 고객', '홈 › 실적', '홈 › 급여', '계약관리', '도구', '랭킹', '우리 팀', '내 정보', '알림', '설치·로그인', '기타'];
+function fbSheet(screen){
+  document.getElementById('ldSheet')?.remove();
+  const opts = [...new Set([screen, ...FB_SCREENS].filter(Boolean))];
+  const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">의견 보내기</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+    <div class="muted" style="font-size:13px;margin-top:4px">안 되는 것, 헷갈리는 것, 있었으면 하는 기능 — 한 줄도 좋아요. 서정원 부지점장에게 바로 가요.</div>
+    <label>어느 화면이에요?</label><select id="fbScr">${opts.map(o => `<option>${esc(o)}</option>`).join('')}</select>
+    <label>내용 *</label><textarea id="fbBody" rows="5" maxlength="2000" placeholder="예: 고객 탭에서 주소록 가져오기를 누르면 아무것도 안 떠요"></textarea>
+    <button class="btn block" id="fbSend" style="margin-top:12px">보내기</button></div>`;
+  document.body.appendChild(d);
+  const close = () => d.remove(); $('ldX').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
+  setTimeout(() => $('fbBody')?.focus(), 50);
+  $('fbSend').onclick = async () => {
+    const body = $('fbBody').value.trim(); if (!body) return toast('내용을 적어 주세요');
+    $('fbSend').disabled = true;
+    const { error } = await sb.from('feedback').insert({ body, screen: $('fbScr').value, app_ver: APP_VER, ua: navigator.userAgent.slice(0, 200) });
+    $('fbSend').disabled = false;
+    if (error) return toast('보내기 실패: ' + error.message);
+    toast('보냈어요! 확인하고 고칠게요'); close(); if (S.tab === 'more') renderFbCard();
+  };
+}
+async function renderFbCard(){
+  const el = $('fbCard'); if (!el) return;
+  const { data } = await sb.from('feedback').select('id,body,screen,status,reply,created_at').eq('member_id', S.me.id).order('created_at', { ascending: false }).limit(3);
+  const mine = data || [];
+  el.innerHTML = `<div class="card"><h2>💬 의견 보내기</h2>
+    <div class="muted" style="font-size:13px">베타 기간이에요. 불편한 점은 어느 화면에서든 위쪽 <b>'의견'</b> 버튼이나 여기서 보내 주세요.</div>
+    <button class="btn block" id="fbGo" style="margin-top:10px">의견 보내기</button>
+    ${mine.map(x => `<div class="exp-item" style="display:block;margin-top:8px"><div class="row-b"><span class="sub">${esc(x.screen || '')} · ${fbTime(x.created_at).split(' ')[0]}</span><span class="tag ${x.status === 'done' ? 't-ok' : 't-sub'}">${x.status === 'done' ? '반영됨' : '확인 중'}</span></div>
+      <div style="font-size:13px;margin-top:2px;white-space:pre-line">${esc(x.body.slice(0, 120))}</div>${x.reply ? `<div class="muted" style="font-size:12.5px;margin-top:4px">↳ ${esc(x.reply)}</div>` : ''}</div>`).join('')}</div>`;
+  $('fbGo').onclick = () => fbSheet(S.prevScreen || '');
+}
+async function fbNewCount(){ const { count } = await sb.from('feedback').select('id', { count: 'exact', head: true }).eq('status', 'new'); return count || 0; }
+async function hubFeedback(){
+  const h = $('hub'); if (!h) return;
+  S.fbF = S.fbF || 'new';
+  h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const [{ data, error }, { data: ppl }] = await Promise.all([
+    sb.from('feedback').select('*').order('created_at', { ascending: false }).limit(300),
+    sb.from('profiles').select('id,name,grade,team_id')]);
+  if (error) return (h.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+  const P = Object.fromEntries((ppl || []).map(p => [p.id, p]));
+  const all = data || [], rows = all.filter(x => S.fbF === 'all' || x.status === S.fbF);
+  const tn = (id) => S.teams.find(t => t.id === id)?.name || '';
+  h.innerHTML = `<div class="card"><div class="seg">${[['new', `새 의견 ${all.filter(x => x.status === 'new').length}`], ['done', '반영함'], ['all', '전체']].map(([k, l]) => `<button data-fbf="${k}" class="${S.fbF === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="muted">앱 머리글 '의견' 버튼과 내 정보 › 의견 보내기로 들어온 것들이에요. 새 의견이 오면 폰 알림도 가요.</div></div>
+    ${rows.length ? rows.map(x => { const p = P[x.member_id] || {}; return `<div class="card" data-fb="${x.id}"><div class="row-b"><b>${esc(p.name || '?')} <span class="sub">${esc(p.grade || '')} · ${esc(tn(p.team_id))}</span></b><span class="sub">${fbTime(x.created_at)}</span></div>
+      <div class="sub" style="margin-top:2px">${esc(x.screen || '')}${x.app_ver ? ' · ' + esc(x.app_ver) : ''}</div>
+      <div style="margin-top:6px;white-space:pre-line">${esc(x.body)}</div>
+      ${x.status === 'done' ? `<div class="muted" style="margin-top:6px">✓ 반영함${x.reply ? ' — ' + esc(x.reply) : ''}</div>` : `<div style="display:flex;gap:6px;margin-top:8px"><input class="fbr" placeholder="답 (선택) — 보낸 사람 내 정보에 보여요" style="flex:1" /><button class="btn small" data-fbdone="1">반영함</button></div>`}</div>`; }).join('') : '<div class="card"><div class="empty">아직 없어요</div></div>'}`;
+  h.querySelectorAll('[data-fbf]').forEach(b => b.onclick = () => { S.fbF = b.dataset.fbf; hubFeedback(); });
+  h.querySelectorAll('[data-fbdone]').forEach(b => b.onclick = async () => {
+    const c = b.closest('[data-fb]'); const reply = c.querySelector('.fbr').value.trim() || null;
+    const { error } = await sb.from('feedback').update({ status: 'done', reply, done_at: new Date().toISOString() }).eq('id', c.dataset.fb);
+    if (error) return toast(error.message); toast('반영함으로 바꿨어요'); hubFeedback();
+  });
+}
+/* 오늘 화면: 가입 승인 대기 (SM은 우리 팀 FC, 지점장·운영자는 전체) */
+async function renderPendToday(el){
+  if (!el || !isManager()) return;
+  let q = sb.from('profiles').select('id,name,requested_grade,team_id').eq('active', false).is('left_at', null);
+  if (!isBranch()) q = q.eq('team_id', S.me.team_id);
+  const { data } = await q; const rows = (data || []).filter(x => isBranch() || (x.requested_grade || 'FC') === 'FC');
+  if (!rows.length) return (el.innerHTML = '');
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b>🙋 가입 승인 대기 ${rows.length}명</b><span class="tag t-sub">NEW</span></div>
+    <div class="foot">${esc(rows.slice(0, 4).map(x => x.name).join(', '))}${rows.length > 4 ? ` 외 ${rows.length - 4}명` : ''} — 승인해야 앱을 쓸 수 있어요</div>
+    <button class="btn block" id="goPend" style="margin-top:8px">승인하러 가기</button></div>`;
+  $('goPend').onclick = () => { S.tab = isBranch() ? 'branch' : 'team'; S.hubSec = 'people'; S.manageFilter = 'pending'; renderShell(); };
 }
 
 /* ---------------- 폰 설치 ---------------- */
