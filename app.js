@@ -83,10 +83,13 @@ async function route(){
   if (qs.get('tab')){ S.tab = qs.get('tab');
     if (qs.get('week')){ S.period = 'pick'; S.pick = { unit: 'week', date: qs.get('week'), from: qs.get('week'), to: qs.get('week') }; S.rankView = 'fc'; }
     if (qs.get('hv')) S.homeView = qs.get('hv');
+    if (qs.get('wv')) S.workView = qs.get('wv');
     if (qs.get('f')){ const f = qs.get('f'); S.hubSec = ['pending', 'active', 'left'].includes(f) ? 'people' : f; if (S.hubSec === 'people') S.manageFilter = f; }
     if (qs.get('month')){ S.period = 'pick'; S.pick = { unit: 'month', date: qs.get('month') + '-01', from: qs.get('month') + '-01', to: qs.get('month') + '-01' }; S.rankView = 'fc'; }
     history.replaceState(null, '', location.pathname); }
+  const nid = qs.get('notice'); if (nid && !qs.get('tab')) history.replaceState(null, '', location.pathname);
   renderShell();
+  noticeBoot(nid).catch(() => {});
 }
 
 /* ---------------- 로그인 · 가입 ---------------- */
@@ -197,7 +200,7 @@ function tabs(){
   const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
   else if (S.me && S.me.grade === 'SM') t.push(['team', ic('manage', 22), '우리 팀']);
-  if (S.me && S.me.can_sync && !isBranch()) t.push(['canp', ic('calc', 22), '시책·CANP']);   // 총무
+  if (S.me && S.me.can_sync && !isBranch()) t.push(['canp', ic('calc', 22), '총무']);   // 총무: 해피콜 · 시책·CANP
   t.push(['more', ic('more', 22), '내 정보']);
   return t;
 }
@@ -208,6 +211,7 @@ function renderShell(){
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div></header><div id="view"></div>`;
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
+  if (S.tab === 'canp' && !isBranch() && S.me.can_sync && S.me.grade !== 'SM') return viewHub();   // 총무
   if (['manage', 'canp', 'team', 'branch'].includes(S.tab) && !(S.tab === 'canp' && !isBranch())){   // 예전 주소(?tab=manage)·알림 링크도 새 탭으로
     if (S.tab === 'manage' && !S.hubSec) S.hubSec = 'people';
     if (S.tab === 'canp') S.hubSec = 'canp';
@@ -573,10 +577,11 @@ async function viewToday(){
   const me = who(), edit = mine();
   if (['BM', '스태프'].includes(me.grade)) return (box.innerHTML = `<div class="card"><div class="empty">하루 루틴은 FC·ASM·SM용이에요.<br>팀원 관리 → 리딩에서 팀별로 볼 수 있어요.</div></div>`);
   const today = iso(new Date()), tmr = iso(addD(new Date(), 1));
-  const [d, t, goal, note, brief] = await Promise.all([
+  const [d, t, goal, note, brief, hcs] = await Promise.all([
     loadDay(me.id, today), loadDay(me.id, tmr), loadGoal(me.id),
     sb.from('daily_notes').select('title,body,data,sent_at').eq('member_id', me.id).eq('day', today).eq('kind', 'fc_morning').maybeSingle().then(r => r.data),
     sb.from('daily_briefs').select('*').eq('day', today).maybeSingle().then(r => r.data),
+    sb.from('happycalls').select('id,insurer,deadline,c_result,i_result').eq('member_id', me.id).eq('status', 'open').order('deadline').then(r => r.data || []),
   ]);
   if (!$('todayView')) return;
   const G = d.ta_goal || goal.ta || TA_DEFAULT;
@@ -585,7 +590,9 @@ async function viewToday(){
   const doneN = tasks.filter(x => x.d).length;
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
-  box.innerHTML = `
+  const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
+  box.innerHTML = `${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+      <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
     <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
@@ -615,6 +622,7 @@ async function viewToday(){
       ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
         : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
+  if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
   box.querySelectorAll('[data-ta]').forEach(b => b.onclick = async () => { d.ta_done = Math.max(0, (d.ta_done || 0) + Number(b.dataset.ta)); if (await save()) viewToday(); });
@@ -1358,12 +1366,13 @@ async function viewWork(){
   const bindMode = () => v.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => { S.workMode = b.dataset.wm; viewWork(); });
   const sbar = await subjBar(viewWork);
   const since = iso(addD(new Date(), -120));
-  const [pol, del] = await Promise.all([
+  const [pol, del, hcq] = await Promise.all([
     (async () => { const all = []; for (let i = 0; i < 20; i++){   // 계약이 1,000건 넘어도 전부 (1,000건씩)
       const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id')
         .or(`owner_id.eq.${who().id},recruiter_id.eq.${who().id}`).order('receipt_date', { ascending: false }).order('id').range(i * 1000, i * 1000 + 999);
       if (r.error) return r; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all, error: null }; })(),
     sb.from('deliveries').select('*').eq('member_id', who().id).not('policy_id', 'is', null),
+    sb.from('happycalls').select('*').eq('member_id', who().id).neq('status', 'cleared').order('deadline'),
   ]);
   if (pol.error){ v.innerHTML = `<div class="card"><div class="empty">불러오기 실패: ${esc(pol.error.message)}</div></div>`; return; }
   const P = pol.data || []; const D = Object.fromEntries((del.data || []).map(d => [d.policy_id, d]));
@@ -1376,20 +1385,24 @@ async function viewWork(){
   const todo = fresh.filter(x => pending(x).length);
   const lateCnt = fresh.filter(x => late(x).length).length;
   const every = P.slice().sort((a, b) => (b.contract_date || b.receipt_date || '').localeCompare(a.contract_date || a.receipt_date || ''));
-  const seg = [['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ['every', `전체 ${P.length}`]];
+  const HC = hcq?.data || []; const hcOpen = HC.filter(x => x.status === 'open').length;
+  if (S.workView === 'hc' && !HC.length) S.workView = 'todo';
+  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ['every', `전체 ${P.length}`]];
   const list = S.workView === 'todo' ? todo : S.workView === 'all' ? fresh : S.workView === 'unpaid' ? unpaid : S.workView === 'lapsed' ? lapsed : every;
   v.innerHTML = modeSeg + sbar + `
     <div class="card" style="padding:10px 12px"><input id="wkQ" type="search" placeholder="계약자 · 피보험자 · 증권번호로 찾기" value="${esc(S.workQ || '')}" autocomplete="off" /></div>
     <div id="wkRes"></div><div id="wkMain">
     <div class="card"><div class="kpi"><div><b>${todo.length}</b><span>진행할 계약</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
     <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${S.workView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${list.length ? list.slice(0, S.workView === 'every' ? (S.workMore || 100) : 1000).map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : S.workView === 'every' ? `<div class="card">${polHead(x)}</div>` : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
-    ${S.workView === 'every' && list.length > (S.workMore || 100) ? `<button class="btn ghost block" id="wkMore">더 보기 (${list.length - (S.workMore || 100)}건)</button>` : ''}
+    ${S.workView === 'hc' ? `${HC[0]?.memo ? `<div class="card warn"><b>${esc(HC[0].insurer)} 안내</b><div class="foot" style="white-space:pre-line">${esc(HC[0].memo)}</div></div>` : ''}${HC.map(x => hcCard(x, { mark: mine() })).join('')}` : ''}
+    ${S.workView === 'hc' ? '' : list.length ? list.slice(0, S.workView === 'every' ? (S.workMore || 100) : 1000).map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : S.workView === 'every' ? `<div class="card">${polHead(x)}</div>` : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
+    ${S.workView !== 'hc' && S.workView === 'every' && list.length > (S.workMore || 100) ? `<button class="btn ghost block" id="wkMore">더 보기 (${list.length - (S.workMore || 100)}건)</button>` : ''}
     <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 항목을 누르면 오늘 날짜로 완료돼요(다시 누르면 취소).</div></div>`;
   { let t; const qi = $('wkQ'); qi.oninput = () => { S.workQ = qi.value; clearTimeout(t); t = setTimeout(() => workSearch(qi.value), 300); }; if (S.workQ) workSearch(S.workQ); }
   const mb = $('wkMore'); if (mb) mb.onclick = () => { S.workMore = (S.workMore || 100) + 200; viewWork(); };
   bindMode();
   v.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; viewWork(); });
+  bindHc(v, viewWork);
   v.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pid, b.dataset.step, D[b.dataset.pid]));
 }
 /* 실효·미납 모아보기 — SM: 우리 팀 / 지점장·운영자: 지점 전체 + 팀별 탭 */
@@ -1620,14 +1633,199 @@ function mvpHtml(rg, all){
 }
 function bindCopy(){ const b = $('copyMvp'); if (b) b.onclick = async () => { try { await navigator.clipboard.writeText($('mvpText').textContent); toast('복사했어요'); } catch { toast('길게 눌러 직접 복사해 주세요'); } }; }
 
+/* ---------------- 공지·업데이트 ----------------
+   패치노트(kind patch)는 새 버전을 처음 열 때 한 번 팝업 · 내 정보 › 공지·업데이트에 모두 모임
+   운영자·지점장: 공지 쓰기 (대상: 전원 / SM·관리자 / 팀) + 폰 알림 */
+const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.2';
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+function noticeBody(n){
+  return String(n.body || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(NEW|UP|FIX)\s+(.*)$/);
+    return m ? `<div class="nt-line"><span class="nt-b nt-${m[1].toLowerCase()}">${m[1]}</span><span>${esc(m[2])}</span></div>` : `<div class="nt-line"><span>${esc(l)}</span></div>`; }).join('');
+}
+function showNotice(n){
+  document.getElementById('ntModal')?.remove();
+  const d = document.createElement('div'); d.id = 'ntModal'; d.className = 'nt-wrap';
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="nt-top">${n.kind === 'patch' ? `<span class="nt-tag">UPDATE ${esc(n.version || '')}</span>` : '<span class="nt-tag nt-tag2">공지</span>'}<span class="sub">${esc(String(n.created_at || '').slice(0, 10).replace(/-/g, '.'))}</span></div>
+    <h2 style="margin:6px 0 14px">${esc(n.title)}</h2><div>${noticeBody(n)}</div>
+    ${n.link ? `<a class="btn ghost block" style="margin-top:14px;text-align:center" href="${esc(n.link)}" target="_blank" rel="noopener">자세히 보기</a>` : ''}
+    <button class="btn block" id="ntOk" style="margin-top:10px">확인</button></div>`;
+  document.body.appendChild(d);
+  const close = () => { if (n.kind === 'patch') lsSet(SEEN_KEY, n.id); d.remove(); };
+  $('ntOk').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
+}
+async function noticeBoot(openId){
+  if (openId){ const { data } = await sb.from('notices').select('*').eq('id', openId).maybeSingle(); if (data) return showNotice(data); }
+  const { data } = await sb.from('notices').select('*').eq('kind', 'patch').order('created_at', { ascending: false }).limit(1);
+  const n = data && data[0]; if (n && lsGet(SEEN_KEY) !== n.id) showNotice(n);
+}
+async function renderNoticeCard(){
+  const box = $('noticeCard'); if (!box) return;
+  const { data } = await sb.from('notices').select('*').order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(15);
+  if (!$('noticeCard')) return;
+  const list = data || []; const bm = isBranch();
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>공지·업데이트</h2><span class="sub">${list.length}개</span></div>
+    ${list.map(n => `<div class="exp-item" data-nt="${n.id}" style="cursor:pointer"><div><div class="t1">${n.pinned ? '📌 ' : ''}${esc(n.title)}</div><div class="t2">${n.kind === 'patch' ? `업데이트 ${esc(n.version || '')}` : '공지'} · ${esc(String(n.created_at).slice(5, 10).replace('-', '.'))}${bm ? ` · ${n.audience === 'all' ? '전원' : n.audience === 'managers' ? 'SM·관리자' : esc((S.teams.find(t => 'team:' + t.id === n.audience) || {}).name || '팀')}${n.pushed_at ? ' · 알림 보냄' : ''}` : ''}</div></div>
+      ${bm ? `<button class="icon-btn" data-ntdel="${n.id}" aria-label="삭제">${ic('x')}</button>` : ''}</div>`).join('') || '<div class="empty">아직 공지가 없어요.</div>'}
+    ${bm ? `<details style="margin-top:12px"><summary class="sub">새 공지 쓰기</summary>
+      <label>종류</label><select id="ntKind"><option value="notice">공지</option><option value="patch">업데이트(패치노트)</option></select>
+      <label>제목</label><input id="ntTitle" placeholder="예: 12월 위클리 시상 안내" />
+      <label>내용 <span class="sub">— 한 줄에 하나. NEW·UP·FIX 로 시작하면 배지가 붙어요</span></label><textarea id="ntBody" rows="5"></textarea>
+      <label>보여 줄 사람</label><select id="ntAud"><option value="all">전원</option><option value="managers">SM·관리자만</option>${S.teams.map(t => `<option value="team:${t.id}">${esc(t.name)}만</option>`).join('')}</select>
+      <label>링크 (선택)</label><input id="ntLink" placeholder="https://" />
+      <label class="switch-row" style="margin-top:10px"><span>폰 알림도 보내기</span><input type="checkbox" id="ntPush" checked /><i></i></label>
+      <button class="btn block" id="ntSave" style="margin-top:10px">올리기</button></details>` : ''}</div>`;
+  box.querySelectorAll('[data-nt]').forEach(el => el.onclick = (e) => { if (e.target.closest('[data-ntdel]')) return; const n = list.find(x => x.id === el.dataset.nt); if (n) showNotice(n); });
+  if (!bm) return;
+  box.querySelectorAll('[data-ntdel]').forEach(b => b.onclick = async () => { if (!confirm('이 공지를 지울까요?')) return; const { error } = await sb.from('notices').delete().eq('id', b.dataset.ntdel); if (error) return toast('삭제 실패: ' + error.message); toast('지웠어요'); renderNoticeCard(); });
+  $('ntSave').onclick = async () => {
+    const title = $('ntTitle').value.trim(), body = $('ntBody').value.trim(), link = $('ntLink').value.trim();
+    if (!title) return toast('제목을 적어 주세요'); if (link && !/^https?:\/\//.test(link)) return toast('링크는 https:// 로 시작해야 해요');
+    const kind = $('ntKind').value;
+    const { data: n, error } = await sb.from('notices').insert({ kind, version: kind === 'patch' ? APP_VER : null, title, body, link: link || null, audience: $('ntAud').value, author_id: S.me.id }).select().single();
+    if (error) return toast('저장 실패: ' + error.message);
+    if ($('ntPush').checked){
+      const { data: ss } = await sb.auth.getSession();
+      const r = await fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'push_notice', notice_id: n.id }) }).then(r => r.json()).catch(e => ({ error: e.message }));
+      toast(r.error ? '올렸어요 (알림 실패: ' + r.error + ')' : `올리고 ${r.ok || 0}개 폰에 알림을 보냈어요`);
+    } else toast('올렸어요');
+    renderNoticeCard();
+  };
+}
+
+/* ---------------- 해피콜(모니터링) 미완료 ----------------
+   총무: 보험사 리스트(엑셀 표)를 붙여넣거나 파일로 올림 → 증권번호로 FC 자동 배정 · 폰 알림
+   FC: 계약관리 › 해피콜에서 확인 → '완료했어요' / 다음 리스트에서 빠지면 '확인 끝'
+   SM: 우리 팀 › 해피콜에서 팀원별 진행 */
+const HC_ST = { open: ['미완료', 't-warn'], self_done: ['완료했어요 (확인 대기)', 't-sub'], cleared: ['확인 끝', 't-ok'] };
+const hcRes = (v) => { const s = String(v || '').trim(); if (!s) return ''; const c = /보완/.test(s) ? 'var(--bad)' : /미시도/.test(s) ? '#B7791F' : 'var(--sub)'; return `<b style="color:${c}">${esc(s)}</b>`; };
+const kDeadline = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]}) ${d.getHours()}시${d.getMinutes() ? d.getMinutes() + '분' : ''}`; };
+function hcCard(h, opts = {}){
+  const fix = /보완/.test(`${h.c_result}${h.i_result}`);
+  const late = h.status === 'open' && h.deadline && new Date(h.deadline) < new Date();
+  return `<div class="card" style="${fix && h.status === 'open' ? 'border-left:4px solid var(--bad);' : ''}">
+    <div class="row-b"><b>${esc(h.contractor || '-')}${h.insured && h.insured !== h.contractor ? ` <span class="sub">피 ${esc(h.insured)}</span>` : ''}</b><span class="tag ${HC_ST[h.status][1]}">${HC_ST[h.status][0]}</span></div>
+    <div class="muted" style="font-size:12px">${esc(h.insurer)} · ${esc(h.product || '')}${h.contract_date ? ' · 계약 ' + esc(h.contract_date.slice(2)) : ''}</div>
+    <div class="muted" style="font-size:12px">증권 <span style="user-select:all">${esc(h.policy_no)}</span>${h.app_no ? ` · 청약 ${esc(h.app_no)}` : ''}${opts.who ? ` · ${esc(opts.who)}` : ''}</div>
+    <div style="margin-top:6px;font-size:13px">계약자 ${hcRes(h.c_result) || '-'} · 피보험자 ${hcRes(h.i_result) || '-'}</div>
+    ${h.deadline && h.status !== 'cleared' ? `<div style="margin-top:4px;font-size:13px;${late ? 'color:var(--bad);font-weight:700' : ''}">마감 ${kDeadline(h.deadline)}${late ? ' · 지남' : ''}</div>` : ''}
+    ${fix && h.status === 'open' ? `<div class="foot">보완요청은 인콜·모바일·예약콜로만 가능해요. 보완 내용은 총무님께 확인해 주세요.</div>` : ''}
+    ${opts.mark && h.status !== 'cleared' ? `<button class="btn ${h.status === 'open' ? '' : 'ghost'} small" data-hcmark="${h.id}" data-done="${h.status === 'open' ? 1 : 0}" style="margin-top:10px">${h.status === 'open' ? '고객 안내 완료했어요' : '완료 취소'}</button>` : ''}
+    ${opts.assign && !h.member_id ? `<div style="display:flex;gap:6px;margin-top:8px"><select data-hcfor="${h.id}" style="flex:1"><option value="">FC 고르기 (리스트: ${esc(h.fc_name || '-')})</option>${(opts.people || []).map(p => `<option value="${p.id}">${esc(p.name)} ${esc(p.grade)}</option>`).join('')}</select><button class="btn small" data-hcassign="${h.id}">배정</button></div>` : ''}
+  </div>`;
+}
+function bindHc(root, reload){
+  root.querySelectorAll('[data-hcmark]').forEach(b => b.onclick = async () => {
+    const { error } = await sb.rpc('happycall_mark', { p_id: b.dataset.hcmark, p_done: b.dataset.done === '1' });
+    if (error) return toast(error.message); toast(b.dataset.done === '1' ? '완료로 표시했어요. 다음 리스트에서 빠지면 확인 끝이에요' : '미완료로 돌렸어요'); reload();
+  });
+  root.querySelectorAll('[data-hcassign]').forEach(b => b.onclick = async () => {
+    const sel = root.querySelector(`[data-hcfor="${b.dataset.hcassign}"]`); if (!sel.value) return toast('FC를 골라 주세요');
+    const { error } = await sb.rpc('happycall_assign', { p_id: b.dataset.hcassign, p_member: sel.value }); if (error) return toast(error.message); toast('배정했어요'); reload();
+  });
+}
+// 엑셀 표 → 행. 머리글 줄('증권번호'가 있는 줄)을 찾아 열 이름으로 맞춤
+function parseHcRows(grid){
+  const norm = (v) => String(v == null ? '' : v).replace(/\s/g, '');
+  const hi = grid.findIndex(r => r.some(c => norm(c).includes('증권번호'))); if (hi < 0) return { rows: [], error: "'증권번호' 머리글 줄을 못 찾았어요. 머리글까지 같이 복사해 주세요" };
+  const H = grid[hi].map(norm); const col = (f) => H.findIndex(f);
+  const C = { fc: col(h => /FC|모집/.test(h)), app_no: col(h => h.includes('청약서')), policy_no: col(h => h.includes('증권번호')), contract_date: col(h => h.includes('계약일')),
+    contractor: col(h => h === '계약자' || h === '계약자명'), insured: col(h => h === '피보험자' || h === '피보험자명'),
+    c_result: col(h => h.startsWith('계약자') && /모니터링|결과/.test(h)), i_result: col(h => h.startsWith('피보험자') && /모니터링|결과/.test(h)), product: col(h => h.includes('상품')) };
+  const g = (r, k) => C[k] >= 0 ? String(r[C[k]] == null ? '' : r[C[k]]).trim() : '';
+  const toDate = (s) => { const m = String(s).match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/); return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''; };
+  const rows = grid.slice(hi + 1).map(r => ({ fc_name: g(r, 'fc'), app_no: g(r, 'app_no'), policy_no: g(r, 'policy_no').replace(/\s/g, ''), contract_date: toDate(g(r, 'contract_date')),
+    contractor: g(r, 'contractor'), insured: g(r, 'insured'), c_result: g(r, 'c_result'), i_result: g(r, 'i_result'), product: g(r, 'product') })).filter(r => r.policy_no);
+  return { rows };
+}
+async function readHcFile(file){
+  if (/\.(csv|txt|tsv)$/i.test(file.name)){ const t = await file.text(); return t.split(/\r?\n/).map(l => l.split(l.includes('\t') ? '\t' : ',')); }
+  if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+  const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, dateNF: 'yyyy-mm-dd', defval: '' });
+}
+function hcUploadHtml(){
+  const ins = (window.INSURERS || []).map(x => x[1]);
+  const dl = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return iso(d) + 'T18:00'; })();
+  return `<div class="card"><div class="card-h"><h2>해피콜 미완료 리스트 올리기</h2><span class="sub">총무·운영자·지점장</span></div>
+    <label>보험사</label><input id="hcIns" list="hcInsList" value="${esc(S.hcIns || '미래에셋생명')}" /><datalist id="hcInsList">${ins.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <label>마감</label><input id="hcDl" type="datetime-local" value="${esc(S.hcDl || dl)}" />
+    <label>안내문 <span class="sub">— FC 화면에 같이 보여요</span></label><textarea id="hcMemo" rows="3" placeholder="예: 인콜(1588-0220) 17시까지 가능 / 보완요청 건은 인콜·모바일·예약콜만 가능">${esc(S.hcMemo || '')}</textarea>
+    <label>표 붙여넣기 <span class="sub">— 엑셀에서 머리글(모집FC·증권번호…)부터 끝까지 복사해서 붙여넣기</span></label><textarea id="hcPaste" rows="5" placeholder="모집FC	청약서번호	증권번호	계약일자	계약자	피보험자	계약자모니터링결과	피보험자모니터링결과	상품명"></textarea>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:8px"><span class="sub" style="flex:1">또는 엑셀·CSV 파일</span><input type="file" id="hcFile" accept=".xlsx,.xls,.csv,.txt" style="max-width:60%" /></div>
+    <label class="switch-row" style="margin-top:10px"><span>해당 FC와 SM에게 폰 알림 보내기</span><input type="checkbox" id="hcPush" checked /><i></i></label>
+    <button class="btn block" id="hcUp" style="margin-top:10px">올리기</button>
+    <div class="foot">같은 보험사 리스트를 다시 올리면, 이번 리스트에서 빠진 계약은 '확인 끝'으로 바뀌어요. 사진(캡처)은 읽을 수 없어서 엑셀 표나 파일로 올려 주세요.</div>
+    <div id="hcResult"></div></div>`;
+}
+function bindHcUpload(reload){
+  $('hcUp').onclick = async () => {
+    const insurer = $('hcIns').value.trim(), dlv = $('hcDl').value, memo = $('hcMemo').value.trim();
+    if (!insurer) return toast('보험사를 적어 주세요');
+    S.hcIns = insurer; S.hcDl = dlv; S.hcMemo = memo;
+    let grid = null;
+    try {
+      if ($('hcFile').files[0]) grid = await readHcFile($('hcFile').files[0]);
+      else if ($('hcPaste').value.trim()) grid = $('hcPaste').value.split(/\r?\n/).map(l => l.split('\t'));
+    } catch (e) { return toast('파일을 못 읽었어요: ' + e.message); }
+    if (!grid) return toast('표를 붙여넣거나 파일을 골라 주세요');
+    const { rows, error: pe } = parseHcRows(grid); if (pe) return toast(pe); if (!rows.length) return toast('증권번호가 있는 줄이 없어요');
+    if (!confirm(`${insurer} 해피콜 미완료 ${rows.length}건을 올릴까요?\n(지난 ${insurer} 리스트에서 빠진 건은 확인 끝으로 바뀌어요)`)) return;
+    $('hcUp').disabled = true;
+    const { data: r, error } = await sb.rpc('happycall_upload', { p_insurer: insurer, p_deadline: dlv ? new Date(dlv).toISOString() : null, p_memo: memo || null, p_rows: rows });
+    $('hcUp').disabled = false;
+    if (error) return toast('올리기 실패: ' + error.message);
+    let pushTxt = '';
+    if ($('hcPush').checked){
+      const { data: ss } = await sb.auth.getSession();
+      const p = await fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'push_happycall', insurer }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+      pushTxt = p.error ? ` · 알림 실패: ${esc(p.error)}` : ` · FC ${p.fc}명·SM ${p.sm}명에게 알림`;
+    }
+    $('hcPaste').value = ''; $('hcFile').value = '';
+    toast(`올렸어요 — 새로 ${r.new} · 계속 ${r.kept} · 확인 끝 ${r.cleared}`);
+    await reload();
+    const box = $('hcResult'); if (box) box.innerHTML = `<div class="note" style="margin-top:10px">${r.rows}건 올림 · 새로 ${r.new} · 계속 미완료 ${r.kept} · 확인 끝 ${r.cleared}${pushTxt}${r.unmatched.length ? `<br><b style="color:var(--bad)">FC를 못 찾은 ${r.unmatched.length}건</b>은 아래 목록에서 직접 배정해 주세요 (${r.unmatched.map(u => esc(u.fc_name || u.policy_no)).join(', ')})` : ''}</div>`;
+  };
+}
+// 우리 팀(SM) · 지점 관리 · 총무: 해피콜 목록
+async function hubHC(){
+  const h = $('hub'); if (!h) return;
+  const canUp = isBranch() || S.me.can_sync;
+  h.innerHTML = (canUp ? hcUploadHtml() : '') + '<div id="hcList"><div class="card"><div class="empty">불러오는 중…</div></div></div>';
+  const reload = async () => {
+    const since = new Date(Date.now() - 14 * 864e5).toISOString();
+    const [{ data, error }, people] = await Promise.all([
+      sb.from('happycalls').select('*').or(`status.neq.cleared,cleared_at.gte.${since}`).order('deadline').order('contract_date', { ascending: false }).limit(1000),
+      loadPeople().catch(() => []),
+    ]);
+    const L = $('hcList'); if (!L) return;
+    if (error) return (L.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+    const P = Object.fromEntries(people.map(p => [p.id, p]));
+    const rows = data || []; S.hcFilter = S.hcFilter || 'open';
+    const open = rows.filter(x => x.status === 'open'), selfd = rows.filter(x => x.status === 'self_done'), clr = rows.filter(x => x.status === 'cleared'), un = rows.filter(x => !x.member_id && x.status !== 'cleared');
+    const show = S.hcFilter === 'open' ? open : S.hcFilter === 'self' ? selfd : S.hcFilter === 'un' ? un : clr;
+    const groups = {}; show.forEach(x => { const p = P[x.member_id]; const k = x.member_id ? (p?.name || x.fc_name || '?') : '배정 안 됨'; (groups[k] = groups[k] || []).push(x); });
+    const keys = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
+    L.innerHTML = `<div class="card"><div class="kpi"><div><b style="color:${open.length ? 'var(--bad)' : 'inherit'}">${open.length}</b><span>미완료</span></div><div><b>${selfd.length}</b><span>완료(확인 대기)</span></div><div><b>${clr.length}</b><span>확인 끝 (2주)</span></div></div>
+        <div class="seg" style="margin-top:10px">${[['open', `미완료 ${open.length}`], ['self', `완료했어요 ${selfd.length}`], ['done', `확인 끝 ${clr.length}`], ...(un.length && canUp ? [['un', `배정 안 됨 ${un.length}`]] : [])].map(([k, l]) => `<button data-hf="${k}" class="${S.hcFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      ${keys.map(k => `<div class="card" style="padding-bottom:6px"><div class="card-h"><h2>${esc(k)}</h2><span class="sub">${groups[k].length}건${P[groups[k][0].member_id] ? ' · ' + esc((S.teams.find(t => t.id === P[groups[k][0].member_id].team_id) || {}).name || '') : ''}</span></div></div>
+        ${groups[k].map(x => hcCard(x, { mark: true, assign: canUp, people: people.filter(p => p.active !== false) })).join('')}`).join('') || '<div class="card"><div class="empty">해당하는 건이 없어요.</div></div>'}`;
+    L.querySelectorAll('[data-hf]').forEach(b => b.onclick = () => { S.hcFilter = b.dataset.hf; reload(); });
+    bindHc(L, reload);
+  };
+  if (canUp) bindHcUpload(reload);
+  return reload();
+}
+
 /* ---------------- 우리 팀 (SM) · 지점 관리 (지점장·운영자) ----------------
    SM: 리딩 · 팀 현황 · 실효·미납 · 유지율 · 팀원 목표 · 팀원(승인)
    지점장: 지점 현황 · 팀별 리딩 · 실효·미납 · 유지율 · 시책·CANP (인사는 운영자만)
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
-  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
+  if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
+  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사']] : [])];
-  return [['lead', '리딩'], ['status', '팀 현황'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['status', '팀 현황'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
@@ -1640,6 +1838,7 @@ async function viewHub(){
   if (sec === 'people'){ if (!['pending', 'active', 'left'].includes(S.manageFilter)) S.manageFilter = 'pending'; return viewManage(); }
   if (sec === 'canp') return viewCanp();
   if (sec === 'lapse') return hubLapse();
+  if (sec === 'hc') return hubHC();
   if (sec === 'ret') return hubRet();
   return hubStatus();
 }
@@ -2094,7 +2293,7 @@ async function pushPrompt(){ // 알림 안 켠 사람에게 한 번 안내 (닫�
 
 function viewMore(){
   const v = $('view');
-  v.innerHTML = `<div class="card"><h2>내 정보</h2>
+  v.innerHTML = `<div id="noticeCard"></div><div class="card"><h2>내 정보</h2>
       <label>이름</label><input id="mName" value="${esc(S.me.name)}" />
       <label>휴대폰</label><input id="mPhone" value="${esc(S.me.phone || '')}" />
       <button class="btn block" id="saveMe">저장</button></div>
@@ -2103,8 +2302,8 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v5.1</div></div>`;
-  bindSeasonAdmin(); renderPushCard();
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
+  bindSeasonAdmin(); renderPushCard(); renderNoticeCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
   $('out').onclick = async () => { await sb.auth.signOut(); S.tab = 'home'; };
