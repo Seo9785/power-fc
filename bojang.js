@@ -9,7 +9,7 @@
     { k: 'hosp', label: '일반입원', kind: 'amt', life: true, hint: '일당' },
     { k: 'cancer', label: '암진단비', kind: 'amt' },
     { k: 'cancerSurg', label: '암수술비/표적항암치료비', short: '암수술/표적항암', kind: 'pair', sub: ['수술비', '표적항암'] },
-    { k: 'cancerHosp', label: '암입원비', kind: 'pair', sub: ['일당', '추가'], hint: '일당' },
+    { k: 'cancerHosp', label: '암입원비', short: '암입원/통원', kind: 'pair', sub: ['입원', '통원'], hint: '입원' },
     { k: 'brain', label: '뇌혈관', kind: 'amt' },
     { k: 'heart', label: '허혈성', kind: 'amt' },
     { k: 'silbi', label: '실비', kind: 'gen' },
@@ -190,7 +190,7 @@
       }
       if (g('일반암 진단비')) cov.cancer = { a: m(g('일반암 진단비')) };
       if (g('암 수술비') || g('표적항암약물허가 치료비')) cov.cancerSurg = { a: m(g('암 수술비')), b: m(g('표적항암약물허가 치료비')) };
-      if (g('암 입원 일당(1일 이상)')) cov.cancerHosp = { a: m(g('암 입원 일당(1일 이상)')) };
+      if (g('암 입원 일당(1일 이상)') || g('암 통원비')) cov.cancerHosp = { a: m(g('암 입원 일당(1일 이상)')), b: m(g('암 통원비')) };   // 왼쪽 입원 / 오른쪽 통원
       if (g('뇌혈관질환 진단비')) cov.brain = { a: m(g('뇌혈관질환 진단비')) };
       if (g('허혈성심장질환 진단비')) cov.heart = { a: m(g('허혈성심장질환 진단비')) };
       if (g('질병 입원 의료비')) cov.silbi = { a: silbiGen(d && d.date) };
