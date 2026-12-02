@@ -309,8 +309,8 @@ async function renderConvYear(year){
 }
 async function viewHome(){
   S.homeView = S.homeView || 'today';
-  const top = () => `<div class="home-top"><div class="seg seg-pill">${[['today', '오늘'], ['perf', '실적'], ['pay', '급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <label class="switch-row"><span>예상 계약 포함</span><input type="checkbox" id="expSw" ${S.withExp ? 'checked' : ''} /><i></i></label></div>`;
+  const top = () => `<div class="home-top"><div class="seg seg-pill">${[['today', '오늘'], ['cust', '고객'], ['perf', '실적'], ['pay', '급여']].map(([k, l]) => `<button data-hv="${k}" class="${S.homeView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${['perf', 'pay'].includes(S.homeView) ? `<label class="switch-row"><span>예상 계약 포함</span><input type="checkbox" id="expSw" ${S.withExp ? 'checked' : ''} /><i></i></label>` : ''}</div>`;
   const bindTop = () => {
     document.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { S.homeView = b.dataset.hv; viewHome(); });
     const sw = $('expSw'); if (sw) sw.onchange = () => { S.withExp = sw.checked; SAL.useExpected(S.withExp); viewHome(); };
@@ -318,6 +318,7 @@ async function viewHome(){
   const sbar = await subjBar(viewHome);
   const top0 = top; const topF = () => sbar + top0();
   if (S.homeView === 'pay'){ $('view').innerHTML = topF() + '<div id="payView"></div>'; bindTop(); return viewSalary(); }
+  if (S.homeView === 'cust'){ $('view').innerHTML = topF() + '<div id="leadView"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; bindTop(); return viewLeads(); }
   if (S.homeView === 'today'){ $('view').innerHTML = topF() + '<div id="todayView"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; bindTop(); return viewToday(); }
   const v = $('view');
   v.innerHTML = topF() + `<div class="card"><div class="empty">불러오는 중…</div></div>`; bindTop();
@@ -591,7 +592,7 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `<div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  box.innerHTML = `<div id="leadToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
     <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
@@ -622,7 +623,7 @@ async function viewToday(){
       ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
         : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
-  if (edit) renderCarDue($('carToday'), true);
+  if (edit){ renderLeadToday($('leadToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
@@ -896,6 +897,256 @@ async function bindSeasonAdmin(){
 
 /* 도구: 보험사 전산 · (청구서·동의서는 다음 버전) */
 async function loadInsOverrides(){ if (S.insOv) return; const { data } = await sb.from('branch_settings').select('value').eq('key', 'insurer_links').maybeSingle(); S.insOv = (data && data.value) || {}; }
+/* ---------------- 공유 (카톡·문자) ---------------- */
+async function shareText(text){   // true = 보냈거나 복사함, false = 사용자가 취소
+  const copy = async () => { try { await navigator.clipboard.writeText(text); toast('안내 문구를 복사했어요. 카톡이나 문자에 붙여넣어 보내 주세요'); } catch (_) { prompt('아래 문구를 복사해서 보내 주세요', text); } };
+  try { if (navigator.share) await navigator.share({ text }); else await copy(); }
+  catch (e){ if (e && e.name === 'AbortError') return false; await copy(); }
+  return true;
+}
+
+/* ---------------- 가망고객 (leads) ----------------
+   등록 → 📞 전화(TA +1 · 기록) → 앱으로 돌아오면 결과(부재·통화·약속·상담·계약·종료) → 다음 연락일 */
+const LEAD_STAGES = [['new', '새 고객', 't-sub'], ['called', '연락 시도', 't-sub'], ['talked', '통화함', 't-warn'], ['appt', '약속', 't-ok'], ['consult', '상담', 't-ok'], ['won', '계약', 't-ok'], ['lost', '종료', 't-sub']];
+const stageOf = (k) => LEAD_STAGES.find(s => s[0] === k) || LEAD_STAGES[0];
+const LEAD_SRC = ['직접', '소개', '지인', '기존고객', '실손', '자동차', '누수담보', '개척', 'DB'];
+const LOG_KINDS = [['noanswer', '부재'], ['talk', '통화함'], ['appt', '약속 잡음'], ['consult', '상담함'], ['won', '계약!'], ['lost', '안 함'], ['msg', '문자·카톡'], ['memo', '메모만']];
+const LOG_LABEL = Object.fromEntries([['call', '📞 전화'], ...LOG_KINDS]);
+const telNo = (p) => String(p || '').replace(/[^0-9+]/g, '');
+const fmtAppt = (t) => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+const localDT = (t) => { const x = t ? new Date(t) : new Date(); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+async function addTA(n){ const d = await loadDay(S.me.id, iso(new Date())); d.ta_done = Math.max(0, (d.ta_done || 0) + n); return saveDay(d); }
+async function leadLog(id, kind, note){ const { error } = await sb.from('lead_logs').insert({ lead_id: id, kind, note: note || null }); if (error) toast('기록 실패: ' + error.message); return !error; }
+async function loadLeads(mid){
+  const all = []; for (let i = 0; i < 5; i++){ const r = await sb.from('leads').select('*').eq('member_id', mid).order('updated_at', { ascending: false }).range(i * 1000, i * 1000 + 999);
+    if (r.error){ toast('불러오기 실패: ' + r.error.message); break; } all.push(...r.data); if (r.data.length < 1000) break; }
+  return all;
+}
+async function leadUpsertRef(ref, row){   // 실손·자동차 등에서 담기 (같은 ref 는 하나만)
+  const { data: ex } = await sb.from('leads').select('*').eq('member_id', S.me.id).eq('ref', ref).maybeSingle();
+  if (ex) return ex;
+  const { data, error } = await sb.from('leads').insert(Object.assign({ ref }, row)).select().single();
+  if (error){ toast('담기 실패: ' + error.message); return null; } return data;
+}
+const leadDue = (x, today) => !['won', 'lost'].includes(x.stage) && ((x.next_at && x.next_at <= today) || (!x.next_at && !x.last_at) || (x.appt_at && iso(new Date(x.appt_at)) === today));
+function leadCard(x){
+  const st = stageOf(x.stage), today = iso(new Date());
+  const late = x.next_at && x.next_at < today && !['won', 'lost'].includes(x.stage);
+  return `<div class="card" style="padding:12px 14px"><div class="row-b" style="align-items:flex-start">
+    <div style="min-width:0;flex:1" data-lopen="${x.id}"><b>${esc(x.name)}</b> <span class="tag ${st[2]}">${st[1]}</span>${x.grade ? ` <span class="tag t-sub">${x.grade}</span>` : ''}
+      <div class="muted" style="font-size:12px;margin-top:2px">${esc(x.source)}${x.phone ? ' · ' + esc(fmtPhone(x.phone)) : ''}${x.calls ? ` · 전화 ${x.calls}회` : ''}${x.appt_at && ['appt', 'consult'].includes(x.stage) ? ` · <b style="color:var(--ok)">약속 ${fmtAppt(x.appt_at)}</b>` : ''}</div>
+      ${x.next_at && !['won', 'lost'].includes(x.stage) ? `<div style="font-size:12px;margin-top:2px;color:${late ? 'var(--bad)' : 'var(--sub)'}">다음 연락 ${kDate(x.next_at)}${late ? ' (지남)' : x.next_at === today ? ' (오늘)' : ''}</div>` : ''}
+      ${x.memo ? `<div class="muted" style="font-size:12px;margin-top:4px;white-space:pre-line;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(x.memo)}</div>` : ''}</div>
+    ${mine() ? `<div style="display:flex;gap:6px;flex-shrink:0;margin-left:8px">${x.phone ? `<a class="btn small" href="tel:${telNo(x.phone)}" data-call="${x.id}" aria-label="전화 걸기">${ic('phone', 16)}</a>` : ''}<button class="btn small ghost" data-lopen="${x.id}">기록</button></div>` : ''}</div></div>`;
+}
+function bindLeadCalls(root, after){
+  root.querySelectorAll('[data-call]').forEach(a => a.onclick = () => {   // 기본 동작(전화 앱 열기)은 그대로
+    const id = a.dataset.call; S.callPending = { id, at: Date.now(), after };
+    addTA(1).catch(() => {}); leadLog(id, 'call');
+    setTimeout(() => { if (S.callPending && S.callPending.id === id && document.visibilityState === 'visible' && Date.now() - S.callPending.at > 3500) leadSheet(id, after, true); }, 4000);
+  });
+  root.querySelectorAll('[data-lopen]').forEach(b => b.onclick = () => leadSheet(b.dataset.lopen, after, false));
+}
+document.addEventListener('visibilitychange', () => {   // 통화 끝나고 앱으로 돌아오면 결과 묻기
+  const p = S && S.callPending; if (!p || document.visibilityState !== 'visible') return;
+  if (Date.now() - p.at > 2500 && !document.getElementById('ldSheet')) leadSheet(p.id, p.after, true);
+});
+async function leadSheet(id, after, fromCall){
+  if (fromCall) S.callPending = null;
+  const [{ data: x }, { data: logs }] = await Promise.all([
+    sb.from('leads').select('*').eq('id', id).maybeSingle(),
+    sb.from('lead_logs').select('*').eq('lead_id', id).order('at', { ascending: false }).limit(30)]);
+  if (!x) return toast('고객을 찾을 수 없어요');
+  const edit = x.member_id === S.me.id;
+  document.getElementById('ldSheet')?.remove();
+  const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
+  const plus = (n) => iso(addD(new Date(), n));
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true">
+    <div class="row-b"><h2 style="margin:0">${esc(x.name)} <span class="tag ${stageOf(x.stage)[2]}">${stageOf(x.stage)[1]}</span></h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+    <div class="muted" style="font-size:12px;margin-top:2px">${esc(x.source)}${x.phone ? ' · ' + esc(fmtPhone(x.phone)) : ''} · 전화 ${x.calls}회</div>
+    ${edit ? `<div style="margin-top:14px"><b>${fromCall ? '통화 어떠셨어요?' : '기록 남기기'}</b>
+      <div class="seg" style="margin-top:8px" id="ldKinds">${LOG_KINDS.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join('')}</div>
+      <div id="ldApptW" class="hidden"><label>약속 일시</label><input type="datetime-local" id="ldAppt" value="${localDT(x.appt_at || addD(new Date(), 2))}" /></div>
+      <label>다음 연락일</label><input type="date" id="ldNext" value="${x.next_at || ''}" />
+      <div class="seg" style="margin-top:6px">${[['내일', 1], ['3일 뒤', 3], ['1주 뒤', 7], ['한 달 뒤', 30], ['없음', 0]].map(([l, n]) => `<button data-nx="${n}">${l}</button>`).join('')}</div>
+      <label>메모 (이번 연락)</label><textarea id="ldNote" rows="2" placeholder="예: 다음 주 화요일 퇴근 후 통화 원함"></textarea>
+      <button class="btn block" id="ldSave" style="margin-top:10px">저장</button></div>` : ''}
+    <details style="margin-top:14px" ${edit && !fromCall ? '' : ''}><summary class="sub">고객 정보${edit ? ' 고치기' : ''}</summary>
+      <label>이름</label><input id="ldName" value="${esc(x.name)}" ${edit ? '' : 'disabled'} />
+      <label>휴대폰</label><input id="ldPhone" inputmode="tel" value="${esc(x.phone || '')}" ${edit ? '' : 'disabled'} />
+      <div style="display:flex;gap:8px"><div style="flex:1"><label>경로</label><select id="ldSrc" ${edit ? '' : 'disabled'}>${[...new Set([x.source, ...LEAD_SRC])].map(s => `<option ${s === x.source ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+        <div style="flex:1"><label>등급</label><select id="ldGrade" ${edit ? '' : 'disabled'}>${['', 'A', 'B', 'C'].map(g => `<option value="${g}" ${g === (x.grade || '') ? 'selected' : ''}>${g || '-'}</option>`).join('')}</select></div></div>
+      <label>생일</label><input type="date" id="ldBday" value="${x.birthday || ''}" ${edit ? '' : 'disabled'} />
+      <label>고객 메모</label><textarea id="ldMemo" rows="3" ${edit ? '' : 'disabled'}>${esc(x.memo || '')}</textarea>
+      ${edit ? `<div style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost" style="flex:2" id="ldInfo">정보 저장</button><button class="btn ghost" style="flex:1;color:var(--bad)" id="ldDel">삭제</button></div>` : ''}</details>
+    <div style="margin-top:14px"><b>연락 기록</b>${(logs || []).length ? (logs || []).map(l => `<div class="row-b" style="padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><span>${LOG_LABEL[l.kind] || l.kind}${l.note ? ` <span class="muted">· ${esc(l.note)}</span>` : ''}</span><span class="muted" style="flex-shrink:0;margin-left:8px">${fmtAppt(l.at)}</span></div>`).join('') : '<div class="muted" style="font-size:13px;margin-top:6px">아직 기록이 없어요</div>'}</div></div>`;
+  document.body.appendChild(d);
+  const close = () => { d.remove(); };
+  $('ldX').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
+  const done = () => { close(); S.leadCache = null; if (typeof after === 'function') after(); };
+  if (!edit) return;
+  let kind = null;
+  const defNext = { noanswer: 1, talk: 7, appt: 0, consult: 7, won: 0, lost: 0, msg: 3, memo: null };
+  d.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    kind = kind === b.dataset.k ? null : b.dataset.k;
+    d.querySelectorAll('[data-k]').forEach(y => y.classList.toggle('on', y.dataset.k === kind));
+    $('ldApptW').classList.toggle('hidden', kind !== 'appt');
+    if (kind && defNext[kind] !== null) $('ldNext').value = defNext[kind] ? plus(defNext[kind]) : (kind === 'appt' ? $('ldAppt').value.slice(0, 10) : '');
+  });
+  d.querySelectorAll('[data-nx]').forEach(b => b.onclick = () => { const n = Number(b.dataset.nx); $('ldNext').value = n ? plus(n) : ''; });
+  $('ldSave').onclick = async () => {
+    const note = $('ldNote').value.trim();
+    if (!kind && !note) return toast('결과를 고르거나 메모를 적어 주세요');
+    const upd = { next_at: $('ldNext').value || null, updated_at: new Date().toISOString() };
+    if (kind === 'appt' && $('ldAppt').value) upd.appt_at = new Date($('ldAppt').value).toISOString();
+    const { error } = await sb.from('leads').update(upd).eq('id', x.id); if (error) return toast('저장 실패: ' + error.message);
+    if (!(await leadLog(x.id, kind || 'memo', note))) return;
+    toast(kind === 'won' ? '축하해요! 계약으로 옮겼어요 🎉' : '기록했어요'); done();
+  };
+  $('ldInfo').onclick = async () => {
+    const nm = $('ldName').value.trim(); if (!nm) return toast('이름을 넣어 주세요');
+    const { error } = await sb.from('leads').update({ name: nm, phone: telNo($('ldPhone').value) || null, source: $('ldSrc').value, grade: $('ldGrade').value || null,
+      birthday: $('ldBday').value || null, memo: $('ldMemo').value.trim() || null, updated_at: new Date().toISOString() }).eq('id', x.id);
+    if (error) return toast('저장 실패: ' + error.message); toast('저장했어요'); done();
+  };
+  $('ldDel').onclick = async () => { if (!confirm(`'${x.name}' 고객을 지울까요? 연락 기록도 함께 지워져요.`)) return;
+    const { error } = await sb.from('leads').delete().eq('id', x.id); if (error) return toast('삭제 실패: ' + error.message); toast('지웠어요'); done(); };
+}
+function leadAddSheet(after, pre){
+  pre = pre || {};
+  document.getElementById('ldSheet')?.remove();
+  const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">가망고객 추가</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+    <label>이름 *</label><input id="laName" autocomplete="off" value="${esc(pre.name || '')}" />
+    <label>휴대폰</label><input id="laPhone" inputmode="tel" autocomplete="off" placeholder="010-0000-0000" />
+    <div style="display:flex;gap:8px"><div style="flex:1"><label>경로</label><select id="laSrc">${LEAD_SRC.map(s => `<option ${s === (pre.source || '직접') ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div style="flex:1"><label>등급</label><select id="laGrade"><option value="">-</option><option>A</option><option>B</option><option>C</option></select></div></div>
+    <label>처음 연락일</label><input type="date" id="laNext" value="${iso(new Date())}" />
+    <label>메모</label><textarea id="laMemo" rows="2" placeholder="예: 김OO님 소개, 자녀 보험 관심">${esc(pre.memo || '')}</textarea>
+    <button class="btn block" id="laSave" style="margin-top:12px">추가</button></div>`;
+  document.body.appendChild(d);
+  const close = () => d.remove(); $('ldX').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
+  $('laName').focus();
+  $('laSave').onclick = async () => {
+    const nm = $('laName').value.trim(); if (!nm) return toast('이름을 넣어 주세요');
+    const { error } = await sb.from('leads').insert({ name: nm, phone: telNo($('laPhone').value) || null, source: $('laSrc').value, grade: $('laGrade').value || null,
+      next_at: $('laNext').value || null, memo: $('laMemo').value.trim() || null });
+    if (error) return toast('추가 실패: ' + error.message);
+    toast('추가했어요'); close(); if (typeof after === 'function') after();
+  };
+}
+async function viewLeads(){
+  const box = $('leadView'); if (!box) return; const edit = mine(), me = who();
+  const today = iso(new Date()), now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const [L, lg] = await Promise.all([loadLeads(me.id), sb.from('lead_logs').select('kind').eq('member_id', me.id).gte('at', m0).then(r => r.data || [])]);
+  if (!$('leadView')) return;
+  const cnt = (k) => lg.filter(x => x.kind === k).length;
+  const open = L.filter(x => !['won', 'lost'].includes(x.stage));
+  const due = open.filter(x => leadDue(x, today)).sort((a, b) => (a.next_at || '0').localeCompare(b.next_at || '0'));
+  const F = { due: ['오늘 연락', due], open: ['진행 중', open], appt: ['약속·상담', open.filter(x => ['appt', 'consult'].includes(x.stage)).sort((a, b) => (a.appt_at || '').localeCompare(b.appt_at || ''))],
+    won: ['계약', L.filter(x => x.stage === 'won')], lost: ['종료', L.filter(x => x.stage === 'lost')], all: ['전체', L] };
+  S.leadF = S.leadF || 'due'; if (!F[S.leadF]) S.leadF = 'due';
+  const q = (S.leadQ || '').trim().replace(/\s/g, '');
+  const list = q ? L.filter(x => `${x.name}${x.phone || ''}${x.memo || ''}${x.source}`.replace(/\s/g, '').includes(q)) : F[S.leadF][1];
+  const rate = (a, b) => b ? Math.round(a / b * 100) + '%' : '-';
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>${now.getMonth() + 1}월 가망고객 흐름</h2><span class="sub">진행 중 ${open.length}명</span></div>
+      <div class="funnel">${[['call', '전화'], ['talk', '통화'], ['appt', '약속'], ['consult', '상담'], ['won', '계약']].map(([k, l]) => `<div><b>${cnt(k)}</b><span>${l}</span></div>`).join('<i>›</i>')}</div>
+      <div class="foot">${cnt('call') ? `통화 연결 ${rate(cnt('talk'), cnt('call'))} · 약속 전환 ${rate(cnt('appt'), cnt('talk'))} · 계약 전환 ${rate(cnt('won'), cnt('consult') || cnt('appt'))}` : '고객 옆 📞를 누르면 전화가 걸리면서 오늘 TA도 +1 돼요'}</div></div>
+    <div class="card" style="padding:10px 12px;display:flex;gap:8px"><input id="ldQ" type="search" placeholder="이름·번호·메모로 찾기" value="${esc(S.leadQ || '')}" autocomplete="off" style="flex:1" />${edit ? '<button class="btn" id="ldAdd" style="flex-shrink:0">+ 고객</button>' : ''}</div>
+    ${q ? `<div class="muted" style="margin:0 4px 8px">'${esc(S.leadQ)}' 찾은 결과 ${list.length}명</div>` : `<div class="seg">${Object.entries(F).map(([k, [l, a]]) => `<button data-lf="${k}" class="${S.leadF === k ? 'on' : ''}">${l} ${a.length}</button>`).join('')}</div>`}
+    ${list.length ? list.slice(0, 300).map(leadCard).join('') + (list.length > 300 ? `<div class="muted" style="text-align:center">300명까지만 보여요. 검색해 주세요</div>` : '')
+      : `<div class="card"><div class="empty">${S.leadF === 'due' && !q ? '오늘 연락할 고객이 없어요' : '해당 고객이 없어요'}${edit && !L.length ? '<br><span class="sub">+ 고객으로 추가하거나, 계약관리 › 실손 5세대에서 담아 보세요</span>' : ''}</div></div>`}`;
+  box.querySelectorAll('[data-lf]').forEach(b => b.onclick = () => { S.leadF = b.dataset.lf; viewLeads(); });
+  const qi = $('ldQ'); qi.oninput = () => { S.leadQ = qi.value; clearTimeout(viewLeads._t); viewLeads._t = setTimeout(() => { viewLeads().then(() => { const n = $('ldQ'); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 250); };
+  if ($('ldAdd')) $('ldAdd').onclick = () => leadAddSheet(viewLeads);
+  bindLeadCalls(box, viewLeads);
+}
+async function renderLeadToday(el){
+  if (!el) return; const today = iso(new Date());
+  const { data } = await sb.from('leads').select('*').eq('member_id', S.me.id).not('stage', 'in', '(won,lost)').or(`next_at.lte.${today},next_at.is.null,appt_at.gte.${today}`).limit(500);
+  const rows = (data || []).filter(x => leadDue(x, today));
+  const appts = rows.filter(x => x.appt_at && iso(new Date(x.appt_at)) === today);
+  if (!rows.length){ el.innerHTML = ''; return; }
+  const top = rows.sort((a, b) => (b.appt_at ? 1 : 0) - (a.appt_at ? 1 : 0) || (a.next_at || '0').localeCompare(b.next_at || '0')).slice(0, 3);
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--navy)"><div class="row-b"><b>오늘 연락할 가망고객 ${rows.length}명</b>${appts.length ? `<span class="tag t-ok">오늘 약속 ${appts.length}</span>` : ''}</div>
+    ${top.map(x => `<div class="row-b" style="padding:8px 0;border-bottom:1px solid var(--line)"><div data-lopen="${x.id}" style="flex:1;min-width:0"><b>${esc(x.name)}</b> <span class="tag ${stageOf(x.stage)[2]}">${stageOf(x.stage)[1]}</span><div class="muted" style="font-size:12px">${esc(x.source)}${x.appt_at && iso(new Date(x.appt_at)) === today ? ` · 약속 ${fmtAppt(x.appt_at)}` : ''}</div></div>
+      ${x.phone ? `<a class="btn small" href="tel:${telNo(x.phone)}" data-call="${x.id}" aria-label="전화 걸기">${ic('phone', 16)}</a>` : `<button class="btn small ghost" data-lopen="${x.id}">기록</button>`}</div>`).join('')}
+    <button class="btn ghost block" id="goLeads" style="margin-top:10px">가망고객 모두 보기</button></div>`;
+  $('goLeads').onclick = () => { S.homeView = 'cust'; S.leadF = 'due'; viewHome(); };
+  bindLeadCalls(el, () => viewToday());
+}
+
+/* ---------------- 실손 5세대 전환 대상 ----------------
+   4세대(2021.7~2026.5.5 가입): 5년마다 재가입 → 재가입 시 5세대(2026.5.6 출시)로 바뀜
+   1·2세대 중 2013.3 이전 가입(재가입 조건 없음): 2026.11부터 5세대 계약전환 할인 */
+const SIL_RE = /실손|실비/;
+const silGen = (d) => !d ? 0 : d >= '2026-05-06' ? 5 : d >= '2021-07-01' ? 4 : d >= '2017-04-01' ? 3 : d >= '2009-10-01' ? 2 : 1;
+const addY = (d, n) => `${Number(d.slice(0, 4)) + n}${d.slice(4)}`;
+function silsonRows(P){
+  const today = iso(new Date()), out = [];
+  for (const x of P){
+    if (!SIL_RE.test(x.product || '') || !['정상', '부활'].includes(x.status) || !x.contract_date) continue;
+    const g = silGen(x.contract_date);
+    if (g === 4){ const r = addY(x.contract_date, 5); out.push({ x, g, rejoin: r, dl: daysBetween(today, r) }); }
+    else if (g <= 2 && x.contract_date < '2013-04-01') out.push({ x, g, rejoin: null, dl: null, old: true });
+  }
+  return out;
+}
+const silName = (x) => x.insured_name || x.contractor_name || '고객';
+const ym = (d) => `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월`;
+function silMsg(r){
+  const me = S.me, nm = silName(r.x);
+  const body = r.old ? `초기 실손에 가입하신 고객님께는 지난 11월부터 5세대 실손으로 계약을 바꾸시면 일정 기간 보험료를 할인해 드리는 제도가 시행되고 있어요.
+지금 실손을 그대로 두시는 게 나은지, 바꾸시는 게 나은지 고객님 병원 이용에 맞춰 비교해 드릴게요.`
+    : r.dl >= 0 ? `고객님의 실손보험이 ${ym(r.rejoin)}에 5년 재가입 시기를 맞아, 이후에는 5세대 실손 기준으로 바뀌게 돼요.
+5세대는 보험료가 낮아지는 대신 비중증 비급여(도수치료 등) 보장 기준이 달라져서, 지금 보장과 한번 비교해 보시면 좋겠습니다.`
+    : `고객님의 실손보험이 ${ym(r.rejoin)} 재가입으로 5세대 실손으로 바뀌었어요.
+보험료는 낮아졌지만 비중증 비급여(도수치료 등) 보장 기준이 달라져서, 달라진 부분을 한번 점검해 드리면 좋겠습니다.`;
+  return `안녕하세요, ${nm} 고객님. ${me.name} 설계사입니다.\n${body}\n편하실 때 5분만 시간 내주시면 정리해 드릴게요.${me.phone ? ` (${fmtPhone(me.phone)})` : ''}`;
+}
+async function silToLead(r){
+  const x = r.x;
+  return leadUpsertRef('silson:' + x.id, { name: silName(x), source: '실손', next_at: iso(new Date()),
+    memo: r.old ? `초기 실손(${x.contract_date.slice(0, 7)} 가입) · 5세대 계약전환 할인 안내 · ${x.insurer}` : `4세대 실손 재가입 ${r.rejoin} → 5세대 · ${x.insurer} ${x.product || ''}`.trim() });
+}
+function silCard(r){
+  const x = r.x, nm = silName(x);
+  const tag = r.old ? '<span class="tag t-warn">전환 할인 대상</span>' : r.dl >= 0 ? `<span class="tag ${r.dl <= 60 ? 't-bad' : 't-warn'}">재가입 D-${r.dl}</span>` : `<span class="tag t-sub">5세대로 바뀜 · ${-r.dl}일 전</span>`;
+  return `<div class="card" style="padding:12px 14px"><div class="row-b" style="align-items:flex-start"><div style="min-width:0;flex:1"><b>${esc(nm)}</b> ${tag}
+      <div class="muted" style="font-size:12px;margin-top:2px">${x.contractor_name && x.contractor_name !== nm ? `계약자 ${esc(x.contractor_name)} · ` : ''}${esc(x.insurer)} · ${x.contract_date.replace(/-/g, '.')} 가입${r.rejoin ? ` · 재가입 ${r.rejoin.replace(/-/g, '.')}` : ''}</div>
+      <div class="muted" style="font-size:12px">${esc(x.product || '')}${x.policy_no ? ` · ${esc(x.policy_no)}` : ''}</div></div>
+    ${mine() ? `<div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0;margin-left:8px"><button class="btn small" data-silsend="${x.id}">안내 보내기</button><button class="btn small ghost" data-sillead="${x.id}">가망고객에 담기</button></div>` : ''}</div></div>`;
+}
+function silsonHtml(rows){
+  S.silSub = S.silSub || 'soon';
+  const soon = rows.filter(r => !r.old && r.dl >= 0 && r.dl <= 180).sort((a, b) => a.dl - b.dl);
+  const passed = rows.filter(r => !r.old && r.dl < 0 && r.dl >= -365).sort((a, b) => b.dl - a.dl);
+  const later = rows.filter(r => !r.old && r.dl > 180);
+  const old = rows.filter(r => r.old);
+  const byYear = {}; later.forEach(r => { const y = r.rejoin.slice(0, 4); byYear[y] = (byYear[y] || 0) + 1; });
+  const subs = { soon: ['6개월 안 재가입', soon], passed: ['5세대로 바뀐 고객', passed], old: ['초기 실손 전환 할인', old] };
+  const cur = subs[S.silSub] ? S.silSub : 'soon';
+  return `<div class="card"><h2>실손 5세대 전환 안내</h2>
+      <div class="muted" style="font-size:12px;line-height:1.6">4세대 실손(2021.7~2026.5 가입)은 <b>5년마다 재가입</b>하고, 재가입하면 <b>5세대 실손</b>(2026.5.6 출시)으로 바뀌어요. 보험료는 낮아지지만 비중증 비급여 보장 기준이 달라져서 <b>보장 점검·보완 상담의 좋은 계기</b>예요.</div>
+      <div class="kpi" style="margin-top:10px"><div><b style="color:var(--bad)">${soon.length}</b><span>6개월 안</span></div><div><b>${passed.length}</b><span>최근 1년 바뀜</span></div><div><b>${later.length}</b><span>그 뒤</span></div></div>
+      ${Object.keys(byYear).length ? `<div class="foot">앞으로: ${Object.entries(byYear).sort().map(([y, n]) => `${y}년 ${n}건`).join(' · ')}</div>` : ''}
+      <div class="foot">계약 상품명에 '실손'이 들어간 단독 실손만 찾아요. 종합보험 안의 실손 특약은 빠질 수 있어요.</div></div>
+    <div class="seg">${Object.entries(subs).map(([k, [l, a]]) => `<button data-ss="${k}" class="${cur === k ? 'on' : ''}">${l} ${a.length}</button>`).join('')}</div>
+    ${subs[cur][1].length ? subs[cur][1].slice(0, 300).map(silCard).join('') : `<div class="card"><div class="empty">해당 고객이 없어요</div></div>`}`;
+}
+function bindSilson(root, rows, rerender){
+  root.querySelectorAll('[data-ss]').forEach(b => b.onclick = () => { S.silSub = b.dataset.ss; rerender(); });
+  const find = (id) => rows.find(r => r.x.id === id);
+  root.querySelectorAll('[data-silsend]').forEach(b => b.onclick = async () => {
+    const r = find(b.dataset.silsend); if (!(await shareText(silMsg(r)))) return;
+    const ld = await silToLead(r); if (ld) await leadLog(ld.id, 'msg', '실손 5세대 안내');
+    toast('보냈어요 · 가망고객에도 기록했어요');
+  });
+  root.querySelectorAll('[data-sillead]').forEach(b => b.onclick = async () => {
+    const ld = await silToLead(find(b.dataset.sillead)); if (ld){ toast(`${ld.name} 고객을 가망고객에 담았어요`); b.textContent = '담았어요 ✓'; b.disabled = true; }
+  });
+}
+
 /* ---------------- 다이렉트 자동차보험 ---------------- */
 const CAR_RE = /^https:\/\/azm\.kr\/[A-Za-z0-9_-]{2,40}$/;
 const normCar = (u) => { u = String(u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u.replace(/^http:\/\//i, 'https://').replace(/\/+$/, ''); };
@@ -912,9 +1163,7 @@ ${renew ? `자동차보험 갱신일(${kDate(renew)})이 다가와 안내드려�
 async function carSend(customer, policyId, renew){
   if (!S.me.car_link){ toast('먼저 내 정보에서 다이렉트 자동차보험 내 주소를 등록해 주세요'); S.tab = 'more'; renderShell(); return false; }
   const text = carMsg(customer, renew);
-  const copy = async () => { try { await navigator.clipboard.writeText(text); toast('안내 문구를 복사했어요. 카톡이나 문자에 붙여넣어 보내 주세요'); } catch (_) { prompt('아래 문구를 복사해서 보내 주세요', text); } };
-  try { if (navigator.share) await navigator.share({ text }); else await copy(); }
-  catch (e){ if (e && e.name === 'AbortError') return false; await copy(); }
+  if (!(await shareText(text))) return false;
   await sb.from('car_sends').insert({ customer: customer || null, policy_id: policyId || null });
   S.carDue = null; S.carHist = null;
   return true;
@@ -1458,7 +1707,9 @@ async function viewWork(){
   const every = P.slice().sort((a, b) => (b.contract_date || b.receipt_date || '').localeCompare(a.contract_date || a.receipt_date || ''));
   const HC = hcq?.data || []; const hcOpen = HC.filter(x => x.status === 'open').length;
   if (S.workView === 'hc' && !HC.length) S.workView = 'todo';
-  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ['every', `전체 ${P.length}`]];
+  const SIL = silsonRows(P); const silN = SIL.filter(r => r.old || (r.dl >= -365 && r.dl <= 180)).length;
+  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ...(SIL.length ? [['silson', `실손 5세대 ${silN}`]] : []), ['every', `전체 ${P.length}`]];
+  if (S.workView === 'silson' && !SIL.length) S.workView = 'todo';
   const list = S.workView === 'todo' ? todo : S.workView === 'all' ? fresh : S.workView === 'unpaid' ? unpaid : S.workView === 'lapsed' ? lapsed : every;
   v.innerHTML = modeSeg + sbar + `
     <div class="card" style="padding:10px 12px"><input id="wkQ" type="search" placeholder="계약자 · 피보험자 · 증권번호로 찾기" value="${esc(S.workQ || '')}" autocomplete="off" /></div>
@@ -1466,13 +1717,15 @@ async function viewWork(){
     <div class="card"><div class="kpi"><div><b>${todo.length}</b><span>진행할 계약</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
     <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${S.workView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${S.workView === 'hc' ? `${HC[0]?.memo ? `<div class="card warn"><b>${esc(HC[0].insurer)} 안내</b><div class="foot" style="white-space:pre-line">${esc(HC[0].memo)}</div></div>` : ''}${HC.map(x => hcCard(x, { mark: mine() })).join('')}` : ''}
-    ${S.workView === 'hc' ? '' : list.length ? list.slice(0, S.workView === 'every' ? (S.workMore || 100) : 1000).map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : S.workView === 'every' ? `<div class="card">${polHead(x)}</div>` : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
+    ${S.workView === 'silson' ? silsonHtml(SIL) : ''}
+    ${['hc', 'silson'].includes(S.workView) ? '' : list.length ? list.slice(0, S.workView === 'every' ? (S.workMore || 100) : 1000).map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : S.workView === 'every' ? `<div class="card">${polHead(x)}</div>` : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
     ${S.workView !== 'hc' && S.workView === 'every' && list.length > (S.workMore || 100) ? `<button class="btn ghost block" id="wkMore">더 보기 (${list.length - (S.workMore || 100)}건)</button>` : ''}
     <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 항목을 누르면 오늘 날짜로 완료돼요(다시 누르면 취소).</div></div>`;
   { let t; const qi = $('wkQ'); qi.oninput = () => { S.workQ = qi.value; clearTimeout(t); t = setTimeout(() => workSearch(qi.value), 300); }; if (S.workQ) workSearch(S.workQ); }
   const mb = $('wkMore'); if (mb) mb.onclick = () => { S.workMore = (S.workMore || 100) + 200; viewWork(); };
   bindMode();
   v.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; viewWork(); });
+  if (S.workView === 'silson') bindSilson(v, SIL, viewWork);
   bindHc(v, viewWork);
   v.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pid, b.dataset.step, D[b.dataset.pid]));
 }
@@ -1707,7 +1960,7 @@ function bindCopy(){ const b = $('copyMvp'); if (b) b.onclick = async () => { tr
 /* ---------------- 공지·업데이트 ----------------
    패치노트(kind patch)는 새 버전을 처음 열 때 한 번 팝업 · 내 정보 › 공지·업데이트에 모두 모임
    운영자·지점장: 공지 쓰기 (대상: 전원 / SM·관리자 / 팀) + 폰 알림 */
-const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.3';
+const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.4';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 function noticeBody(n){
@@ -1894,9 +2147,9 @@ async function hubHC(){
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
-  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
+  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사']] : [])];
-  return [['lead', '리딩'], ['status', '팀 현황'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['status', '팀 현황'], ['funnel', '가망고객'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
@@ -1911,6 +2164,7 @@ async function viewHub(){
   if (sec === 'lapse') return hubLapse();
   if (sec === 'hc') return hubHC();
   if (sec === 'ret') return hubRet();
+  if (sec === 'funnel') return hubFunnel();
   return hubStatus();
 }
 function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
@@ -1958,6 +2212,29 @@ async function hubStatus(){
         <div class="t2">${s.cnt}건 · 어제 기록 ${s.logged}/${s.n} · 마무리 ${s.closed}/${s.n} · 3W ${s.w3}명${s.lapse ? ` · <span style="color:var(--bad)">실효예정 ${s.lapse}</span>` : ''}</div></summary>
         <div style="margin-top:6px;padding-left:8px;border-left:3px solid var(--line2)">${by[t.id].slice().sort((a, b) => b.month_canp - a.month_canp).map(memberLine).join('')}</div></details>`).join('') || '<div class="empty">팀이 없어요.</div>'}</div>
     <div class="note">생보 · 정상+미결 · 접수일 기준. 기록·마무리는 '오늘' 화면의 하루 루틴이에요.</div>`;
+}
+async function hubFunnel(){
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  S.fnPer = S.fnPer || 'month';
+  const now = new Date(), from = S.fnPer === 'week' ? iso(addD(now, -6)) : S.fnPer === 'today' ? iso(now) : iso(new Date(now.getFullYear(), now.getMonth(), 1));
+  const { data, error } = await sb.rpc('lead_funnel', { p_from: from });
+  if (error) return (h.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+  if (!$('hub')) return;
+  let ppl = (data || []).filter(x => x.member_id !== S.me.id || !isBranch());
+  if (isBranch() && S.leadTeam) ppl = ppl.filter(x => x.team_id === S.leadTeam);
+  const T = ppl.reduce((a, x) => { ['calls', 'talks', 'appts', 'consults', 'wons', 'prospects'].forEach(k => a[k] += x[k] || 0); return a; }, { calls: 0, talks: 0, appts: 0, consults: 0, wons: 0, prospects: 0 });
+  const r = (a, b) => b ? Math.round(a / b * 100) + '%' : '-';
+  h.innerHTML = `<div class="seg">${[['today', '오늘'], ['week', '최근 7일'], ['month', '이번 달']].map(([k, l]) => `<button data-fp="${k}" class="${S.fnPer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${isBranch() ? `<div class="card" style="padding:10px 12px"><select id="fnTeam">${S.teams.map(t => `<option value="${t.id}" ${t.id === S.leadTeam ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}
+    <div class="card"><div class="card-h"><h2>${isBranch() ? '팀' : '우리 팀'} 가망고객 흐름</h2><span class="sub">진행 중 ${T.prospects}명</span></div>
+      <div class="funnel">${[['calls', '전화'], ['talks', '통화'], ['appts', '약속'], ['consults', '상담'], ['wons', '계약']].map(([k, l]) => `<div><b>${T[k]}</b><span>${l}</span></div>`).join('<i>›</i>')}</div>
+      <div class="foot">통화 연결 ${r(T.talks, T.calls)} · 약속 전환 ${r(T.appts, T.talks)} · FC가 앱에서 📞를 누르거나 결과를 남기면 집계돼요</div></div>
+    <div class="card"><div class="card-h"><h2>팀원별</h2><span class="sub">전화 많은 순</span></div>
+      ${ppl.length ? `<div class="scroll"><table><thead><tr><th>이름</th><th class="num">전화</th><th class="num">통화</th><th class="num">약속</th><th class="num">상담</th><th class="num">계약</th><th class="num">진행</th></tr></thead><tbody>
+        ${ppl.map(x => `<tr><td><b>${esc(x.name)}</b>${!x.calls && !x.talks ? ' <span class="tag t-bad">활동 없음</span>' : ''}</td><td class="num">${x.calls}</td><td class="num">${x.talks}</td><td class="num">${x.appts}</td><td class="num">${x.consults}</td><td class="num"><b>${x.wons}</b></td><td class="num">${x.prospects}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">팀원이 없어요</div>'}
+      <div class="foot">팀원 이름 옆 '누구 화면'에서 그 팀원의 홈 › 고객을 열면 고객별 기록을 볼 수 있어요</div></div>`;
+  h.querySelectorAll('[data-fp]').forEach(b => b.onclick = () => { S.fnPer = b.dataset.fp; hubFunnel(); });
+  if ($('fnTeam')) $('fnTeam').onchange = (e) => { S.leadTeam = e.target.value; hubFunnel(); };
 }
 async function hubRet(){
   const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
