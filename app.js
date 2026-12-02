@@ -1359,8 +1359,10 @@ async function viewWork(){
   const sbar = await subjBar(viewWork);
   const since = iso(addD(new Date(), -120));
   const [pol, del] = await Promise.all([
-    sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id')
-      .or(`owner_id.eq.${who().id},recruiter_id.eq.${who().id}`).order('receipt_date', { ascending: false }).limit(1000),
+    (async () => { const all = []; for (let i = 0; i < 20; i++){   // 계약이 1,000건 넘어도 전부 (1,000건씩)
+      const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id')
+        .or(`owner_id.eq.${who().id},recruiter_id.eq.${who().id}`).order('receipt_date', { ascending: false }).order('id').range(i * 1000, i * 1000 + 999);
+      if (r.error) return r; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all, error: null }; })(),
     sb.from('deliveries').select('*').eq('member_id', who().id).not('policy_id', 'is', null),
   ]);
   if (pol.error){ v.innerHTML = `<div class="card"><div class="empty">불러오기 실패: ${esc(pol.error.message)}</div></div>`; return; }
