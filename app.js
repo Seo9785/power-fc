@@ -194,7 +194,7 @@ const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 const isBranch = () => S.me && (S.me.is_owner || S.me.grade === 'BM');   // 지점 관리 탭 (운영자·지점장)
 function tabs(){
-  const t = [['home', ic('home', 22), '내 업적'], ['work', ic('work', 22), '계약'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
+  const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
   else if (S.me && S.me.grade === 'SM') t.push(['team', ic('manage', 22), '우리 팀']);
   if (S.me && S.me.can_sync && !isBranch()) t.push(['canp', ic('calc', 22), '시책·CANP']);   // 총무
@@ -859,7 +859,7 @@ function seasonAdminHtml(){
     <label>단계 (한 줄에 하나: 이름, CANP, CMIP, 건수, 시상)</label>
     <textarea id="seTiers" rows="5" placeholder="예)\n1단계, 6000000, 1500000, , 상금 50만\n2단계, 10000000, 2500000, , 해외연수\n금액은 숫자만, 없는 칸은 비워 두세요"></textarea>
     <button class="btn block" id="seSave">기준안 저장</button>
-    <div class="muted" style="margin-top:6px">저장하면 기간 시작 45일 전부터 모든 FC의 '내 업적'에 목표와 남은 금액이 떠요.</div></div>`;
+    <div class="muted" style="margin-top:6px">저장하면 기간 시작 45일 전부터 모든 FC의 '홈' 화면에 목표와 남은 금액이 떠요.</div></div>`;
 }
 function parseTiers(txt){
   return txt.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
@@ -1373,13 +1373,19 @@ async function viewWork(){
   const late = (x) => pending(x).filter(s => s.due && daysBetween(x.contract_date || x.receipt_date, today) > s.due);
   const todo = fresh.filter(x => pending(x).length);
   const lateCnt = fresh.filter(x => late(x).length).length;
-  const seg = [['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`]];
-  const list = S.workView === 'todo' ? todo : S.workView === 'all' ? fresh : S.workView === 'unpaid' ? unpaid : lapsed;
+  const every = P.slice().sort((a, b) => (b.contract_date || b.receipt_date || '').localeCompare(a.contract_date || a.receipt_date || ''));
+  const seg = [['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ['every', `전체 ${P.length}`]];
+  const list = S.workView === 'todo' ? todo : S.workView === 'all' ? fresh : S.workView === 'unpaid' ? unpaid : S.workView === 'lapsed' ? lapsed : every;
   v.innerHTML = modeSeg + sbar + `
+    <div class="card" style="padding:10px 12px"><input id="wkQ" type="search" placeholder="계약자 · 피보험자 · 증권번호로 찾기" value="${esc(S.workQ || '')}" autocomplete="off" /></div>
+    <div id="wkRes"></div><div id="wkMain">
     <div class="card"><div class="kpi"><div><b>${todo.length}</b><span>진행할 계약</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
     <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${S.workView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${list.length ? list.map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
-    <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 항목을 누르면 오늘 날짜로 완료돼요(다시 누르면 취소).</div>`;
+    ${list.length ? list.slice(0, S.workView === 'every' ? (S.workMore || 100) : 1000).map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : S.workView === 'every' ? `<div class="card">${polHead(x)}</div>` : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
+    ${S.workView === 'every' && list.length > (S.workMore || 100) ? `<button class="btn ghost block" id="wkMore">더 보기 (${list.length - (S.workMore || 100)}건)</button>` : ''}
+    <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 항목을 누르면 오늘 날짜로 완료돼요(다시 누르면 취소).</div></div>`;
+  { let t; const qi = $('wkQ'); qi.oninput = () => { S.workQ = qi.value; clearTimeout(t); t = setTimeout(() => workSearch(qi.value), 300); }; if (S.workQ) workSearch(S.workQ); }
+  const mb = $('wkMore'); if (mb) mb.onclick = () => { S.workMore = (S.workMore || 100) + 200; viewWork(); };
   bindMode();
   v.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; viewWork(); });
   v.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pid, b.dataset.step, D[b.dataset.pid]));
@@ -1421,7 +1427,25 @@ async function viewTeamLapse(v, modeSeg, bindMode){
 function polHead(x){
   const kind = { life: '생보', damage: '손보', auto: '자동차', general: '일반' }[x.kind] || '';
   return `<div class="row-b"><b>${esc(x.contractor_name || '-')}</b><span class="muted">${esc(kind)} · ${esc(x.insurer)} · ${won(x.premium)}원</span></div>
-    <div class="muted" style="font-size:12px">${esc(x.product || '')} · 계약 ${esc((x.contract_date || x.receipt_date || '').slice(2))}${x.insured_name && x.insured_name !== x.contractor_name ? ' · 피 ' + esc(x.insured_name) : ''}</div>`;
+    <div class="muted" style="font-size:12px">${esc(x.product || '')} · 계약 ${esc((x.contract_date || x.receipt_date || '').slice(2))}${x.insured_name && x.insured_name !== x.contractor_name ? ' · 피 ' + esc(x.insured_name) : ''}</div>
+    <div class="muted" style="font-size:12px">증권 <span style="font-variant-numeric:tabular-nums;user-select:all">${esc(x.policy_no || '-')}</span>${x.status && !['정상'].includes(x.status) ? ` · <b style="color:${['실효', '해지', '해약', '철회', '청약철회'].includes(x.status) ? 'var(--bad)' : 'var(--sub)'}">${esc(x.status)}</b>` : ''}${x._who ? ` · ${esc(x._who)}` : ''}</div>`;
+}
+/* 계약관리 검색 — 계약자·피보험자·증권번호. 서버에서 찾음 → FC는 내 계약, SM은 우리 팀, 지점장·운영자는 지점 전체(보기 권한대로) */
+async function workSearch(q){
+  const box = $('wkRes'), main = $('wkMain'); if (!box) return;
+  const k = q.replace(/[,()%*\\"']/g, '').trim();
+  if (!k){ box.innerHTML = ''; main.classList.remove('hidden'); return; }
+  main.classList.add('hidden'); box.innerHTML = '<div class="card"><div class="empty">찾는 중…</div></div>';
+  const kn = k.replace(/[\s-]/g, '');
+  const cols = 'id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id';
+  const ors = [`contractor_name.ilike.*${k}*`, `insured_name.ilike.*${k}*`, `policy_no.ilike.*${k}*`]; if (kn !== k) ors.push(`policy_no.ilike.*${kn}*`);
+  const { data, error } = await sb.from('policies').select(cols).or(ors.join(',')).order('contract_date', { ascending: false, nullsFirst: false }).limit(100);
+  if ($('wkQ')?.value.trim() !== q.trim()) return;   // 그사이 검색어가 바뀜
+  if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+  const people = canPeek() ? await loadPeople() : []; const nm = Object.fromEntries(people.map(p => [p.id, p.name]));
+  const rows = (data || []).map(x => ({ ...x, _who: x.recruiter_id && x.recruiter_id !== S.me.id && nm[x.recruiter_id] ? '모집 ' + nm[x.recruiter_id] : '' }));
+  box.innerHTML = `<div class="foot" style="margin:0 0 8px">'${esc(k)}' ${rows.length >= 100 ? '100건 넘게 나와요. 더 자세히 적어 보세요' : rows.length + '건'}${canPeek() ? ` · ${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}에서 찾았어요` : ''}</div>`
+    + (rows.length ? rows.map(x => `<div class="card">${polHead(x)}</div>`).join('') : '<div class="card"><div class="empty">찾는 계약이 없어요.</div></div>');
 }
 function procCard(x, d, lateSteps){
   const base = x.contract_date || x.receipt_date; const today = iso(new Date());
@@ -1640,7 +1664,7 @@ async function hubStatus(){
         ${t.tgt ? `<div class="bar" style="margin-top:8px"><i style="width:${Math.min(100, pctOf(t.canp, t.tgt))}%"></i></div><div class="foot">팀 목표 ${won(t.tgt)} — ${t.canp >= t.tgt ? '달성!' : won(t.tgt - t.canp) + ' 남음'}</div>` : '<div class="foot">팀원 목표를 넣으면 달성률이 보여요.</div>'}
         <div class="foot">어제 마무리 ${t.closed}/${t.n}명 · 실효예정 ${t.lapse}건 · 미납 ${t.unpaid}건</div></div>
       <div class="card"><div class="card-h"><h2>팀원별</h2><span class="sub">이달 CANP 순</span></div>${ppl.slice().sort((a, b) => b.month_canp - a.month_canp).map(memberLine).join('') || '<div class="empty">팀원이 없어요.</div>'}</div>
-      <div class="note">생보 · 정상+미결 · 접수일 기준 (내 업적 화면과 같아요). 3W는 계약일 월~일 기준.</div>`;
+      <div class="note">생보 · 정상+미결 · 접수일 기준 (홈 화면과 같아요). 3W는 계약일 월~일 기준.</div>`;
     return;
   }
   // 지점장·운영자: 지점 현황
@@ -2070,7 +2094,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v4.9</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v5.0</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
