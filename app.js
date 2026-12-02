@@ -1490,61 +1490,129 @@ function renderRecruitTool(){
     d.onclick = () => d.remove(); document.body.appendChild(d); });
 }
 
-/* ---------------- 신입 90일 트랙 ---------------- */
-const ROOKIE_KEY = 'rookie_track';
-const ROOKIE_ITEMS = [
-  ['push', '폰 알림 켜기', 'auto'], ['edu', '위촉 교육 수료', 'manual'], ['lead10', '가망고객 10명 등록', 'auto'], ['ta100', '누적 TA 100통', 'auto'],
-  ['ride3', 'SM 동행 상담 3회', 'manual'], ['first', '첫 계약', 'auto'], ['info', '첫 정보전달 보내기', 'auto'], ['prod', '주력 상품 3개 설명 연습', 'manual'],
-  ['claim', '고객 청구 1건 도와보기', 'manual'], ['three', '계약 3건', 'auto'], ['w3', '3W 한 번 달성', 'auto'],
-];
-const rookieDay = (p) => { const s = p.appointed_at || p.approved_at || p.created_at; return s ? Math.floor((Date.now() - new Date(s)) / 864e5) + 1 : null; };
-const isRookie = (p) => p && ['FC', 'ASM'].includes(p.grade) && (p.rookie || ((rookieDay(p) || 999) <= 90));
+/* ---------------- 신입 트랙 (팀별로 SM이 기간·항목을 정함) ---------------- */
+const ROOKIE_KEY = 'rookie_track', ROOKIE_CFG = 'rookie_track';
+const ROOKIE_METRICS = { push: ['폰 알림 켜기', 0, ''], lead: ['가망고객 등록', 10, '명'], ta: ['누적 TA', 100, '통'], pol: ['계약', 1, '건'], w3: ['3W 달성', 1, '회'], info: ['정보전달 보내기', 1, '회'] };
+const ROOKIE_DEF = { days: 90, items: [
+  { k: 'push', t: '폰 알림 켜기', m: 'push' }, { k: 'edu', t: '위촉 교육 수료' }, { k: 'lead10', t: '가망고객 10명 등록', m: 'lead', n: 10 }, { k: 'ta100', t: '누적 TA 100통', m: 'ta', n: 100 },
+  { k: 'ride3', t: 'SM 동행 상담 3회' }, { k: 'first', t: '첫 계약', m: 'pol', n: 1 }, { k: 'info', t: '첫 정보전달 보내기', m: 'info', n: 1 }, { k: 'prod', t: '주력 상품 3개 설명 연습' },
+  { k: 'claim', t: '고객 청구 1건 도와보기' }, { k: 'three', t: '계약 3건', m: 'pol', n: 3 }, { k: 'w3', t: '3W 한 번 달성', m: 'w3', n: 1 } ] };
+async function rookieCfg(teamId){
+  S.rkCfg = S.rkCfg || {};
+  if (S.rkCfg[teamId] && S.rkCfg[teamId].at > Date.now() - 60000) return S.rkCfg[teamId].v;
+  const { data } = teamId ? await sb.from('team_settings').select('value').eq('team_id', teamId).eq('key', ROOKIE_CFG).maybeSingle() : { data: null };
+  const v = Object.assign({}, ROOKIE_DEF, data?.value || {}); S.rkCfg[teamId] = { at: Date.now(), v }; return v;
+}
+const rookieStart = (p) => (p.appointed_at || (p.rookie ? p.approved_at || p.created_at : '') || '').slice(0, 10);   // 위촉일이 있거나 '신입'으로 지정된 사람만
+const rookieDay = (p) => { const s = rookieStart(p); return s ? Math.floor((Date.now() - new Date(s)) / 864e5) + 1 : null; };
+async function inRookie(p){   // 개인 종료일(SM이 늘리거나 줄임)이 있으면 그걸, 없으면 팀 기간
+  if (!p || !['FC', 'ASM'].includes(p.grade)) return false;
+  const cfg = await rookieCfg(p.team_id); const man = await rookieMan(p.id);
+  if (man._until) return iso(new Date()) <= man._until;
+  const d = rookieDay(p); return d !== null && d >= 1 && d <= cfg.days;
+}
+async function rookieMan(mid){ const { data } = await sb.from('member_settings').select('value').eq('member_id', mid).eq('key', ROOKIE_KEY).maybeSingle(); return data?.value || {}; }
 async function rookieStatus(p){
-  const since = (p.appointed_at || p.approved_at || p.created_at || '2000-01-01').slice(0, 10);
-  const [leads, plans, pols, w3, info, man, push] = await Promise.all([
+  const since = rookieStart(p) || '2000-01-01';
+  const [cfg, leads, ta, pols, w3, info, man, push] = await Promise.all([rookieCfg(p.team_id),
     sb.from('leads').select('id', { count: 'exact', head: true }).eq('member_id', p.id).then(r => r.count || 0),
     sb.from('daily_plans').select('ta_done').eq('member_id', p.id).gte('day', since).then(r => (r.data || []).reduce((s, x) => s + (x.ta_done || 0), 0)),
     sb.from('policies').select('id', { count: 'exact', head: true }).eq('recruiter_id', p.id).in('status', ['정상', '미결']).then(r => r.count || 0),
     sb.rpc('three_w', { p_member: p.id }).then(r => ((r.data || [])[0] || {}).best || 0),
-    sb.from('member_settings').select('value').eq('member_id', p.id).eq('key', INFO_DONE).maybeSingle().then(r => Object.keys(r.data?.value || {}).length),
-    sb.from('member_settings').select('value').eq('member_id', p.id).eq('key', ROOKIE_KEY).maybeSingle().then(r => r.data?.value || {}),
-    p.id === S.me.id ? pushState().then(s => !!(s.can && s.sub)).catch(() => false) : Promise.resolve(null),
-  ]);
-  const auto = { push, lead10: leads >= 10, ta100: plans >= 100, first: pols >= 1, three: pols >= 3, w3: w3 >= 1, info: info > 0 };
-  const val = { lead10: `${leads}/10명`, ta100: `${plans}/100통`, first: `${pols}건`, three: `${pols}/3건` };
-  const items = ROOKIE_ITEMS.map(([k, t, ty]) => ({ k, t, ty, done: ty === 'auto' ? (auto[k] === null ? !!man[k] : auto[k]) : !!man[k], val: val[k] || '' }));
-  return { items, man, done: items.filter(x => x.done).length, day: rookieDay(p) };
+    sb.from('member_settings').select('value').eq('member_id', p.id).eq('key', INFO_DONE).maybeSingle().then(r => Object.keys(r.data?.value || {}).filter(k => !k.endsWith(':names')).length),
+    rookieMan(p.id),
+    p.id === S.me.id ? pushState().then(s => !!(s.can && s.sub)).catch(() => false) : Promise.resolve(null)]);
+  const have = { lead: leads, ta, pol: pols, w3, info };
+  const items = cfg.items.map(it => {
+    if (!it.m) return { ...it, ty: 'manual', done: !!man[it.k], val: '' };
+    if (it.m === 'push') return { ...it, ty: push === null ? 'manual' : 'auto', done: push === null ? !!man[it.k] : push, val: '' };
+    const n = it.n || ROOKIE_METRICS[it.m][1], v = have[it.m] || 0;
+    return { ...it, ty: 'auto', done: v >= n, val: `${v}/${n}${ROOKIE_METRICS[it.m][2]}` };
+  });
+  const day = rookieDay(p), until = man._until || (rookieStart(p) ? iso(addD(new Date(rookieStart(p)), cfg.days - 1)) : null);
+  return { items, man, cfg, done: items.filter(x => x.done).length, day, until };
 }
+const rkItemRow = (x, attrs) => `<label class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:14px"><span>${x.done ? '✅' : '⬜'} ${esc(x.t)}${x.val && !x.done ? ` <span class="muted" style="font-size:12px">${x.val}</span>` : ''}</span>
+  ${x.ty === 'manual' ? `<input type="checkbox" ${attrs} data-rk="${esc(x.k)}" ${x.done ? 'checked' : ''} />` : '<span class="muted" style="font-size:11px">자동</span>'}</label>`;
 async function renderRookieToday(el){
-  if (!el) return; if (!isRookie(S.me)){ el.innerHTML = ''; return; }
-  const st = await rookieStatus(S.me);
-  const pct = Math.round(st.done / st.items.length * 100);
-  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>🌱 신입 90일 트랙 · D+${st.day}</b><span class="sub">${st.done}/${st.items.length} 완료</span></div>
+  if (!el) return; if (!(await inRookie(S.me))){ el.innerHTML = ''; return; }
+  const st = await rookieStatus(S.me); const pct = Math.round(st.done / Math.max(1, st.items.length) * 100);
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>🌱 신입 트랙 · D+${st.day}</b><span class="sub">${st.done}/${st.items.length} 완료${st.until ? ` · ${kDate(st.until)}까지` : ''}</span></div>
     <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
-    <details style="margin-top:8px" ${st.done < 4 ? 'open' : ''}><summary class="sub">할 일 보기</summary>
-      ${st.items.map(x => `<label class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;cursor:${x.ty === 'manual' ? 'pointer' : 'default'}"><span>${x.done ? '✅' : '⬜'} ${x.t}${x.val && !x.done ? ` <span class="muted" style="font-size:12px">${x.val}</span>` : ''}</span>
-        ${x.ty === 'manual' ? `<input type="checkbox" data-rk="${x.k}" ${x.done ? 'checked' : ''} />` : '<span class="muted" style="font-size:11px">자동</span>'}</label>`).join('')}</details></div>`;
+    <details style="margin-top:8px" ${st.done < 4 ? 'open' : ''}><summary class="sub">할 일 보기</summary>${st.items.map(x => rkItemRow(x, '')).join('')}</details></div>`;
   el.querySelectorAll('[data-rk]').forEach(c => c.onchange = async () => {
     const man = Object.assign({}, st.man); if (c.checked) man[c.dataset.rk] = iso(new Date()); else delete man[c.dataset.rk];
     await sb.from('member_settings').upsert({ member_id: S.me.id, key: ROOKIE_KEY, value: man }); renderRookieToday(el); });
 }
+function rookieCfgSheet(teamId, teamName, after){
+  rookieCfg(teamId).then(cfg0 => {
+    const cfg = JSON.parse(JSON.stringify(cfg0));
+    document.getElementById('ldSheet')?.remove();
+    const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap'; document.body.appendChild(d);
+    const close = () => d.remove();
+    const render = () => {
+      d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">${esc(teamName)} 신입 트랙 설정</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+        <div class="muted" style="font-size:12px;margin-top:4px">이 팀 신입 모두에게 적용돼요. 사람마다 기간을 따로 늘리거나 줄이려면 신입 카드에서 '종료일'을 바꾸세요.</div>
+        <label>기간 (위촉일부터)</label><div style="display:flex;gap:8px;align-items:center"><input id="rcDays" type="number" min="7" max="365" value="${cfg.days}" style="width:110px" /><span>일</span>
+          <div class="seg" style="margin:0">${[30, 60, 90, 120, 180].map(n => `<button data-dd="${n}" class="${cfg.days === n ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <label style="margin-top:14px">항목 (위에서부터 순서대로)</label>
+        ${cfg.items.map((it, i) => `<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)">
+          <input data-it="${i}" value="${esc(it.t)}" style="flex:1" />
+          ${it.m && it.m !== 'push' ? `<input data-in="${i}" type="number" min="1" value="${it.n || ROOKIE_METRICS[it.m][1]}" style="width:64px" title="목표" /><span class="muted" style="font-size:12px">${ROOKIE_METRICS[it.m][2]}</span>` : `<span class="tag ${it.m ? 't-ok' : 't-sub'}" style="flex-shrink:0">${it.m ? '자동' : '체크'}</span>`}
+          <button class="icon-btn" data-up="${i}" title="위로" ${i ? '' : 'disabled'}>↑</button><button class="icon-btn" data-del="${i}" title="지우기" style="color:var(--bad)">✕</button></div>`).join('')}
+        <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost small" style="flex:1" id="rcAddMan">+ 체크 항목</button>
+          <select id="rcAddAuto" style="flex:1"><option value="">+ 자동 항목</option>${Object.entries(ROOKIE_METRICS).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="flex:2" id="rcCfgSave">저장</button><button class="btn ghost" style="flex:1" id="rcCfgReset">기본값</button></div></div>`;
+      $('ldX').onclick = close;
+      const sync = () => { cfg.days = Math.max(7, Math.min(365, Number($('rcDays').value) || 90));
+        d.querySelectorAll('[data-it]').forEach(x => { cfg.items[x.dataset.it].t = x.value.trim() || cfg.items[x.dataset.it].t; });
+        d.querySelectorAll('[data-in]').forEach(x => { cfg.items[x.dataset.in].n = Math.max(1, Number(x.value) || 1); }); };
+      d.querySelectorAll('[data-dd]').forEach(b => b.onclick = () => { sync(); cfg.days = Number(b.dataset.dd); render(); });
+      d.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { sync(); cfg.items.splice(Number(b.dataset.del), 1); render(); });
+      d.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { sync(); const i = Number(b.dataset.up); [cfg.items[i - 1], cfg.items[i]] = [cfg.items[i], cfg.items[i - 1]]; render(); });
+      $('rcAddMan').onclick = () => { sync(); cfg.items.push({ k: 'c' + Date.now().toString(36), t: '새 항목' }); render(); };
+      $('rcAddAuto').onchange = (e) => { const m = e.target.value; if (!m) return; sync(); const [t, n, u] = ROOKIE_METRICS[m]; cfg.items.push({ k: 'a' + Date.now().toString(36), t: n ? `${t} ${n}${u}` : t, m, n: n || undefined }); render(); };
+      $('rcCfgSave').onclick = async () => { sync(); if (!cfg.items.length) return toast('항목을 하나 이상 넣어 주세요');
+        const { error } = await sb.from('team_settings').upsert({ team_id: teamId, key: ROOKIE_CFG, value: { days: cfg.days, items: cfg.items }, updated_at: new Date().toISOString() });
+        if (error) return toast('저장 실패: ' + error.message); S.rkCfg = {}; toast('저장했어요'); close(); if (after) after(); };
+      $('rcCfgReset').onclick = () => { const r = JSON.parse(JSON.stringify(ROOKIE_DEF)); cfg.days = r.days; cfg.items = r.items; render(); };
+    };
+    render(); d.onclick = (e) => { if (e.target === d) close(); };
+  });
+}
 async function hubRookie(){
   const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
   const { data } = await sb.from('profiles').select('*').eq('active', true).in('grade', ['FC', 'ASM']).order('name');
-  let ppl = (data || []).filter(isRookie);
-  if (!isBranch() && S.me.team_id) ppl = ppl.filter(p => p.team_id === S.me.team_id);
+  const teamId = isBranch() ? (S.leadTeam || S.me.team_id || S.teams[0]?.id) : S.me.team_id;
+  const teamName = (S.teams.find(t => t.id === teamId) || {}).name || '우리 팀';
+  const all = (data || []).filter(p => p.team_id === teamId);
+  const flags = await Promise.all(all.map(inRookie)); const ppl = all.filter((_, i) => flags[i]);
+  const cfg = await rookieCfg(teamId);
   if (!$('hub')) return;
-  if (!ppl.length) return (h.innerHTML = '<div class="card"><div class="empty">위촉 90일 안의 신입이 없어요.<br><span class="sub">팀원 관리에서 위촉일을 넣거나 \'신입\'으로 지정하면 여기 떠요.</span></div></div>');
   const sts = await Promise.all(ppl.map(rookieStatus));
-  h.innerHTML = `<div class="card"><div class="card-h"><h2>신입 90일 트랙</h2><span class="sub">${ppl.length}명</span></div><div class="foot" style="margin-top:0">자동 항목은 앱 기록으로 체크되고, 교육·동행·연습 같은 항목은 SM이나 본인이 체크해요.</div></div>
-    ${ppl.map((p, i) => { const s = sts[i], pct = Math.round(s.done / s.items.length * 100); return `<div class="card"><div class="row-b"><b>${esc(p.name)}</b><span class="sub">D+${s.day ?? '-'} · ${s.done}/${s.items.length}</span></div>
+  h.innerHTML = `${isBranch() ? `<div class="card" style="padding:10px 12px"><select id="rkTeam">${S.teams.map(t => `<option value="${t.id}" ${t.id === teamId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}
+    <div class="card"><div class="card-h"><h2>${esc(teamName)} 신입 트랙</h2><span class="sub">위촉 후 ${cfg.days}일 · ${cfg.items.length}개 항목</span></div>
+      <div class="foot" style="margin-top:0">자동 항목은 앱 기록으로 체크되고, 체크 항목은 SM이나 본인이 체크해요.</div>
+      <button class="btn ghost block" id="rkCfg" style="margin-top:10px">기간·항목 설정</button></div>
+    ${ppl.length ? ppl.map((p, i) => { const s = sts[i], pct = Math.round(s.done / Math.max(1, s.items.length) * 100); return `<div class="card"><div class="row-b"><b>${esc(p.name)}</b><span class="sub">D+${s.day ?? '-'} · ${s.done}/${s.items.length}</span></div>
       <div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div>
-      <details style="margin-top:6px"><summary class="sub">항목 보기</summary>${s.items.map(x => `<label class="row-b" style="padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><span>${x.done ? '✅' : '⬜'} ${x.t}${x.val && !x.done ? ` <span class="muted">${x.val}</span>` : ''}</span>${x.ty === 'manual' ? `<input type="checkbox" data-rm="${p.id}" data-rk="${x.k}" ${x.done ? 'checked' : ''} />` : '<span class="muted" style="font-size:11px">자동</span>'}</label>`).join('')}</details></div>`; }).join('')}`;
+      <div class="row-b" style="margin-top:8px;font-size:13px"><span class="muted">종료일${s.man._until ? ' (개인 지정)' : ''}</span><span style="display:flex;gap:6px;align-items:center"><input type="date" data-until="${p.id}" value="${s.until || ''}" style="width:150px;padding:6px" />${s.man._until ? `<button class="btn small ghost" data-unreset="${p.id}">팀 기간</button>` : ''}</span></div>
+      <details style="margin-top:6px"><summary class="sub">항목 보기</summary>${s.items.map(x => rkItemRow(x, `data-rm="${p.id}"`)).join('')}</details></div>`; }).join('')
+      : `<div class="card"><div class="empty">지금 트랙 중인 신입이 없어요.<br><span class="sub">팀원 관리에서 위촉일을 넣으면 위촉일부터 ${cfg.days}일 동안 여기 떠요.</span></div></div>`}`;
+  $('rkCfg').onclick = () => rookieCfgSheet(teamId, teamName, hubRookie);
+  if ($('rkTeam')) $('rkTeam').onchange = (e) => { S.leadTeam = e.target.value; hubRookie(); };
+  const saveMan = async (mid, man) => { const { error } = await sb.from('member_settings').upsert({ member_id: mid, key: ROOKIE_KEY, value: man }); if (error) toast(error.message); return !error; };
   h.querySelectorAll('[data-rm]').forEach(c => c.onchange = async () => {
     const i = ppl.findIndex(p => p.id === c.dataset.rm); const man = Object.assign({}, sts[i].man);
     if (c.checked) man[c.dataset.rk] = iso(new Date()); else delete man[c.dataset.rk];
-    const { error } = await sb.from('member_settings').upsert({ member_id: c.dataset.rm, key: ROOKIE_KEY, value: man }); if (error) toast(error.message); else { sts[i].man = man; toast('저장했어요'); }
-  });
+    if (await saveMan(c.dataset.rm, man)){ sts[i].man = man; toast('저장했어요'); } });
+  h.querySelectorAll('[data-until]').forEach(inp => inp.onchange = async () => {
+    const i = ppl.findIndex(p => p.id === inp.dataset.until); const man = Object.assign({}, sts[i].man);
+    if (inp.value) man._until = inp.value; else delete man._until;
+    if (await saveMan(inp.dataset.until, man)){ toast(inp.value ? `${kDate(inp.value)}까지로 바꿨어요` : '팀 기간으로 돌렸어요'); hubRookie(); } });
+  h.querySelectorAll('[data-unreset]').forEach(b => b.onclick = async () => {
+    const i = ppl.findIndex(p => p.id === b.dataset.unreset); const man = Object.assign({}, sts[i].man); delete man._until;
+    if (await saveMan(b.dataset.unreset, man)) hubRookie(); });
 }
 
 /* ---------------- 다이렉트 자동차보험 ---------------- */
@@ -2360,7 +2428,7 @@ function bindCopy(){ const b = $('copyMvp'); if (b) b.onclick = async () => { tr
 /* ---------------- 공지·업데이트 ----------------
    패치노트(kind patch)는 새 버전을 처음 열 때 한 번 팝업 · 내 정보 › 공지·업데이트에 모두 모임
    운영자·지점장: 공지 쓰기 (대상: 전원 / SM·관리자 / 팀) + 폰 알림 */
-const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.6';
+const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.6b';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 function noticeBody(n){
