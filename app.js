@@ -1945,7 +1945,8 @@ const bjId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,
 function bjKindOf(ins){ if (/생보|생명|라이프/.test(ins)) return 'life'; const x = (window.INSURERS || []).find(r => r[1] === ins); return x ? x[0] : 'damage'; }
 function bjInsOptions(sel){
   const L = (window.INSURERS || []); const g = (k, t) => `<optgroup label="${t}">${L.filter(x => x[0] === k).map(x => `<option${x[1] === sel ? ' selected' : ''}>${esc(x[1])}</option>`).join('')}<option${sel === (k === 'life' ? '기타 생보사' : '기타 손보사') ? ' selected' : ''}>${k === 'life' ? '기타 생보사' : '기타 손보사'}</option></optgroup>`;
-  return `<option value=""${sel ? '' : ' selected'}>보험사 선택</option>${g('life', '생명보험')}${g('damage', '손해보험')}`;
+  const known = !sel || L.some(x => x[1] === sel) || /^기타 (생|손)보사$/.test(sel);
+  return `<option value=""${sel ? '' : ' selected'}>보험사 선택</option>${known ? '' : `<option selected>${esc(sel)}</option>`}${g('life', '생명보험')}${g('damage', '손해보험')}`;
 }
 function renderBojang(){
   const box = $('bojangBox'); if (!box) return;
@@ -1967,7 +1968,7 @@ function renderBojang(){
   if (B.tab === 'res') body = bjResultHtml(cu);
   else {
     const list = B.tab === 'old' ? olds : news;
-    body = (B.tab === 'new' ? `<div class="exp-note" style="margin:0 0 10px">기존 계약 중 <b>유지</b>로 고른 ${olds.filter(c => c.keep !== false).length}건은 신규 보장분석표에 자동으로 들어가요. 여기에는 새로 제안할 계약만 넣어 주세요.</div>` : '')
+    body = (B.tab === 'old' ? bjImportHtml() : '') + (B.tab === 'new' ? `<div class="exp-note" style="margin:0 0 10px">기존 계약 중 <b>유지</b>로 고른 ${olds.filter(c => c.keep !== false).length}건은 신규 보장분석표에 자동으로 들어가요. 여기에는 새로 제안할 계약만 넣어 주세요.</div>` : '')
       + (list.map((c, i) => bjContractHtml(c, i)).join('') || `<div class="empty">${B.tab === 'old' ? '고객이 지금 가진 계약을 추가해 주세요' : '제안할 계약을 추가해 주세요'}</div>`)
       + `<button class="btn ghost block" id="bjAdd">${B.tab === 'old' ? '기존 계약 추가' : '신규 계약 추가'}</button>`;
   }
@@ -1985,8 +1986,9 @@ function bjContractHtml(c, i){
   const summary = it.map(x => { const t = (x.life && !life) ? '' : BOJANG.cellText(x, (c.cov || {})[x.k]); return t ? `${x.short || x.label} ${t}` : ''; }).filter(Boolean).join(' · ');
   const head = `<div class="row-b" data-bjtoggle="${c.id}" style="cursor:pointer"><div><b>${i + 1}. ${esc(c.ins || '보험사 미선택')}</b> <span class="muted">${esc(c.product || '')}</span>
       ${c.side === 'old' ? (c.keep === false ? ' <span class="tag t-bad">해지·대체</span>' : ' <span class="tag t-ok">유지</span>') : ' <span class="tag t-sub">신규</span>'}
+      ${c.full ? `<div class="muted" style="font-size:11.5px;margin-top:2px">${esc(c.full)}${c.start ? ' · ' + esc(c.start) + ' 가입' : ''}</div>` : ''}
       <div class="muted" style="font-size:12px;margin-top:2px">${c.premium ? '월 ' + esc(won(BOJANG.premOf(c))) + '원' : '보험료 미입력'}${summary && !open ? ' · ' + esc(summary) : ''}</div></div>
-      <span class="muted" style="font-size:12px">${open ? '접기' : '수정'}</span></div>`;
+      <span class="muted" style="font-size:12px;white-space:nowrap">${open ? '접기' : '수정'}</span></div>`;
   if (!open) return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px">${head}</div>`;
   const field = (x) => {
     const off = x.life && !life;
@@ -2026,9 +2028,46 @@ function bjBind(box, cu){
   box.querySelectorAll('[data-bjtoggle]').forEach(el => el.onclick = () => { B.open = B.open === el.dataset.bjtoggle ? null : el.dataset.bjtoggle; renderBojang(); });
   box.querySelectorAll('[data-bjkeep]').forEach(el => el.onclick = () => { const c = find(el.dataset.bjkeep); c.keep = el.dataset.v === '1'; bjSave(); renderBojang(); });
   box.querySelectorAll('[data-bjdelc]').forEach(el => el.onclick = () => { if (!confirm('이 계약을 지울까요?')) return; cu.contracts = cu.contracts.filter(c => c.id !== el.dataset.bjdelc); bjSave(); renderBojang(); });
+  const imp = $('bjRepGo'); if (imp) { imp.onclick = () => bjImportReport(cu); $('bjRepFile').onchange = () => bjImportReport(cu); }
   const img = $('bjImg'); if (img) img.onclick = () => bjExportImage(cu);
   const xl = $('bjXls'); if (xl) xl.onclick = () => bjExportExcel(cu);
   box.querySelectorAll('[data-bjtab2]').forEach(b => b.onclick = () => { B.tab = b.dataset.bjtab2; renderBojang(); });
+}
+function bjImportHtml(){
+  return `<div style="background:var(--soft);border-radius:12px;padding:12px;margin-bottom:12px">
+    <b style="font-size:14px">보험 분석 리포트 PDF로 채우기</b>
+    <div class="muted" style="font-size:12px;margin-top:4px">고객이 보맵 등에서 받은 <b>보험 분석 리포트</b> PDF를 올리면 계약별 보험사 · 보험료 · 주요보장이 자동으로 들어가요. 파일은 이 폰 안에서만 읽고 서버로 보내지 않아요.</div>
+    <label style="margin:8px 0 4px">리포트 PDF</label><input id="bjRepFile" type="file" accept="application/pdf" />
+    <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">PDF 암호 (걸려 있으면)</label><input id="bjRepPw" type="password" autocomplete="off" /></div><button class="btn" id="bjRepGo" style="margin-bottom:2px">읽기</button></div>
+    <div id="bjRepOut" class="muted" style="font-size:12px;margin-top:6px"></div></div>`;
+}
+async function bjImportReport(cu){
+  const f = ($('bjRepFile').files || [])[0], out = $('bjRepOut'); if (!f) return toast('리포트 PDF를 골라 주세요');
+  const pw = $('bjRepPw').value || '';
+  out.textContent = '읽는 중… (처음엔 몇 초 걸려요)';
+  try {
+    if (!window.pdfjsLib){ await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
+    if (!window.PDFLibDec) {   // 암호 풀 수 있는 pdf-lib(포크) — 글자 깨짐 보정용
+      const prev = window.PDFLib; try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; }
+      try { await loadScript('https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.min.js'); window.PDFLibDec = window.PDFLib; } catch (_) {}
+      if (prev) window.PDFLib = prev; else { try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; } }
+    }
+    const buf = new Uint8Array(await f.arrayBuffer());
+    const pages = await HEALTH.readPdf(buf, pdfjsLib, null, window.PDFLibDec, pw);
+    const r = BOJANG.parseReport(pages);
+    if (!r.cols) { out.textContent = '보험 분석 리포트 형식이 아니에요. "상품별 주요 정상 보장" 표가 있는 리포트인지 확인해 주세요.'; return; }
+    const olds = cu.contracts.filter(c => c.side === 'old');
+    if (olds.length && !confirm(`이미 넣은 기존 계약 ${olds.length}건을 리포트 내용으로 바꿀까요?\n취소를 누르면 지금 계약 뒤에 추가해요.`)) {}
+    else cu.contracts = cu.contracts.filter(c => c.side !== 'old');
+    r.contracts.forEach(c => cu.contracts.push({ id: bjId(), ...c }));
+    bjSave(); bjLoad().open = null; renderBojang();
+    const o = $('bjRepOut');
+    if (o) o.innerHTML = `리포트에서 계약 ${r.cols}건을 읽어서 주요보장이 있는 <b>${r.contracts.length}건</b>을 넣었어요.${r.name && r.name !== cu.name ? ` (리포트 고객명: ${esc(r.name)})` : ''}`
+      + (r.skipped.length ? `<br>주요보장(9가지)이 없어서 뺀 계약 ${r.skipped.length}건: ${r.skipped.map(c => esc(`${c.ins} ${c.product}`)).join(', ')}` : '')
+      + '<br>일반수술 1종/5종과 실비 세대는 리포트에 정확히 안 나오는 경우가 있어요. 비고를 보고 확인해 주세요.';
+  } catch (e) {
+    out.textContent = e.code === 'NEED_PW' ? 'PDF에 암호가 걸려 있어요. 암호를 넣고 다시 읽어 주세요.' : e.code === 'BAD_PW' ? '암호가 맞지 않아요.' : '읽기 실패: ' + e.message;
+  }
 }
 /* 결과: 표 3개 (앱 화면 · 이미지 저장에 같이 씀) */
 function bjTableHtml(title, name, t, mark){
@@ -2086,7 +2125,7 @@ async function bjExportImage(cu){
     if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
     const r = BOJANG.build(cu);
     const node = document.createElement('div');
-    node.style.cssText = 'position:fixed;left:-10000px;top:0;width:760px;padding:28px 26px 18px;background:#fff;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#111';
+    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.max(760, 150 + 100 * Math.max(r.before.cols.length, r.after.cols.length))}px;`+'padding:28px 26px 18px;background:#fff;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#111';
     node.innerHTML = `${bjCompareHtml(cu.name, r)}${bjTableHtml('주요보장분석 (기존)', cu.name, r.before)}${bjTableHtml('주요보장분석 (신규)', cu.name, r.after, true)}<div style="font-size:11px;color:#6b7280;text-align:right">${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</div>`;
     node.querySelectorAll('.scroll').forEach(s => s.style.overflow = 'visible');
     document.body.appendChild(node);
