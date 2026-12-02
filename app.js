@@ -1391,19 +1391,23 @@ async function contactSheet(after){
   const have = new Set((ex || []).map(x => telNo(x.phone)).filter(Boolean));
   let list = [];   // {name, tel, dup, on}
   const close = () => d.remove();
-  const add = (arr) => { for (const c of arr){ if (list.some(x => (c.tel && x.tel === c.tel) || (!c.tel && x.name === c.name))) continue; const dup = !!(c.tel && have.has(c.tel)); list.push({ ...c, dup, on: !dup }); } render(); };
+  let q = '';
+  const add = (arr) => { const seen = new Set(list.map(x => x.tel || 'n:' + x.name)); const big = list.length + arr.length > 200;
+    for (const c of arr){ const k = c.tel || 'n:' + c.name; if (seen.has(k)) continue; seen.add(k); const dup = !!(c.tel && have.has(c.tel)); list.push({ ...c, dup, on: !dup && !big }); }
+    if (big) toast('연락처가 많아서 처음엔 아무도 선택하지 않았어요. 검색해서 가져올 사람만 체크하세요'); render(); };
   const render = () => {
     const sel = list.filter(x => x.on).length;
     d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">주소록에서 가져오기</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
         ${canPickContacts() ? `<button class="btn ghost" id="cpPick">${list.length ? '주소록에서 더 고르기' : '주소록에서 고르기'}</button>` : ''}
-        <label class="btn ghost" style="text-align:center;cursor:pointer">연락처 파일로 여러 명 한 번에 (.vcf)<input type="file" id="cpFile" accept=".vcf,text/vcard,text/x-vcard" style="display:none" /></label></div>
+        <label class="btn ghost" style="text-align:center;cursor:pointer">연락처 파일로 여러 명 한 번에 (.vcf, 파일 여러 개 가능)<input type="file" id="cpFile" accept=".vcf,text/vcard,text/x-vcard" multiple style="display:none" /></label></div>
       <details style="margin-top:8px"><summary class="sub">연락처 파일은 어떻게 만들어요?</summary><div class="muted" style="font-size:12px;line-height:1.7;margin-top:6px">
-        <b>갤럭시</b>: 연락처 앱 → 가져올 사람들을 길게 눌러 여러 명 선택 → <b>공유</b> → 'VCF 파일'로 저장(또는 내 파일에 저장) → 위 '연락처 파일로 여러 명 한 번에'에서 그 파일 고르기<br>
-        또는 연락처 앱 ⋮ → 연락처 관리 → 연락처 가져오기/내보내기 → <b>내보내기</b> (전체)<br>
+        <b>갤럭시 (추천)</b>: 연락처 앱 ≡ 또는 ⋮ → <b>연락처 관리</b> → <b>연락처 가져오기/내보내기</b> → <b>내보내기</b> → 내장 저장공간. 개수 제한 없이 전체가 파일 하나로 저장돼요. 그다음 위 버튼에서 그 파일을 고르고, 가져올 사람만 체크하세요.<br>
+        <b>갤럭시 (골라서)</b>: 연락처 앱에서 길게 눌러 여러 명 선택 → 공유 → VCF 파일. 한 번에 1,000명까지라 그 이상이면 나눠서 저장하고, 위 버튼에서 <b>파일 여러 개를 한꺼번에</b> 고르면 돼요.<br>
         <b>아이폰</b>: 연락처 앱에서 목록 길게 눌러 내보내기 → 파일에 저장 → '연락처 파일로 여러 명 한 번에'에서 고르기</div></details>
-      ${list.length ? `<div class="row-b" style="margin-top:12px"><b>${list.length}명 중 ${sel}명 선택</b><span style="display:flex;gap:6px"><button class="btn small ghost" id="cpAll">새 번호 모두</button><button class="btn small ghost" id="cpNone">해제</button></span></div>
-        <div style="max-height:42vh;overflow:auto;margin-top:6px">${list.map((x, i) => `<label class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:14px"><span>${esc(x.name)} <span class="muted" style="font-size:12px">${esc(fmtPhone(x.tel) || '번호 없음')}</span>${x.dup ? ' <span class="tag t-sub">이미 있음</span>' : ''}</span><input type="checkbox" data-ci="${i}" ${x.on ? 'checked' : ''} /></label>`).join('')}</div>
+      ${list.length ? `<div class="row-b" style="margin-top:12px"><b id="cpCnt">${list.length}명 중 ${sel}명 선택</b><span style="display:flex;gap:6px"><button class="btn small ghost" id="cpAll">새 번호 모두</button><button class="btn small ghost" id="cpNone">해제</button></span></div>
+        ${list.length > 30 ? `<input id="cpQ" type="search" placeholder="이름·번호로 찾기" value="${esc(q)}" style="margin-top:8px" />` : ''}
+        <div style="max-height:42vh;overflow:auto;margin-top:6px">${list.map((x, i) => [x, i]).filter(([x]) => !q || (x.name + x.tel).replace(/\s/g, '').includes(q.replace(/[\s-]/g, ''))).slice(0, 300).map(([x, i]) => `<label class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:14px"><span>${esc(x.name)} <span class="muted" style="font-size:12px">${esc(fmtPhone(x.tel) || '번호 없음')}</span>${x.dup ? ' <span class="tag t-sub">이미 있음</span>' : ''}</span><input type="checkbox" data-ci="${i}" ${x.on ? 'checked' : ''} /></label>`).join('')}${list.length > 300 && !q ? '<div class="muted" style="font-size:12px;text-align:center;padding:8px">300명까지만 보여요. 위에서 검색해 주세요</div>' : ''}</div>
         <label style="margin-top:10px">경로</label><select id="cpSrc">${LEAD_SRC.map(s => `<option ${s === '지인' ? 'selected' : ''}>${s}</option>`).join('')}</select>
         <button class="btn block" id="cpGo" style="margin-top:10px" ${sel ? '' : 'disabled'}>${sel}명 가망고객으로 가져오기</button>` : '<div class="muted" style="font-size:13px;margin-top:12px">가져올 사람을 고르면 여기서 확인하고 가져와요. 이미 등록된 번호는 자동으로 빠져요.</div>'}</div>`;
     $('ldX').onclick = close;
@@ -1412,9 +1416,11 @@ async function contactSheet(after){
         add((picked || []).map(c => ({ name: String((c.name || [])[0] || '').trim(), tel: telNo((c.tel || [])[0] || '') })).filter(c => c.name || c.tel));
         if (picked && picked.length === 1) toast('한 명씩만 골라지면 \'더 고르기\'를 이어서 누르거나, 연락처 파일로 한 번에 가져오세요');
       } catch (e){ toast('주소록을 열 수 없어요: ' + (e.message || e)); } };
-    $('cpFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const txt = await f.text(); const got = parseVcf(txt);
-      if (!got.length) return toast('이 파일에서 연락처를 못 찾았어요 (.vcf 파일인지 확인해 주세요)'); add(got); toast(`${got.length}명을 읽었어요`); };
-    d.querySelectorAll('[data-ci]').forEach(c => c.onchange = () => { list[Number(c.dataset.ci)].on = c.checked; render(); });
+    $('cpFile').onchange = async (e) => { const fs = [...e.target.files]; if (!fs.length) return; let got = [];
+      for (const f of fs) got = got.concat(parseVcf(await f.text()));
+      if (!got.length) return toast('파일에서 연락처를 못 찾았어요 (.vcf 파일인지 확인해 주세요)'); const before = list.length; add(got); toast(`${fs.length}개 파일에서 ${got.length}명을 읽었어요 (새로 ${list.length - before}명)`); };
+    d.querySelectorAll('[data-ci]').forEach(c => c.onchange = () => { list[Number(c.dataset.ci)].on = c.checked; const n = list.filter(x => x.on).length; const b = $('cpGo'); if (b){ b.disabled = !n; b.textContent = `${n}명 가망고객으로 가져오기`; } const h = d.querySelector('#cpCnt'); if (h) h.textContent = `${list.length}명 중 ${n}명 선택`; });
+    if ($('cpQ')) $('cpQ').oninput = (e) => { q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('cpQ'); n.focus(); n.setSelectionRange(pos, pos); };
     if ($('cpAll')) $('cpAll').onclick = () => { list.forEach(x => x.on = !x.dup); render(); };
     if ($('cpNone')) $('cpNone').onclick = () => { list.forEach(x => x.on = false); render(); };
     if ($('cpGo')) $('cpGo').onclick = async () => {
