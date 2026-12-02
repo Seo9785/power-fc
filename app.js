@@ -2248,29 +2248,29 @@ const isInApp = () => /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigat
 async function pushOn(){
   const btn = $('pOn'); if (btn){ btn.disabled = true; btn.textContent = '알림 켜는 중…'; }
   const done = (m) => { if (btn){ btn.disabled = false; btn.textContent = '이 폰에서 알림 받기'; } if (m) toast(m); };
-  let step = '준비';
+  let step = '준비'; const at = (x) => { step = x; if (btn) btn.textContent = `알림 켜는 중… (${x})`; };
   try {
     if (isInApp()) return done('카톡·네이버 안의 브라우저에서는 알림을 켤 수 없어요. 크롬이나 홈 화면 앱으로 열어 주세요');
     const st = await withTimeout(pushState(), 8000, '앱 준비가 늦어요');
     if (!st.can) return done(st.why === 'ios-home' ? '아이폰은 먼저 홈 화면에 추가한 앱에서 켜 주세요' : '이 브라우저는 알림을 지원하지 않아요');
-    step = '권한';
-    const perm = await withTimeout(Notification.requestPermission(), 30000, '권한 창 응답이 없어요');
+    at('권한');
+    const perm = Notification.permission === 'granted' ? 'granted' : await withTimeout(Notification.requestPermission(), 20000, '권한 창 응답이 없어요');
     if (perm !== 'granted') return done('알림이 꺼져 있어요. 폰 설정 → 애플리케이션 → 크롬(또는 파워지점) → 알림을 허용해 주세요');
-    step = '키';
-    let key = (await sb.rpc('push_public_key')).data;
+    at('키');
+    let key = (await withTimeout(sb.rpc('push_public_key'), 10000, '서버 응답이 늦어요')).data;
     if (!key){ const r = await fetch(PUSH_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY }, body: JSON.stringify({ action: 'init' }) }).then(r => r.json()).catch(() => ({})); key = r.publicKey; }
     if (!key) return done('알림 서버 준비가 아직 안 됐어요');
-    step = '등록';
+    at('등록');
     const reg = await withTimeout(navigator.serviceWorker.ready, 8000, '앱 준비가 늦어요');
     let sub = await reg.pushManager.getSubscription();
     if (!sub){
-      try { sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) }), 20000, '알림 서버 연결이 늦어요'); }
+      try { sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) }), 12000, '구글 알림 서버 연결이 안 돼요'); }
       catch (e1){ // 예전 키로 남은 등록 정리 후 한 번 더
         const old = await reg.pushManager.getSubscription(); if (old) await old.unsubscribe().catch(() => {});
-        sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) }), 20000, '알림 서버 연결이 늦어요');
+        sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) }), 12000, '구글 알림 서버 연결이 안 돼요');
       }
     }
-    step = '저장';
+    at('저장');
     const j = sub.toJSON();
     const { error } = await sb.from('push_subs').upsert({ member_id: S.me.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' });
     if (error) return done('등록 실패: ' + error.message);
