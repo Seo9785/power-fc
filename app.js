@@ -592,7 +592,7 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `<div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  box.innerHTML = `<div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
     <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
@@ -623,7 +623,7 @@ async function viewToday(){
       ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
         : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
-  if (edit){ renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
+  if (edit){ renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
@@ -1052,13 +1052,14 @@ async function viewLeads(){
   box.innerHTML = `<div class="card"><div class="card-h"><h2>${now.getMonth() + 1}월 가망고객 흐름</h2><span class="sub">진행 중 ${open.length}명</span></div>
       <div class="funnel">${[['call', '전화'], ['talk', '통화'], ['appt', '약속'], ['consult', '상담'], ['won', '계약']].map(([k, l]) => `<div><b>${cnt(k)}</b><span>${l}</span></div>`).join('<i>›</i>')}</div>
       <div class="foot">${cnt('call') ? `통화 연결 ${rate(cnt('talk'), cnt('call'))} · 약속 전환 ${rate(cnt('appt'), cnt('talk'))} · 계약 전환 ${rate(cnt('won'), cnt('consult') || cnt('appt'))}` : '고객 옆 📞를 누르면 전화가 걸리면서 오늘 TA도 +1 돼요'}</div></div>
-    <div class="card" style="padding:10px 12px;display:flex;gap:8px"><input id="ldQ" type="search" placeholder="이름·번호·메모로 찾기" value="${esc(S.leadQ || '')}" autocomplete="off" style="flex:1" />${edit ? '<button class="btn" id="ldAdd" style="flex-shrink:0">+ 고객</button>' : ''}</div>
+    <div class="card" style="padding:10px 12px;display:flex;gap:8px"><input id="ldQ" type="search" placeholder="이름·번호·메모로 찾기" value="${esc(S.leadQ || '')}" autocomplete="off" style="flex:1" />${edit ? `${canPickContacts() ? '<button class="btn ghost" id="ldImp" style="flex-shrink:0" title="주소록에서 가져오기">📇</button>' : ''}<button class="btn" id="ldAdd" style="flex-shrink:0">+ 고객</button>` : ''}</div>
     ${q ? `<div class="muted" style="margin:0 4px 8px">'${esc(S.leadQ)}' 찾은 결과 ${list.length}명</div>` : `<div class="seg">${Object.entries(F).map(([k, [l, a]]) => `<button data-lf="${k}" class="${S.leadF === k ? 'on' : ''}">${l} ${a.length}</button>`).join('')}</div>`}
     ${list.length ? list.slice(0, 300).map(leadCard).join('') + (list.length > 300 ? `<div class="muted" style="text-align:center">300명까지만 보여요. 검색해 주세요</div>` : '')
       : `<div class="card"><div class="empty">${S.leadF === 'due' && !q ? '오늘 연락할 고객이 없어요' : '해당 고객이 없어요'}${edit && !L.length ? '<br><span class="sub">+ 고객으로 추가하거나, 계약관리 › 실손 5세대에서 담아 보세요</span>' : ''}</div></div>`}`;
   box.querySelectorAll('[data-lf]').forEach(b => b.onclick = () => { S.leadF = b.dataset.lf; viewLeads(); });
   const qi = $('ldQ'); qi.oninput = () => { S.leadQ = qi.value; clearTimeout(viewLeads._t); viewLeads._t = setTimeout(() => { viewLeads().then(() => { const n = $('ldQ'); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 250); };
   if ($('ldAdd')) $('ldAdd').onclick = () => leadAddSheet(viewLeads);
+  if ($('ldImp')) $('ldImp').onclick = () => importContacts(viewLeads);
   bindLeadCalls(box, viewLeads);
 }
 async function renderLeadToday(el){
@@ -1355,6 +1356,197 @@ function renderInfoTool(){
   $('infoSat').onclick = () => infoSheet('sat'); $('infoMon').onclick = () => infoSheet('mon');
 }
 
+/* ---------------- 주소록에서 가망고객 가져오기 (안드로이드 크롬 · 고른 사람만) ---------------- */
+const canPickContacts = () => !!(navigator.contacts && navigator.contacts.select && window.isSecureContext);
+async function importContacts(after){
+  if (!canPickContacts()) return toast('이 폰에서는 주소록 가져오기가 안 돼요 (갤럭시 크롬·홈 화면 앱에서 돼요). 직접 추가해 주세요');
+  let picked; try { picked = await navigator.contacts.select(['name', 'tel'], { multiple: true }); } catch (e){ return toast('주소록을 열 수 없어요: ' + (e.message || e)); }
+  if (!picked || !picked.length) return;
+  const { data: ex } = await sb.from('leads').select('phone,name').eq('member_id', S.me.id);
+  const have = new Set((ex || []).map(x => telNo(x.phone)).filter(Boolean));
+  const rows = []; let dup = 0;
+  for (const c of picked){
+    const name = String((c.name || [])[0] || '').trim(); const tel = telNo((c.tel || [])[0] || '');
+    if (!name && !tel) continue;
+    if (tel && have.has(tel)){ dup++; continue; } have.add(tel);
+    rows.push({ name: name || tel, phone: tel || null, source: '지인', next_at: iso(new Date()) });
+  }
+  if (!rows.length) return toast(dup ? `고른 ${dup}명은 이미 가망고객에 있어요` : '가져올 연락처가 없어요');
+  const { error } = await sb.from('leads').insert(rows);
+  if (error) return toast('가져오기 실패: ' + error.message);
+  toast(`${rows.length}명을 가져왔어요${dup ? ` · 이미 있는 ${dup}명은 건너뜀` : ''}`); if (typeof after === 'function') after();
+}
+
+/* ---------------- 리쿠르팅 후보 관리 ---------------- */
+const RC_STAGES = [['lead', '후보', 't-sub'], ['meet', '면담', 't-warn'], ['seminar', '설명회', 't-warn'], ['offer', '위촉 제안', 't-ok'], ['appointed', '위촉', 't-ok'], ['dropped', '중단', 't-sub']];
+const rcStage = (k) => RC_STAGES.find(s => s[0] === k) || RC_STAGES[0];
+const RC_KINDS = [['call', '연락함'], ['meet', '면담함'], ['seminar', '설명회 참석'], ['offer', '위촉 제안'], ['appointed', '위촉!'], ['dropped', '중단'], ['memo', '메모만']];
+const RC_SRC = ['소개', '지인', '개척', '채용공고', 'SNS', '기타'];
+function rcAddSheet(after, intro){
+  document.getElementById('ldSheet')?.remove();
+  const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">${intro ? '함께할 사람 소개하기' : '리쿠르팅 후보 추가'}</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+    ${intro ? '<div class="muted" style="font-size:12px;margin-top:4px">소개해 주신 분은 우리 팀 SM이 연락드리고 진행 상황을 여기서 볼 수 있어요.</div>' : ''}
+    <label>이름 *</label><input id="rcName" autocomplete="off" />
+    <label>휴대폰</label><input id="rcPhone" inputmode="tel" autocomplete="off" />
+    <div style="display:flex;gap:8px"><div style="flex:1"><label>경로</label><select id="rcSrc">${RC_SRC.map(s => `<option>${s}</option>`).join('')}</select></div><div style="flex:1"><label>지금 하는 일</label><input id="rcJob" placeholder="예: 학원 강사" /></div></div>
+    <label>메모</label><textarea id="rcMemo" rows="2" placeholder="예: 30대 · 영업 경험 있음 · 평일 저녁 통화 가능"></textarea>
+    <button class="btn block" id="rcSave" style="margin-top:12px">${intro ? '소개하기' : '추가'}</button></div>`;
+  document.body.appendChild(d);
+  const close = () => d.remove(); $('ldX').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
+  $('rcSave').onclick = async () => {
+    const nm = $('rcName').value.trim(); if (!nm) return toast('이름을 넣어 주세요');
+    const { error } = await sb.from('recruits').insert({ name: nm, phone: telNo($('rcPhone').value) || null, source: $('rcSrc').value, job: $('rcJob').value.trim() || null,
+      memo: $('rcMemo').value.trim() || null, next_at: iso(new Date()) });
+    if (error) return toast('저장 실패: ' + error.message);
+    toast(intro ? '소개해 주셔서 고마워요! SM에게 전달됐어요' : '추가했어요'); close(); if (typeof after === 'function') after();
+  };
+}
+async function rcSheet(id, after){
+  const [{ data: x }, { data: logs }] = await Promise.all([sb.from('recruits').select('*').eq('id', id).maybeSingle(),
+    sb.from('recruit_logs').select('*').eq('recruit_id', id).order('at', { ascending: false }).limit(30)]);
+  if (!x) return toast('후보를 찾을 수 없어요');
+  const canEdit = x.owner_id === S.me.id || isManager();
+  const owner = (S.people || []).find(p => p.id === x.owner_id);
+  document.getElementById('ldSheet')?.remove();
+  const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true">
+    <div class="row-b"><h2 style="margin:0">${esc(x.name)} <span class="tag ${rcStage(x.stage)[2]}">${rcStage(x.stage)[1]}</span></h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+    <div class="muted" style="font-size:12px;margin-top:2px">${esc(x.source)}${owner && owner.id !== S.me.id ? ` · ${esc(owner.name)} 소개` : ''}${x.job ? ' · ' + esc(x.job) : ''}${x.phone ? ' · ' + esc(fmtPhone(x.phone)) : ''}</div>
+    ${x.memo ? `<div class="muted" style="font-size:13px;margin-top:8px;white-space:pre-line">${esc(x.memo)}</div>` : ''}
+    ${x.phone && canEdit ? `<a class="btn ghost block" style="margin-top:10px;text-align:center" href="tel:${telNo(x.phone)}">${ic('phone', 16)} 전화 걸기</a>` : ''}
+    ${canEdit ? `<div style="margin-top:14px"><b>기록 남기기</b>
+      <div class="seg" style="margin-top:8px">${RC_KINDS.map(([k, l]) => `<button data-rk="${k}">${l}</button>`).join('')}</div>
+      <div id="rcMeetW" class="hidden"><label>면담·설명회 일시</label><input type="datetime-local" id="rcMeet" value="${localDT(x.meet_at || addD(new Date(), 3))}" /></div>
+      <label>다음 연락일</label><input type="date" id="rcNext" value="${x.next_at || ''}" />
+      <label>메모</label><textarea id="rcNote" rows="2"></textarea>
+      <button class="btn block" id="rcLog" style="margin-top:10px">저장</button>
+      <button class="btn ghost block" id="rcDel" style="margin-top:6px;color:var(--bad)">후보 삭제</button></div>` : ''}
+    <div style="margin-top:14px"><b>진행 기록</b>${(logs || []).length ? logs.map(l => `<div class="row-b" style="padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><span>${(RC_KINDS.find(k => k[0] === l.kind) || [0, l.kind])[1]}${l.note ? ` <span class="muted">· ${esc(l.note)}</span>` : ''}</span><span class="muted">${fmtAppt(l.at)}</span></div>`).join('') : '<div class="muted" style="font-size:13px;margin-top:6px">아직 기록이 없어요</div>'}</div></div>`;
+  document.body.appendChild(d);
+  const close = () => d.remove(); $('ldX').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
+  if (!canEdit) return;
+  let kind = null;
+  d.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => { kind = kind === b.dataset.rk ? null : b.dataset.rk;
+    d.querySelectorAll('[data-rk]').forEach(y => y.classList.toggle('on', y.dataset.rk === kind)); $('rcMeetW').classList.toggle('hidden', !['meet', 'seminar'].includes(kind)); });
+  $('rcLog').onclick = async () => {
+    const note = $('rcNote').value.trim(); if (!kind && !note) return toast('결과를 고르거나 메모를 적어 주세요');
+    const upd = { next_at: $('rcNext').value || null, updated_at: new Date().toISOString() };
+    if (['meet', 'seminar'].includes(kind) && $('rcMeet').value) upd.meet_at = new Date($('rcMeet').value).toISOString();
+    const { error } = await sb.from('recruits').update(upd).eq('id', x.id); if (error) return toast('저장 실패: ' + error.message);
+    const r2 = await sb.from('recruit_logs').insert({ recruit_id: x.id, kind: kind || 'memo', note: note || null }); if (r2.error) return toast('기록 실패: ' + r2.error.message);
+    toast(kind === 'appointed' ? '위촉 축하해요! 🎉' : '기록했어요'); close(); if (typeof after === 'function') after();
+  };
+  $('rcDel').onclick = async () => { if (!confirm(`'${x.name}' 후보를 지울까요?`)) return; const { error } = await sb.from('recruits').delete().eq('id', x.id); if (error) return toast(error.message); close(); if (typeof after === 'function') after(); };
+}
+const rcCard = (x) => { const st = rcStage(x.stage), owner = (S.people || []).find(p => p.id === x.owner_id); const late = x.next_at && x.next_at < iso(new Date()) && !['appointed', 'dropped'].includes(x.stage);
+  return `<div class="card" style="padding:12px 14px" data-rc="${x.id}"><div class="row-b"><div style="min-width:0"><b>${esc(x.name)}</b> <span class="tag ${st[2]}">${st[1]}</span>
+    <div class="muted" style="font-size:12px;margin-top:2px">${esc(x.source)}${owner && owner.id !== S.me.id ? ` · ${esc(owner.name)} 소개` : ''}${x.job ? ' · ' + esc(x.job) : ''}${x.meet_at && ['meet', 'seminar'].includes(x.stage) ? ` · <b style="color:var(--ok)">${fmtAppt(x.meet_at)}</b>` : ''}</div>
+    ${x.next_at && !['appointed', 'dropped'].includes(x.stage) ? `<div style="font-size:12px;color:${late ? 'var(--bad)' : 'var(--sub)'}">다음 연락 ${kDate(x.next_at)}${late ? ' (지남)' : ''}</div>` : ''}</div><span class="muted">›</span></div></div>`; };
+async function hubRecruit(){
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  await loadPeople().catch(() => {});
+  const [{ data: list }, { data: board }] = await Promise.all([sb.from('recruits').select('*').order('updated_at', { ascending: false }).limit(500), sb.rpc('recruit_board')]);
+  if (!$('hub')) return;
+  const L = list || []; S.rcF = S.rcF || 'open';
+  const open = L.filter(x => !['appointed', 'dropped'].includes(x.stage));
+  const F = { open: ['진행 중', open], due: ['오늘 연락', open.filter(x => !x.next_at || x.next_at <= iso(new Date()))], appointed: ['위촉', L.filter(x => x.stage === 'appointed')], dropped: ['중단', L.filter(x => x.stage === 'dropped')] };
+  const c = (st) => L.filter(x => RC_STAGES.findIndex(s => s[0] === x.stage) >= RC_STAGES.findIndex(s => s[0] === st) && x.stage !== 'dropped').length;
+  h.innerHTML = `<div class="card"><div class="card-h"><h2>리쿠르팅 흐름</h2><span class="sub">진행 중 ${open.length}명</span></div>
+      <div class="funnel">${[['lead', '후보'], ['meet', '면담'], ['seminar', '설명회'], ['offer', '제안'], ['appointed', '위촉']].map(([k, l]) => `<div><b>${c(k)}</b><span>${l}</span></div>`).join('<i>›</i>')}</div>
+      <div class="foot">FC들이 '내 정보 › 함께할 사람 소개하기'로 올린 후보도 여기 모여요. 체험 모드·소개 페이지·소득 시뮬레이터는 도구 › 리쿠르팅 도구에 있어요.</div>
+      <button class="btn block" id="rcAdd" style="margin-top:10px">+ 후보 추가</button></div>
+    ${(board || []).length > 1 ? `<div class="card"><div class="card-h"><h2>사람별</h2><span class="sub">이번 달 새 후보</span></div><div class="scroll"><table><thead><tr><th>이름</th><th class="num">후보</th><th class="num">면담</th><th class="num">설명회</th><th class="num">위촉</th><th class="num">이번 달</th></tr></thead><tbody>
+      ${board.map(b => `<tr><td><b>${esc(b.name)}</b></td><td class="num">${b.total}</td><td class="num">${b.meet}</td><td class="num">${b.seminar}</td><td class="num"><b>${b.appointed}</b></td><td class="num">${b.this_month}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    <div class="seg">${Object.entries(F).map(([k, [l, a]]) => `<button data-rf="${k}" class="${S.rcF === k ? 'on' : ''}">${l} ${a.length}</button>`).join('')}</div>
+    ${F[S.rcF][1].length ? F[S.rcF][1].map(rcCard).join('') : '<div class="card"><div class="empty">후보가 없어요</div></div>'}`;
+  $('rcAdd').onclick = () => rcAddSheet(hubRecruit);
+  h.querySelectorAll('[data-rf]').forEach(b => b.onclick = () => { S.rcF = b.dataset.rf; hubRecruit(); });
+  h.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => rcSheet(b.dataset.rc, hubRecruit));
+}
+async function renderMyRefs(){
+  const box = $('refBox'); if (!box) return;
+  const { data } = await sb.from('recruits').select('*').eq('owner_id', S.me.id).order('created_at', { ascending: false }).limit(20);
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>👋 함께할 사람 소개하기</h2>${(data || []).length ? `<span class="sub">내가 소개한 ${data.length}명</span>` : ''}</div>
+    <div class="muted" style="font-size:12px">주변에 이 일에 맞을 것 같은 분이 있으면 알려 주세요. SM이 연락드려요.</div>
+    ${(data || []).map(x => `<div class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line)"><span><b>${esc(x.name)}</b> <span class="tag ${rcStage(x.stage)[2]}">${rcStage(x.stage)[1]}</span></span><span class="muted" style="font-size:12px">${x.created_at.slice(5, 10).replace('-', '/')}</span></div>`).join('')}
+    <button class="btn ghost block" id="refAdd" style="margin-top:10px">소개하기</button></div>`;
+  $('refAdd').onclick = () => (isManager() ? rcAddSheet(renderMyRefs) : rcAddSheet(renderMyRefs, true));
+}
+
+/* ---------------- 리쿠르팅 도구 (소개 페이지 · 체험 모드 · 소득 시뮬레이터 · QR) ---------------- */
+const APP_BASE = 'https://seo9785.github.io/power-fc/';
+function renderRecruitTool(){
+  const box = $('rcToolBox'); if (!box) return;
+  const items = [['intro.html', '앱 소개 페이지', '지원자에게 먼저 보내는 한 장 소개', 'qr-intro.png'], ['?demo=1', '체험 모드 (FC 화면)', '가짜 데이터로 앱을 직접 써 보기', 'qr-demo.png'], ['sim.html', '예상 소득 시뮬레이터', '월 계약으로 1년 소득 미리 보기', 'qr-sim.png']];
+  box.innerHTML = `<div class="card"><h2>🤝 리쿠르팅 도구</h2><div class="muted" style="font-size:12px">면담 자리에서 QR을 보여 주거나 링크를 보내세요. 실제 고객 정보는 어디에도 나오지 않아요.</div>
+    ${items.map(([u, t, s, q]) => `<div class="row-b" style="padding:10px 0;border-bottom:1px solid var(--line)"><div style="min-width:0;flex:1"><b>${t}</b><div class="muted" style="font-size:12px">${s}</div>
+      <div style="display:flex;gap:6px;margin-top:6px"><a class="btn small ghost" href="${APP_BASE}${u}" target="_blank" rel="noopener">열기</a><button class="btn small ghost" data-rcshare="${u}" data-t="${t}">보내기</button></div></div>
+      <img src="${q}" alt="${t} QR" width="76" height="76" style="flex-shrink:0;margin-left:8px;border-radius:6px;background:#fff" data-qr="${q}" /></div>`).join('')}
+    <div class="foot">QR을 누르면 크게 보여요. 체험 모드는 화면 위 노란 띠에서 SM 화면으로도 바꿔 볼 수 있어요.</div></div>`;
+  box.querySelectorAll('[data-rcshare]').forEach(b => b.onclick = () => shareText(`${b.dataset.t}\n${APP_BASE}${b.dataset.rcshare}`));
+  box.querySelectorAll('[data-qr]').forEach(im => im.onclick = () => {
+    const d = document.createElement('div'); d.className = 'nt-wrap'; d.innerHTML = `<div class="nt-card" style="text-align:center"><img src="${im.dataset.qr}" style="width:100%;max-width:320px" alt="QR" /><div class="muted" style="margin-top:8px">${esc(im.alt)}</div></div>`;
+    d.onclick = () => d.remove(); document.body.appendChild(d); });
+}
+
+/* ---------------- 신입 90일 트랙 ---------------- */
+const ROOKIE_KEY = 'rookie_track';
+const ROOKIE_ITEMS = [
+  ['push', '폰 알림 켜기', 'auto'], ['edu', '위촉 교육 수료', 'manual'], ['lead10', '가망고객 10명 등록', 'auto'], ['ta100', '누적 TA 100통', 'auto'],
+  ['ride3', 'SM 동행 상담 3회', 'manual'], ['first', '첫 계약', 'auto'], ['info', '첫 정보전달 보내기', 'auto'], ['prod', '주력 상품 3개 설명 연습', 'manual'],
+  ['claim', '고객 청구 1건 도와보기', 'manual'], ['three', '계약 3건', 'auto'], ['w3', '3W 한 번 달성', 'auto'],
+];
+const rookieDay = (p) => { const s = p.appointed_at || p.approved_at || p.created_at; return s ? Math.floor((Date.now() - new Date(s)) / 864e5) + 1 : null; };
+const isRookie = (p) => p && ['FC', 'ASM'].includes(p.grade) && (p.rookie || ((rookieDay(p) || 999) <= 90));
+async function rookieStatus(p){
+  const since = (p.appointed_at || p.approved_at || p.created_at || '2000-01-01').slice(0, 10);
+  const [leads, plans, pols, w3, info, man, push] = await Promise.all([
+    sb.from('leads').select('id', { count: 'exact', head: true }).eq('member_id', p.id).then(r => r.count || 0),
+    sb.from('daily_plans').select('ta_done').eq('member_id', p.id).gte('day', since).then(r => (r.data || []).reduce((s, x) => s + (x.ta_done || 0), 0)),
+    sb.from('policies').select('id', { count: 'exact', head: true }).eq('recruiter_id', p.id).in('status', ['정상', '미결']).then(r => r.count || 0),
+    sb.rpc('three_w', { p_member: p.id }).then(r => ((r.data || [])[0] || {}).best || 0),
+    sb.from('member_settings').select('value').eq('member_id', p.id).eq('key', INFO_DONE).maybeSingle().then(r => Object.keys(r.data?.value || {}).length),
+    sb.from('member_settings').select('value').eq('member_id', p.id).eq('key', ROOKIE_KEY).maybeSingle().then(r => r.data?.value || {}),
+    p.id === S.me.id ? pushState().then(s => !!(s.can && s.sub)).catch(() => false) : Promise.resolve(null),
+  ]);
+  const auto = { push, lead10: leads >= 10, ta100: plans >= 100, first: pols >= 1, three: pols >= 3, w3: w3 >= 1, info: info > 0 };
+  const val = { lead10: `${leads}/10명`, ta100: `${plans}/100통`, first: `${pols}건`, three: `${pols}/3건` };
+  const items = ROOKIE_ITEMS.map(([k, t, ty]) => ({ k, t, ty, done: ty === 'auto' ? (auto[k] === null ? !!man[k] : auto[k]) : !!man[k], val: val[k] || '' }));
+  return { items, man, done: items.filter(x => x.done).length, day: rookieDay(p) };
+}
+async function renderRookieToday(el){
+  if (!el) return; if (!isRookie(S.me)){ el.innerHTML = ''; return; }
+  const st = await rookieStatus(S.me);
+  const pct = Math.round(st.done / st.items.length * 100);
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>🌱 신입 90일 트랙 · D+${st.day}</b><span class="sub">${st.done}/${st.items.length} 완료</span></div>
+    <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
+    <details style="margin-top:8px" ${st.done < 4 ? 'open' : ''}><summary class="sub">할 일 보기</summary>
+      ${st.items.map(x => `<label class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;cursor:${x.ty === 'manual' ? 'pointer' : 'default'}"><span>${x.done ? '✅' : '⬜'} ${x.t}${x.val && !x.done ? ` <span class="muted" style="font-size:12px">${x.val}</span>` : ''}</span>
+        ${x.ty === 'manual' ? `<input type="checkbox" data-rk="${x.k}" ${x.done ? 'checked' : ''} />` : '<span class="muted" style="font-size:11px">자동</span>'}</label>`).join('')}</details></div>`;
+  el.querySelectorAll('[data-rk]').forEach(c => c.onchange = async () => {
+    const man = Object.assign({}, st.man); if (c.checked) man[c.dataset.rk] = iso(new Date()); else delete man[c.dataset.rk];
+    await sb.from('member_settings').upsert({ member_id: S.me.id, key: ROOKIE_KEY, value: man }); renderRookieToday(el); });
+}
+async function hubRookie(){
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const { data } = await sb.from('profiles').select('*').eq('active', true).in('grade', ['FC', 'ASM']).order('name');
+  let ppl = (data || []).filter(isRookie);
+  if (!isBranch() && S.me.team_id) ppl = ppl.filter(p => p.team_id === S.me.team_id);
+  if (!$('hub')) return;
+  if (!ppl.length) return (h.innerHTML = '<div class="card"><div class="empty">위촉 90일 안의 신입이 없어요.<br><span class="sub">팀원 관리에서 위촉일을 넣거나 \'신입\'으로 지정하면 여기 떠요.</span></div></div>');
+  const sts = await Promise.all(ppl.map(rookieStatus));
+  h.innerHTML = `<div class="card"><div class="card-h"><h2>신입 90일 트랙</h2><span class="sub">${ppl.length}명</span></div><div class="foot" style="margin-top:0">자동 항목은 앱 기록으로 체크되고, 교육·동행·연습 같은 항목은 SM이나 본인이 체크해요.</div></div>
+    ${ppl.map((p, i) => { const s = sts[i], pct = Math.round(s.done / s.items.length * 100); return `<div class="card"><div class="row-b"><b>${esc(p.name)}</b><span class="sub">D+${s.day ?? '-'} · ${s.done}/${s.items.length}</span></div>
+      <div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div>
+      <details style="margin-top:6px"><summary class="sub">항목 보기</summary>${s.items.map(x => `<label class="row-b" style="padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><span>${x.done ? '✅' : '⬜'} ${x.t}${x.val && !x.done ? ` <span class="muted">${x.val}</span>` : ''}</span>${x.ty === 'manual' ? `<input type="checkbox" data-rm="${p.id}" data-rk="${x.k}" ${x.done ? 'checked' : ''} />` : '<span class="muted" style="font-size:11px">자동</span>'}</label>`).join('')}</details></div>`; }).join('')}`;
+  h.querySelectorAll('[data-rm]').forEach(c => c.onchange = async () => {
+    const i = ppl.findIndex(p => p.id === c.dataset.rm); const man = Object.assign({}, sts[i].man);
+    if (c.checked) man[c.dataset.rk] = iso(new Date()); else delete man[c.dataset.rk];
+    const { error } = await sb.from('member_settings').upsert({ member_id: c.dataset.rm, key: ROOKIE_KEY, value: man }); if (error) toast(error.message); else { sts[i].man = man; toast('저장했어요'); }
+  });
+}
+
 /* ---------------- 다이렉트 자동차보험 ---------------- */
 const CAR_RE = /^https:\/\/azm\.kr\/[A-Za-z0-9_-]{2,40}$/;
 const normCar = (u) => { u = String(u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u.replace(/^http:\/\//i, 'https://').replace(/\/+$/, ''); };
@@ -1428,7 +1620,7 @@ function viewTools(){
   const v = $('view'); S.insKind = S.insKind || 'all'; S.insQ = S.insQ || '';
   const list = (window.INSURERS || []).map(x => S.insOv[x[1]] ? [x[0], x[1], S.insOv[x[1]], x[3], 'fixed'] : x)
     .filter(x => (S.insKind === 'all' || x[0] === S.insKind) && (!S.insQ || x[1].toLowerCase().includes(S.insQ.toLowerCase())));
-  v.innerHTML = `<div id="infoBox"></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
+  v.innerHTML = `<div id="infoBox"></div>${isManager() ? '<div id="rcToolBox"></div>' : ''}<div class="card"><div class="row-b"><div><b>💰 예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
@@ -1437,7 +1629,7 @@ function viewTools(){
     <div id="healthBox"></div>
     <div id="claimBox"></div>
     <div class="card muted">보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>`;
-  renderInfoTool(); renderCarTool(); renderClaims(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
+  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
   v.querySelectorAll('[data-insedit]').forEach(b => b.onclick = async () => {   // 운영자: 전산 주소 고치기 (지점 전체에 적용)
@@ -2168,7 +2360,7 @@ function bindCopy(){ const b = $('copyMvp'); if (b) b.onclick = async () => { tr
 /* ---------------- 공지·업데이트 ----------------
    패치노트(kind patch)는 새 버전을 처음 열 때 한 번 팝업 · 내 정보 › 공지·업데이트에 모두 모임
    운영자·지점장: 공지 쓰기 (대상: 전원 / SM·관리자 / 팀) + 폰 알림 */
-const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.5';
+const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.6';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 function noticeBody(n){
@@ -2355,9 +2547,9 @@ async function hubHC(){
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
-  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
+  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사']] : [])];
-  return [['lead', '리딩'], ['status', '팀 현황'], ['funnel', '가망고객'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['status', '팀 현황'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
@@ -2373,6 +2565,8 @@ async function viewHub(){
   if (sec === 'hc') return hubHC();
   if (sec === 'ret') return hubRet();
   if (sec === 'funnel') return hubFunnel();
+  if (sec === 'recruit') return hubRecruit();
+  if (sec === 'rookie') return hubRookie();
   return hubStatus();
 }
 function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
@@ -2804,6 +2998,7 @@ const isAndroid = () => /android/i.test(navigator.userAgent);
 const CHROME_URL = 'intent://seo9785.github.io/power-fc/?tab=more#Intent;scheme=https;package=com.android.chrome;end';
 const isInApp = () => /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
 async function pushOn(){
+  if (window.PF_DEMO) return toast('체험 모드에서는 알림을 켤 수 없어요');
   const btn = $('pOn'); if (btn){ btn.disabled = true; btn.textContent = '알림 켜는 중…'; }
   const done = (m) => { if (btn){ btn.disabled = false; btn.textContent = '이 폰에서 알림 받기'; } if (m) toast(m); };
   let step = '준비'; const at = (x) => { step = x; if (btn) btn.textContent = `알림 켜는 중… (${x})`; };
@@ -2888,11 +3083,12 @@ function viewMore(){
       <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" style="flex:2" id="carSave">저장</button>${S.me.car_link ? `<a class="btn ghost" style="flex:1;text-align:center" href="${esc(S.me.car_link)}" target="_blank" rel="noopener">열어 보기</a>` : ''}</div></div>
     <div class="card"><h2>비밀번호 바꾸기</h2><label>새 비밀번호 (8자 이상)</label><input id="np" type="password" autocomplete="new-password" />
       <button class="btn block" id="chgPw">바꾸기</button></div>
+    <div id="refBox"></div>
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
-  bindSeasonAdmin(); renderPushCard(); renderNoticeCard();
+  bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('carSave').onclick = async () => {
     const u = normCar($('carLink').value);

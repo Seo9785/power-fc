@@ -1,0 +1,192 @@
+// 체험 모드 (?demo=1 · ?demo=sm) — 실제 서버에 접속하지 않고, 가짜 데이터로 앱 전체를 써 볼 수 있게 하는 가짜 Supabase
+// 여기 있는 이름·전화·계약은 모두 지어낸 것. 고친 내용은 이 화면에서만 바뀌고 새로고침하면 처음으로 돌아가요.
+(function () {
+  const MODE_SM = /[?&]demo=sm/.test(location.search);
+  const ME = 'demo-me', T1 = 'demo-t1', T2 = 'demo-t2';
+  const pad = (n) => String(n).padStart(2, '0');
+  const ds = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return ds(d); };
+  const yearsAgo = (y, plusDays) => { const d = new Date(); d.setFullYear(d.getFullYear() - y); d.setDate(d.getDate() + (plusDays || 0)); return ds(d); };
+  const nowIso = () => new Date().toISOString();
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  let idn = 0; const nid = (p) => `${p}-${++idn}`;
+
+  const SUR = ['김', '이', '박', '최', '정', '강', '조', '윤', '장', '임', '한', '오', '서', '신', '권', '황', '안', '송', '류', '홍'];
+  const GIV = ['민준', '서연', '도윤', '지우', '하준', '서윤', '은우', '하윤', '지호', '수아', '예준', '지민', '현우', '채원', '준서', '다은', '건우', '소율', '우진', '예린', '영숙', '정희', '상철', '미경', '종훈', '은정', '태호', '순자', '경호', '혜진'];
+  const names = []; while (names.length < 48){ const n = pick(SUR) + pick(GIV); if (!names.includes(n)) names.push(n); }
+
+  const me = { id: ME, name: MODE_SM ? '김체험' : '이체험', grade: MODE_SM ? 'SM' : 'FC', team_id: T1, active: true, is_owner: false, can_sync: false,
+    emp_no: '00000000', phone: '01000000000', car_link: 'https://azm.kr/DEMO', appointed_at: day(-40), rookie: !MODE_SM, approved_at: day(-40), created_at: day(-40) };
+  const mates = [['김하늘', 'FC'], ['이바다', 'FC'], ['박구름', 'FC'], ['최별', 'ASM'], ['정나무', 'FC']].map(([n, g], i) => ({ id: 'demo-m' + i, name: n, grade: g, team_id: i < 3 ? T1 : T2, active: true, appointed_at: day(-400 - i * 90), created_at: day(-400) }));
+  mates[0].appointed_at = day(-25); mates[0].rookie = true;   // SM 화면에서 신입 트랙 보이게
+  if (!MODE_SM) mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) });
+
+  // ---- 계약 만들기
+  const LIFE = [['라이나생명', '(무)라이나 치아보험', 300], ['동양생명', '(무)수호천사 간병인보험', 900], ['한화생명', '(무)한화 시그니처 종신보험', 1200], ['삼성생명', '(무)삼성 치매간병보험', 800], ['ABL생명', '(무)ABL 건강보험', 700]];
+  const DMG = [['메리츠화재', '(무) 메리츠 실손의료비보험2107'], ['현대해상', '무배당 굿앤굿 어린이보험'], ['DB손해보험', '무배당 참좋은 운전자보험'], ['KB손해보험', 'KB 5.10.10 건강보험'], ['삼성화재', '무배당 삼성화재 가정종합보험']];
+  const policies = [];
+  const addPol = (o) => policies.push(Object.assign({ id: nid('p'), owner_id: ME, recruiter_id: ME, policy_no: String(1000000000 + Math.floor(rnd() * 8999999999)), status: '정상', unpaid_count: 0, paid_count: 6, insured_name: null, canp_source: 'az' }, o));
+  for (let m = 13; m >= 0; m--){
+    const cnt = m === 0 ? 3 : 3 + Math.floor(rnd() * 4);
+    for (let i = 0; i < cnt; i++){
+      const d = new Date(); d.setMonth(d.getMonth() - m); d.setDate(1 + Math.floor(rnd() * (m === 0 ? Math.max(1, new Date().getDate() - 1) : 27)));
+      const cd = ds(d), cust = pick(names);
+      if (rnd() < 0.45){ const [ins, prod, rate] = pick(LIFE); const prem = pick([30000, 50000, 70000, 100000, 150000]);
+        addPol({ insurer: ins, product: prod, kind: 'life', premium: prem, canp: prem * rate / 100, contract_date: cd, receipt_date: cd, contractor_name: cust, paid_count: Math.max(1, m) });
+      } else { const [ins, prod] = pick(DMG); const prem = pick([20000, 35000, 50000, 80000, 120000]);
+        addPol({ insurer: ins, product: prod, kind: 'damage', premium: prem, canp: prem, contract_date: cd, receipt_date: cd, contractor_name: cust, paid_count: Math.max(1, m) }); }
+    }
+  }
+  // 미납·실효
+  policies.slice(5, 7).forEach(p => { p.unpaid_count = 1; });
+  policies[8].unpaid_count = 2; policies[10].status = '실효';
+  // 오래된 계약 · 실손 4세대(이번 달 재가입) · 자동차 갱신
+  ['홍길순', '유재석', '나영희'].forEach((c, i) => addPol({ insurer: '현대해상', product: '무배당 하이라이프 종합보험', kind: 'damage', premium: 60000, canp: 60000, contract_date: yearsAgo(6 + i, -30), receipt_date: yearsAgo(6 + i, -30), contractor_name: c, paid_count: 80 }));
+  [[5, 5], [5, 12], [5, -40], [5, 60]].forEach(([y, dd], i) => addPol({ insurer: pick(['메리츠화재', 'DB손해보험', '현대해상']), product: '무배당 실손의료비보장보험(갱신형)', kind: 'damage', premium: 25000, canp: 25000,
+    contract_date: yearsAgo(y, dd), receipt_date: yearsAgo(y, dd), contractor_name: names[30 + i], insured_name: names[30 + i], paid_count: 58 }));
+  [[1, 9], [1, 25], [2, 40]].forEach(([y, dd], i) => addPol({ insurer: 'DB손해보험', product: '프로미카 개인용 자동차보험', kind: 'auto', premium: 750000, canp: 0, contract_date: yearsAgo(y, dd), receipt_date: yearsAgo(y, dd), contractor_name: names[36 + i], paid_count: 1 }));
+
+  const leads = [
+    ['한지민', '소개', 'appt', -1, 2, '자녀 보험 + 실손 점검 원함'], ['오세훈', '지인', 'talked', 0, null, '퇴근 후 통화 선호'], ['배수지', '실손', 'new', 0, null, '4세대 실손 재가입 → 5세대'],
+    ['남궁민', '개척', 'called', 0, null, '부재 2회'], ['송중기', '기존고객', 'consult', 3, null, '간병인보험 비교 설계 전달함'], ['전도연', '소개', 'won', null, null, '종신보험 체결'],
+    ['조인성', '정보전달', 'talked', 1, null, '치매·재가 안내 문자에 답장'], ['김태리', '자동차', 'new', 0, null, '자동차보험 갱신 D-9'], ['이정재', 'DB', 'lost', null, null, '당분간 여유 없음'],
+    ['신민아', '지인', 'appt', 2, 2, '카페 미팅 · 부모님 간병보험'],
+  ].map(([n, src, st, nx, ap, memo], i) => ({ id: 'demo-l' + i, member_id: ME, name: n, phone: '0100000' + pad(10 + i) + '00', source: src, stage: st, grade: pick(['A', 'B', 'C']),
+    next_at: nx === null ? null : day(nx), appt_at: ap ? new Date(Date.now() + ap * 864e5 + 3 * 36e5).toISOString() : null, memo, ref: null, calls: st === 'new' ? 0 : 1 + (i % 3),
+    last_at: st === 'new' ? null : new Date(Date.now() - (i + 1) * 864e5).toISOString(), created_at: day(-20 + i), updated_at: day(-i) }));
+  const lead_logs = []; leads.forEach(l => { if (l.stage === 'new') return; const ks = ['call', 'talk', 'appt', 'consult', 'won'].slice(0, { called: 1, talked: 2, appt: 3, consult: 4, won: 5, lost: 2 }[l.stage]);
+    ks.forEach((k, j) => lead_logs.push({ id: nid('ll'), lead_id: l.id, member_id: ME, kind: k, note: null, at: new Date(Date.now() - (5 - j) * 864e5).toISOString() })); });
+
+  const today = day(0);
+  const DB = {
+    teams: [{ id: T1, name: '체험1팀' }, { id: T2, name: '체험2팀' }],
+    profiles: [me, ...mates],
+    policies, leads, lead_logs,
+    daily_plans: [{ member_id: ME, day: today, ta_goal: 20, ta_done: 7, tasks: [{ t: '한지민님 상담 자료 준비', d: true }, { t: '미납 고객 2명 연락', d: false }, { t: '토요일 청구 안내 보내기', d: false }], closed_at: null }],
+    daily_notes: [{ member_id: ME, day: today, kind: 'fc_morning', title: '오늘의 영업방향', body: '', sent_at: nowIso(),
+      data: { directions: [{ k: 'leads', text: '오늘 연락할 가망고객 4명 · 오늘 약속 0건' }, { k: 'silson', text: '이번 달 실손 5세대 전환 고객 2명 — 보장 점검 안내' }, { k: 'unpaid', text: '미납 3건 — 실효 전에 연락' }, { k: 'w3', text: '이번 주 2건 더 하면 3W 시작' }] } }],
+    daily_briefs: [0, 1, 2, 3].map(i => ({ day: day(-i), items: [
+      { topic: '실손', title: '[예시] 4세대 실손 재가입 고객, 5세대 전환 안내 늘어', link: 'https://www.fsc.go.kr', source: '체험용 예시' },
+      { topic: '금리', title: '[예시] 기준금리 동결… 저축성보험 금리 흐름은', link: 'https://www.bok.or.kr', source: '체험용 예시' },
+      { topic: '간병', title: '[예시] 간병비 부담 커지며 간병인보험 관심 증가', link: 'https://www.fss.or.kr', source: '체험용 예시' }].slice(0, 3 - (i % 2)), summary: null })),
+    happycalls: [{ id: 'demo-h1', member_id: ME, insurer: '미래에셋생명', policy_no: policies[policies.length - 12].policy_no, contractor: policies[policies.length - 12].contractor_name, status: 'open', deadline: new Date(Date.now() + 5 * 864e5).toISOString(), c_result: '모니터링미시도', i_result: '모니터링미시도', memo: null }],
+    member_settings: [{ member_id: ME, key: 'daily_goal', value: { ta: 20 } }],
+    branch_settings: [{ key: 'last_sync', value: nowIso() }],
+    notices: [], incentives: [], award_events: [], rank_snapshots: [], week_calendar: [], canp_rates: [], insurer_claim_info: [], deliveries: [], car_sends: [], push_subs: [], recruits: [['최지원', '소개', 'meet', '학원 강사 · 30대', 3], ['문서진', '지인', 'seminar', '전직 은행원', 1], ['강하린', '채용공고', 'lead', '20대 · 영업 경험 없음', 0], ['임도현', 'SNS', 'offer', '자영업 정리 중', 2], ['백승우', '소개', 'appointed', '12월 위촉', null]]
+      .filter((_, i) => MODE_SM || i < 2).map(([n, src, st, job, nx], i) => ({ id: 'demo-r' + i, owner_id: i === 0 && MODE_SM ? 'demo-m0' : ME, name: n, phone: null, source: src, stage: st, job, memo: null, next_at: nx === null ? null : day(nx),
+        meet_at: st === 'meet' || st === 'seminar' ? new Date(Date.now() + (i + 2) * 864e5).toISOString() : null, last_at: new Date(Date.now() - i * 864e5).toISOString(), created_at: day(-10 - i), updated_at: day(-i) })),
+    recruit_logs: [],
+  };
+  window.__DB = DB;
+
+  // ---- 가짜 쿼리 (select·필터·정렬·쓰기)
+  function q(table){
+    let filters = [], single = false, op = 'select', payload = null, order = null, lim = null, range = null, head = false, count = false, ret = false;
+    const api = {
+      select(_, o){ if (o && o.count) count = true; if (o && o.head) head = true; if (op !== 'select') ret = true; return api; },
+      eq(k, v){ filters.push(r => r[k] == v); return api; }, neq(k, v){ filters.push(r => r[k] != v); return api; },
+      in(k, v){ filters.push(r => v.includes(r[k])); return api; }, is(k, v){ filters.push(r => v === null ? r[k] == null : r[k] === v); return api; },
+      gte(k, v){ filters.push(r => r[k] != null && r[k] >= v); return api; }, lte(k, v){ filters.push(r => r[k] != null && r[k] <= v); return api; },
+      gt(k, v){ filters.push(r => r[k] != null && r[k] > v); return api; }, lt(k, v){ filters.push(r => r[k] != null && r[k] < v); return api; },
+      like(k, v){ const re = new RegExp('^' + String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*') + '$'); filters.push(r => re.test(r[k] || '')); return api; },
+      ilike(k, v){ return api.like(k, v); },
+      not(k, o, v){ if (o === 'is') filters.push(r => r[k] != null); else if (o === 'in'){ const a = String(v).replace(/[()]/g, '').split(','); filters.push(r => !a.includes(r[k])); } return api; },
+      or(){ return api; }, contains(){ return api; },
+      order(k, o){ if (!order) order = [k, o && o.ascending === false]; return api; }, limit(n){ lim = n; return api; }, range(a, b){ range = [a, b]; return api; },
+      maybeSingle(){ single = true; return api; }, single(){ single = true; return api; },
+      insert(p){ op = 'insert'; payload = p; return api; }, upsert(p){ op = 'upsert'; payload = p; return api; },
+      update(p){ op = 'update'; payload = p; return api; }, delete(){ op = 'delete'; return api; },
+      then(res, rej){ return Promise.resolve(run()).then(res, rej); },
+    };
+    function run(){
+      const t = DB[table] || (DB[table] = []);
+      if (op === 'insert' || op === 'upsert'){
+        const out = [];
+        for (const p of [].concat(payload)){
+          let i = -1;
+          if (op === 'upsert') i = t.findIndex(r => (p.id && r.id === p.id) || (p.member_id && r.member_id === p.member_id && ((p.day && r.day === p.day) || (p.key && r.key === p.key && !p.day))) || (!p.member_id && p.key && r.key === p.key) || (p.endpoint && r.endpoint === p.endpoint));
+          if (i >= 0){ Object.assign(t[i], p); out.push(t[i]); continue; }
+          if (op === 'insert' && table === 'leads' && p.ref && t.some(r => r.member_id === (p.member_id || ME) && r.ref === p.ref)) return { data: null, error: { message: '이미 담긴 고객이에요' } };
+          const row = Object.assign({ id: nid(table), member_id: ME, created_at: nowIso(), updated_at: nowIso(), at: nowIso(), sent_at: nowIso() },
+            table === 'leads' ? { stage: 'new', calls: 0, source: '직접' } : {}, table === 'recruits' ? { stage: 'lead', owner_id: ME } : {}, p);
+          t.push(row); out.push(row);
+          if (table === 'lead_logs'){ const L = DB.leads.find(x => x.id === p.lead_id); if (L){ const ord = ['new', 'called', 'talked', 'appt', 'consult', 'won'];
+            const nx = { call: 'called', noanswer: 'called', talk: 'talked', appt: 'appt', consult: 'consult', won: 'won', lost: 'lost' }[p.kind];
+            if (p.kind === 'call') L.calls++; if (p.kind !== 'memo') L.last_at = row.at;
+            if (nx && (nx === 'won' || nx === 'lost' || (!['won', 'lost'].includes(L.stage) && ord.indexOf(nx) > ord.indexOf(L.stage)))) L.stage = nx; L.updated_at = nowIso(); } }
+          if (table === 'recruit_logs'){ const R = DB.recruits.find(x => x.id === p.recruit_id); if (R){ R.last_at = row.at; if (p.stage) R.stage = p.stage; R.updated_at = nowIso(); } }
+        }
+        return { data: single ? out[0] : out, error: null };
+      }
+      let r = t.filter(x => filters.every(f => f(x)));
+      if (op === 'update'){ r.forEach(x => Object.assign(x, payload)); return { data: single ? r[0] || null : r, error: null }; }
+      if (op === 'delete'){ const keep = t.filter(x => !r.includes(x)); t.length = 0; t.push(...keep);
+        if (table === 'leads') DB.lead_logs = DB.lead_logs.filter(l => DB.leads.some(x => x.id === l.lead_id)); return { data: null, error: null }; }
+      if (order) r = r.slice().sort((a, b) => ((a[order[0]] ?? '') > (b[order[0]] ?? '') ? 1 : (a[order[0]] ?? '') < (b[order[0]] ?? '') ? -1 : 0) * (order[1] ? -1 : 1));
+      const n = r.length;
+      if (range) r = r.slice(range[0], range[1] + 1); if (lim != null) r = r.slice(0, lim);
+      if (head) return { data: null, count: n, error: null };
+      return { data: single ? (r[0] || null) : r, count: count ? n : null, error: null };
+    }
+    return api;
+  }
+
+  // ---- 가짜 RPC
+  const inRange = (p, a, b) => { const d = p.contract_date || p.receipt_date; return d >= a && d <= b; };
+  const sumOf = (list) => ({ cnt: list.length, cmip: list.reduce((s, x) => s + x.premium, 0), canp: list.reduce((s, x) => s + (x.kind === 'life' ? x.canp : 0), 0) });
+  function perfRows(a, b){
+    const mineP = policies.filter(p => ['정상', '미결'].includes(p.status) && ['life', 'damage'].includes(p.kind) && inRange(p, a, b));
+    const days = Math.max(1, (new Date(b) - new Date(a)) / 864e5 + 1);
+    const people = [me, ...mates.filter(x => x.grade !== 'SM' || MODE_SM)];
+    return people.map((p, i) => { const s = p.id === ME ? sumOf(mineP) : { cnt: Math.round(days / 9 * (1 + i * 0.3)), cmip: Math.round(days * 9000 * (1.4 - i * 0.15)), canp: Math.round(days * 42000 * (1.3 - i * 0.12)) };
+      return Object.assign({ member_id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: p.team_id === T1 ? '체험1팀' : '체험2팀', sm_name: '김체험', asm_name: null }, s); })
+      .sort((x, y) => y.canp - x.canp);
+  }
+  const facts = (p) => ({ id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: '체험1팀', day: today, ta_goal: 20, ta_done: p.id === ME ? 7 : 3 + (p.name.length % 9), tasks: [{ t: '고객 연락', d: true }], closed: false,
+    y_ta_goal: 20, y_ta_done: 12 + (p.name.length % 7), y_closed: true, y_logged: true, y_tasks_total: 3, y_tasks_done: 2, month_target: 5000000, month_canp: 1800000, month_cnt: 3, month_days_left: 20, month_days: 31,
+    conv_canp: 6000000, conv_to: day(60), conv_days_left: 60, w3_this: 1, w3_streak: 2, w3_days_left: 4, unpaid: 2, lapse_soon: p.id === ME ? 1 : 0, hc_open: 1, hc_fix: 0, silson_left: 2, lead_due: 4, appt_today: 0, dow: new Date().getDay() || 7 });
+  function rpc(name, a){
+    a = a || {};
+    const R = (data) => Promise.resolve({ data, error: null });
+    switch (name){
+      case 'perf': case 'perf_asm': return R(perfRows(a.p_from, a.p_to));
+      case 'perf_team': { const rows = perfRows(a.p_from, a.p_to); return R(['체험1팀', '체험2팀'].map((t, i) => { const l = rows.filter(x => x.team === t); return { team_id: i ? T2 : T1, team: t, members: l.length, ...['cnt', 'cmip', 'canp'].reduce((o, k) => (o[k] = l.reduce((s, x) => s + x[k], 0), o), {}) }; })); }
+      case 'three_w': return R([{ streak: 2, best: 4, this_week: 1 }]);
+      case 'three_w_board': return R([me, ...mates].map((p, i) => ({ member_id: p.id, name: p.name, team: '체험1팀', streak: [2, 5, 3, 1, 0, 2][i] || 0, best: 5, this_week: i % 3 })).sort((x, y) => y.streak - x.streak));
+      case 'retention': return R([{ policies: 24, raised: 18000000, kept: 16740000, rate: 93 }]);
+      case 'retention_board': return R([me, ...mates].map((p, i) => ({ member_id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: p.team_id === T1 ? '체험1팀' : '체험2팀', policies: 10 + i * 3, raised: 10000000 + i * 2e6, kept: 9000000 + i * 1.6e6, rate: 90 - i * 2 })));
+      case 'last_sync': return R(nowIso());
+      case 'team_coach': return R([me, ...mates.filter(x => x.team_id === T1)].map(facts));
+      case 'lead_funnel': return R([me, ...mates.filter(x => x.team_id === T1 && x.grade !== 'SM')].map((p, i) => ({ member_id: p.id, name: p.name, team_id: p.team_id, calls: p.id === ME ? DB.lead_logs.filter(l => l.kind === 'call').length : [14, 9, 0, 6][i % 4], talks: p.id === ME ? DB.lead_logs.filter(l => l.kind === 'talk').length : [6, 4, 0, 2][i % 4], appts: [2, 1, 0, 1][i % 4], consults: [1, 1, 0, 0][i % 4], wons: [1, 0, 0, 0][i % 4], prospects: DB.leads.length })));
+      case 'car_due': { const out = []; policies.filter(p => p.kind === 'auto').forEach(p => { const d = new Date(p.contract_date); const n = new Date(); d.setFullYear(n.getFullYear()); if (d < new Date(ds(n))) d.setFullYear(n.getFullYear() + 1);
+          const dl = Math.round((d - new Date(ds(n))) / 864e5); if (dl <= (a.p_days || 35)) out.push({ policy_id: p.id, customer: p.contractor_name, insurer: p.insurer, product: p.product, last_contract: p.contract_date, renew_on: ds(d), days_left: dl, last_sent: null }); });
+        return R(out.sort((x, y) => x.days_left - y.days_left)); }
+      case 'recruit_board': return R([me, ...mates.filter(x => x.grade !== 'FC' || x.team_id === T1)].slice(0, 4).map((p, i) => ({ owner_id: p.id, name: p.name, team_id: p.team_id, total: [3, 5, 1, 0][i], meet: [1, 2, 0, 0][i], seminar: [1, 1, 0, 0][i], offer: [0, 1, 0, 0][i], appointed: [0, 1, 0, 0][i], this_month: [2, 3, 1, 0][i] })));
+      default: return R(null);
+    }
+  }
+
+  window.supabase = { createClient(){ return {
+    from: q, rpc,
+    auth: {
+      getSession: () => Promise.resolve({ data: { session: { user: { id: ME, email: '00000000@powerfc.app' }, access_token: 'demo' } } }),
+      onAuthStateChange(){ return { data: { subscription: { unsubscribe(){} } } }; },
+      signInWithPassword: () => Promise.resolve({ data: {}, error: null }), signUp: () => Promise.resolve({ data: {}, error: { message: '체험 모드에서는 가입할 수 없어요' } }),
+      signOut: () => { location.href = 'intro.html'; return Promise.resolve({}); }, updateUser: () => Promise.resolve({ error: { message: '체험 모드에서는 바꿀 수 없어요' } }),
+    },
+    functions: { invoke: () => Promise.resolve({ data: null }) },
+  }; } };
+
+  // ---- 체험 모드 띠
+  window.addEventListener('DOMContentLoaded', () => {
+    const b = document.createElement('div');
+    b.style.cssText = 'position:sticky;top:0;z-index:50;background:#F2C14E;color:#0E1730;font-weight:700;font-size:13px;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px';
+    b.innerHTML = `<span>체험 모드 · 가짜 데이터예요 (새로고침하면 처음으로)</span><span style="display:flex;gap:6px"><a href="?demo=${MODE_SM ? '1' : 'sm'}" style="color:#0E1730">${MODE_SM ? 'FC 화면' : 'SM 화면'}</a><a href="intro.html" style="color:#0E1730">소개</a></span>`;
+    document.body.prepend(b);
+  });
+  // 체험 모드: 데이터가 실제 서버로 가는 일이 없도록 알림·공유 등 바깥 호출 차단
+  window.PF_DEMO = true;
+  const _fetch = window.fetch.bind(window);
+  window.fetch = (u, o) => /supabase\.co/.test(String(u && u.url || u)) ? Promise.resolve(new Response(JSON.stringify({ error: '체험 모드' }), { status: 200, headers: { 'Content-Type': 'application/json' } })) : _fetch(u, o);
+})();

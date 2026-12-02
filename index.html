@@ -150,7 +150,8 @@
 <footer class="copy">© 2026 서정원. All rights reserved.<br>이 앱의 저작권은 서정원에게 있으며, 무단 복제·배포를 금지합니다.</footer>
 <nav class="tabbar hidden" id="tabbar"><div class="in" id="tabbarIn"></div></nav>
 <div class="toast" id="toast"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>/* 체험 모드(?demo=1 · ?demo=sm)는 가짜 데이터, 아니면 실제 서버 */
+document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><\/script>' : '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');</script>
 <script src="insurers.js"></script>
 <script src="forms.js"></script>
 <script src="health.js"></script>
