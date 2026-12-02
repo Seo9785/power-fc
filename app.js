@@ -1052,7 +1052,7 @@ async function viewLeads(){
   box.innerHTML = `<div class="card"><div class="card-h"><h2>${now.getMonth() + 1}월 가망고객 흐름</h2><span class="sub">진행 중 ${open.length}명</span></div>
       <div class="funnel">${[['call', '전화'], ['talk', '통화'], ['appt', '약속'], ['consult', '상담'], ['won', '계약']].map(([k, l]) => `<div><b>${cnt(k)}</b><span>${l}</span></div>`).join('<i>›</i>')}</div>
       <div class="foot">${cnt('call') ? `통화 연결 ${rate(cnt('talk'), cnt('call'))} · 약속 전환 ${rate(cnt('appt'), cnt('talk'))} · 계약 전환 ${rate(cnt('won'), cnt('consult') || cnt('appt'))}` : '고객 옆 📞를 누르면 전화가 걸리면서 오늘 TA도 +1 돼요'}</div></div>
-    <div class="card" style="padding:10px 12px;display:flex;gap:8px"><input id="ldQ" type="search" placeholder="이름·번호·메모로 찾기" value="${esc(S.leadQ || '')}" autocomplete="off" style="flex:1" />${edit ? `${canPickContacts() ? '<button class="btn ghost" id="ldImp" style="flex-shrink:0" title="주소록에서 가져오기">📇</button>' : ''}<button class="btn" id="ldAdd" style="flex-shrink:0">+ 고객</button>` : ''}</div>
+    <div class="card" style="padding:10px 12px;display:flex;gap:8px"><input id="ldQ" type="search" placeholder="이름·번호·메모로 찾기" value="${esc(S.leadQ || '')}" autocomplete="off" style="flex:1" />${edit ? `<button class="btn ghost" id="ldImp" style="flex-shrink:0" title="주소록에서 가져오기">📇</button><button class="btn" id="ldAdd" style="flex-shrink:0">+ 고객</button>` : ''}</div>
     ${q ? `<div class="muted" style="margin:0 4px 8px">'${esc(S.leadQ)}' 찾은 결과 ${list.length}명</div>` : `<div class="seg">${Object.entries(F).map(([k, [l, a]]) => `<button data-lf="${k}" class="${S.leadF === k ? 'on' : ''}">${l} ${a.length}</button>`).join('')}</div>`}
     ${list.length ? list.slice(0, 300).map(leadCard).join('') + (list.length > 300 ? `<div class="muted" style="text-align:center">300명까지만 보여요. 검색해 주세요</div>` : '')
       : `<div class="card"><div class="empty">${S.leadF === 'due' && !q ? '오늘 연락할 고객이 없어요' : '해당 고객이 없어요'}${edit && !L.length ? '<br><span class="sub">+ 고객으로 추가하거나, 계약관리 › 실손 5세대에서 담아 보세요</span>' : ''}</div></div>`}`;
@@ -1356,25 +1356,75 @@ function renderInfoTool(){
   $('infoSat').onclick = () => infoSheet('sat'); $('infoMon').onclick = () => infoSheet('mon');
 }
 
-/* ---------------- 주소록에서 가망고객 가져오기 (안드로이드 크롬 · 고른 사람만) ---------------- */
+/* ---------------- 주소록에서 가망고객 가져오기 ----------------
+   ① 크롬 주소록 고르기 (폰에 따라 한 명씩만 될 수 있음) ② 연락처 파일(.vcf) 올리기 = 여러 명 한 번에 (갤럭시·아이폰 모두)
+   어느 쪽이든 먼저 목록을 보여 주고, 체크한 사람만 · 이미 있는 번호는 빼고 가져와요 */
 const canPickContacts = () => !!(navigator.contacts && navigator.contacts.select && window.isSecureContext);
-async function importContacts(after){
-  if (!canPickContacts()) return toast('이 폰에서는 주소록 가져오기가 안 돼요 (갤럭시 크롬·홈 화면 앱에서 돼요). 직접 추가해 주세요');
-  let picked; try { picked = await navigator.contacts.select(['name', 'tel'], { multiple: true }); } catch (e){ return toast('주소록을 열 수 없어요: ' + (e.message || e)); }
-  if (!picked || !picked.length) return;
-  const { data: ex } = await sb.from('leads').select('phone,name').eq('member_id', S.me.id);
-  const have = new Set((ex || []).map(x => telNo(x.phone)).filter(Boolean));
-  const rows = []; let dup = 0;
-  for (const c of picked){
-    const name = String((c.name || [])[0] || '').trim(); const tel = telNo((c.tel || [])[0] || '');
-    if (!name && !tel) continue;
-    if (tel && have.has(tel)){ dup++; continue; } have.add(tel);
-    rows.push({ name: name || tel, phone: tel || null, source: '지인', next_at: iso(new Date()) });
+function qpDecode(s){ // quoted-printable (삼성 연락처 내보내기의 한글 이름)
+  const bytes = []; s = s.replace(/=\r?\n/g, '');
+  for (let i = 0; i < s.length; i++){ if (s[i] === '=' && /^[0-9A-F]{2}$/i.test(s.substr(i + 1, 2))){ bytes.push(parseInt(s.substr(i + 1, 2), 16)); i += 2; } else bytes.push(s.charCodeAt(i) & 255); }
+  try { return new TextDecoder('utf-8').decode(new Uint8Array(bytes)); } catch (_) { return s; }
+}
+function parseVcf(text){
+  const out = []; const cards = text.replace(/\r\n/g, '\n').replace(/=\n/g, '=\r\n').split(/BEGIN:VCARD/i).slice(1);
+  for (const c of cards){
+    const lines = c.replace(/=\r\n/g, '').replace(/\n[ \t]/g, '').split('\n');
+    let name = '', n = '', tel = '';
+    for (const ln of lines){
+      const i = ln.indexOf(':'); if (i < 0) continue;
+      const key = ln.slice(0, i).toUpperCase(), val0 = ln.slice(i + 1).trim();
+      const val = /QUOTED-PRINTABLE/.test(key) ? qpDecode(val0) : val0;
+      if (key.startsWith('FN')) name = val;
+      else if (key.startsWith('N') && !key.startsWith('NOTE') && !key.startsWith('NICK')) n = val.split(';').filter(Boolean).join('');
+      else if (key.startsWith('TEL') && (!tel || /CELL/.test(key))) tel = telNo(val);
+    }
+    name = (name || n).replace(/\\,/g, ',').trim();
+    if (name || tel) out.push({ name: name || tel, tel });
   }
-  if (!rows.length) return toast(dup ? `고른 ${dup}명은 이미 가망고객에 있어요` : '가져올 연락처가 없어요');
-  const { error } = await sb.from('leads').insert(rows);
-  if (error) return toast('가져오기 실패: ' + error.message);
-  toast(`${rows.length}명을 가져왔어요${dup ? ` · 이미 있는 ${dup}명은 건너뜀` : ''}`); if (typeof after === 'function') after();
+  return out;
+}
+async function importContacts(after){ contactSheet(after); }
+async function contactSheet(after){
+  document.getElementById('ldSheet')?.remove();
+  const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap'; document.body.appendChild(d);
+  const { data: ex } = await sb.from('leads').select('phone').eq('member_id', S.me.id);
+  const have = new Set((ex || []).map(x => telNo(x.phone)).filter(Boolean));
+  let list = [];   // {name, tel, dup, on}
+  const close = () => d.remove();
+  const add = (arr) => { for (const c of arr){ if (list.some(x => (c.tel && x.tel === c.tel) || (!c.tel && x.name === c.name))) continue; const dup = !!(c.tel && have.has(c.tel)); list.push({ ...c, dup, on: !dup }); } render(); };
+  const render = () => {
+    const sel = list.filter(x => x.on).length;
+    d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">주소록에서 가져오기</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+        ${canPickContacts() ? `<button class="btn ghost" id="cpPick">📇 주소록에서 고르기${list.length ? ' (더 고르기)' : ''}</button>` : ''}
+        <label class="btn ghost" style="text-align:center;cursor:pointer">📁 연락처 파일(.vcf)로 여러 명 한 번에<input type="file" id="cpFile" accept=".vcf,text/vcard,text/x-vcard" style="display:none" /></label></div>
+      <details style="margin-top:8px"><summary class="sub">연락처 파일은 어떻게 만들어요?</summary><div class="muted" style="font-size:12px;line-height:1.7;margin-top:6px">
+        <b>갤럭시</b>: 연락처 앱 → 가져올 사람들을 길게 눌러 여러 명 선택 → <b>공유</b> → 'VCF 파일'로 저장(또는 내 파일에 저장) → 위 📁 버튼에서 그 파일 고르기<br>
+        또는 연락처 앱 ⋮ → 연락처 관리 → 연락처 가져오기/내보내기 → <b>내보내기</b> (전체)<br>
+        <b>아이폰</b>: 연락처 앱에서 목록 길게 눌러 내보내기 → 파일에 저장 → 📁 버튼에서 고르기</div></details>
+      ${list.length ? `<div class="row-b" style="margin-top:12px"><b>${list.length}명 중 ${sel}명 선택</b><span style="display:flex;gap:6px"><button class="btn small ghost" id="cpAll">새 번호 모두</button><button class="btn small ghost" id="cpNone">해제</button></span></div>
+        <div style="max-height:42vh;overflow:auto;margin-top:6px">${list.map((x, i) => `<label class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:14px"><span>${esc(x.name)} <span class="muted" style="font-size:12px">${esc(fmtPhone(x.tel) || '번호 없음')}</span>${x.dup ? ' <span class="tag t-sub">이미 있음</span>' : ''}</span><input type="checkbox" data-ci="${i}" ${x.on ? 'checked' : ''} /></label>`).join('')}</div>
+        <label style="margin-top:10px">경로</label><select id="cpSrc">${LEAD_SRC.map(s => `<option ${s === '지인' ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        <button class="btn block" id="cpGo" style="margin-top:10px" ${sel ? '' : 'disabled'}>${sel}명 가망고객으로 가져오기</button>` : '<div class="muted" style="font-size:13px;margin-top:12px">가져올 사람을 고르면 여기서 확인하고 가져와요. 이미 등록된 번호는 자동으로 빠져요.</div>'}</div>`;
+    $('ldX').onclick = close;
+    if ($('cpPick')) $('cpPick').onclick = async () => {
+      try { const picked = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+        add((picked || []).map(c => ({ name: String((c.name || [])[0] || '').trim(), tel: telNo((c.tel || [])[0] || '') })).filter(c => c.name || c.tel));
+        if (picked && picked.length === 1) toast('한 명씩만 골라지면 \'더 고르기\'를 이어서 누르거나, 연락처 파일로 한 번에 가져오세요');
+      } catch (e){ toast('주소록을 열 수 없어요: ' + (e.message || e)); } };
+    $('cpFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const txt = await f.text(); const got = parseVcf(txt);
+      if (!got.length) return toast('이 파일에서 연락처를 못 찾았어요 (.vcf 파일인지 확인해 주세요)'); add(got); toast(`${got.length}명을 읽었어요`); };
+    d.querySelectorAll('[data-ci]').forEach(c => c.onchange = () => { list[Number(c.dataset.ci)].on = c.checked; render(); });
+    if ($('cpAll')) $('cpAll').onclick = () => { list.forEach(x => x.on = !x.dup); render(); };
+    if ($('cpNone')) $('cpNone').onclick = () => { list.forEach(x => x.on = false); render(); };
+    if ($('cpGo')) $('cpGo').onclick = async () => {
+      const src = $('cpSrc').value, rows = list.filter(x => x.on).map(x => ({ name: x.name, phone: x.tel || null, source: src, next_at: iso(new Date()) }));
+      $('cpGo').disabled = true;
+      for (let i = 0; i < rows.length; i += 200){ const { error } = await sb.from('leads').insert(rows.slice(i, i + 200)); if (error){ $('cpGo').disabled = false; return toast('가져오기 실패: ' + error.message); } }
+      toast(`${rows.length}명을 가져왔어요`); close(); if (typeof after === 'function') after();
+    };
+  };
+  render(); d.onclick = (e) => { if (e.target === d) close(); };
 }
 
 /* ---------------- 리쿠르팅 후보 관리 ---------------- */
