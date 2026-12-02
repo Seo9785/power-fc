@@ -2010,7 +2010,11 @@ function claimForm(){
     <div class="grid2" id="clInsured">${f('insured', '피보험자 성함')}${f('job', '하시는 일(직업)')}${f('rrn1', '주민번호 앞 6자리', '', num + ' maxlength="6"')}${f('rrn2', '주민번호 뒤 7자리', '', num + ' maxlength="7"')}</div>
     <div id="clJobOnly" class="grid2">${f('job2', '피보험자 직업')}</div>
     <h3>수익자 (보험금 받을 분) 계좌</h3>
-    <div class="grid2">${f('payee', '받을 분 성함', '비우면 피보험자')}${f('relation', '피보험자와의 관계', '본인')}${f('bank', '은행')}${f('account', '계좌번호', '', num)}${f('holder', '예금주', '비우면 받을 분')}</div>
+    <div class="grid2">${f('payee', '받을 분 성함', '비우면 피보험자')}${f('relation', '피보험자와의 관계', '본인')}</div>
+    <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:10px"><input type="checkbox" id="clAuto" style="width:auto" /> 보험료 자동이체 계좌로 받기 <span class="sub" style="font-weight:400">(계좌 안 적어도 돼요)</span></label>
+    <div id="clAutoNote" class="sub" style="margin-top:2px"></div>
+    <div class="grid2" id="clAcct">${f('bank', '은행')}${f('account', '계좌번호', '', num)}${f('holder', '예금주', '비우면 받을 분')}</div>
+    <div class="sub" style="margin-top:8px">✓ 청구서 뒤 <b>[필수] 개인정보 동의서</b>는 '동의함'에 체크되고, 서명란에 성함과 날짜가 들어가요. [선택] 동의는 비워 둬요.</div>
     <h3>사고·진료 내용 (선택)</h3>
     <div class="grid2">${f('hospital', '병원명(진료과)')}${f('diagnosis', '진단명')}${f('place', '사고장소')}${f('story', '사고(내원) 경위')}</div>
     <div id="clForm"></div>
@@ -2029,7 +2033,13 @@ function claimForm(){
     if (name && !fx && life){ if ($('pf_vfax')) $('pf_vfax').value = keep; bindVfax(name, drawIns); }
     $('clForm').innerHTML = t ? `<button class="btn block" id="pfGo">${esc(t.name)} 공식 청구서 PDF 만들기</button>`
       : name ? '<div class="foot">이 보험사는 아직 공식 청구서 양식이 없어요. 양식 PDF를 받으면 추가할게요. (FAX 표지는 만들 수 있어요)</div>' : '';
-    if (t) $('pfGo').onclick = () => go(t); };
+    if (t) $('pfGo').onclick = () => go(t); drawAuto(); };
+  const autoOk = () => { const t = formFor($('clIns').value.trim()); return !!(t && (window.CLAIM_AUTO || {})[t.name]); };
+  const drawAuto = () => { const on = $('clAuto').checked, name = $('clIns').value.trim(), ok = autoOk();
+    $('clAcct').classList.toggle('hidden', on && ok);
+    $('clAutoNote').innerHTML = !on ? '' : !name ? '보험사를 고르면 가능한지 알려 드려요'
+      : ok ? '청구서의 <b>자동이체 계좌 요청</b> 칸에 체크돼요. 받을 분(수익자) 본인 명의 자동이체 계좌일 때만 돼요.'
+      : '<b style="color:var(--bad)">이 보험사 청구서엔 자동이체 계좌 칸이 없어요</b> — 아래에 계좌를 적어 주세요'; };
   const val = (k) => ($('pf_' + k) || {}).value?.trim() || '';
   const collect = () => {
     const v = { contractor: val('contractor'), phone: val('phone'), crrn1: val('crrn1'), crrn2: val('crrn2'), bank: val('bank'), account: val('account'),
@@ -2037,6 +2047,7 @@ function claimForm(){
     if (same()){ v.insured = v.contractor; v.rrn1 = v.crrn1; v.rrn2 = v.crrn2; v.job = val('job2'); }
     else { v.insured = val('insured'); v.rrn1 = val('rrn1'); v.rrn2 = val('rrn2'); v.job = val('job'); }
     v.payee = val('payee') || v.insured; v.relation = val('relation') || (v.payee === v.insured ? '본인' : ''); v.holder = val('holder') || v.payee;
+    v.auto = $('clAuto').checked && autoOk(); if (v.auto){ v.bank = ''; v.account = ''; v.holder = ''; }
     return v; };
   const rOf = (v) => ({ insurer: $('clIns').value.trim(), claimant_name: v.insured, claim_types: types, treat_date: $('clDate').value || null, docs, vfax: val('vfax') });
   const wipe = () => box.querySelectorAll('#pf_crrn1,#pf_crrn2,#pf_rrn1,#pf_rrn2,#pf_account').forEach(i => i.value = '');
@@ -2048,7 +2059,7 @@ function claimForm(){
     catch (e) { toast('PDF 만들기 실패: ' + e.message); }
     b.disabled = false; b.textContent = `${t.name} 공식 청구서 PDF 만들기`; wipe();
   };
-  $('clIns').oninput = drawIns; $('clSame').onchange = drawSame; drawSame(); drawIns(); drawDocs();
+  $('clIns').oninput = drawIns; $('clSame').onchange = drawSame; $('clAuto').onchange = drawAuto; drawSame(); drawIns(); drawDocs();
   box.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => { const t = b.dataset.ct; types = types.includes(t) ? types.filter(x => x !== t) : [...types, t]; b.classList.toggle('done'); drawDocs(); });
   $('clFax').onclick = () => faxCover(rOf(collect()));
   $('clClear').onclick = () => claimForm();
@@ -2092,7 +2103,8 @@ async function buildClaimPdf(t, r, v, d){
   const put = (k, text, size) => { const pos = t.fields[k]; if (!pos || !text) return;
     if (pos.xs){ const P = pgOf(pos.p); const ch = String(text).replace(/[^0-9A-Za-z]/g, '').split(''); ch.slice(0, pos.xs.length).forEach((c, i) => P.drawText(c, { x: pos.xs[i] - 2.7, y: P.getHeight() - pos.y, size: 10, font })); return; }
     const P = pgOf(pos[2]); P.drawText(String(text), { x: pos[0], y: P.getHeight() - pos[1], size: size || sz, font }); };
-  const tick = (k) => { const pos = t.checks[k]; if (!pos) return; const P = pgOf(pos[2]); P.drawText('V', { x: pos[0], y: P.getHeight() - pos[1], size: 9, font }); };
+  const vAt = (pos) => { const P = pgOf(pos[2]); P.drawText('V', { x: pos[0], y: P.getHeight() - pos[1], size: pos[3] || 9, font }); };
+  const tick = (k) => { const pos = t.checks[k]; if (pos) vAt(pos); };
   const today = new Date(); const ty = String(today.getFullYear()), tm = String(today.getMonth() + 1), td = String(today.getDate());
   const types = r.claim_types || []; const injury = types.includes('골절·상해');
   const rrn = v.rrn1 ? v.rrn1 + (v.rrn2 ? '-' + v.rrn2 : '') : '';
@@ -2179,6 +2191,20 @@ async function buildClaimPdf(t, r, v, d){
     tick('transfer'); tick(injury ? 'injury' : 'disease');
     if (types.includes('진단')) tick('진단'); if (types.includes('수술')) tick('수술'); if (types.includes('입원일당')) tick('입원');
     if (types.includes('실손(입원)')) tick('실손입원'); if (types.includes('실손(통원)') || types.includes('실손(약제)')) tick('실손통원');
+  }
+  // 보험료 자동이체 계좌로 받기
+  const auto = (window.CLAIM_AUTO || {})[t.name]; if (v.auto && auto) vAt(auto);
+  // [필수] 동의서: 동의함 체크 · 서명란 성함 · 동의일 (수익자 칸은 피보험자와 다른 사람일 때만)
+  const cs = (window.CLAIM_CONSENT || {})[t.name];
+  if (cs){
+    cs.checks.forEach(vAt);
+    const who = { insured: v.insured, payee: v.payee && v.payee !== v.insured ? v.payee : '', contractor: v.contractor && v.contractor !== v.insured ? v.contractor : '' };
+    const txt = (pos, text) => { if (!text) return; const P = pgOf(pos[2]); P.drawText(String(text), { x: pos[0], y: P.getHeight() - pos[1], size: 9, font }); };
+    (cs.names || []).forEach(n => txt(n, who[n[3]]));
+    const dv = { yyyy: ty, yy: ty.slice(2), m: tm, d: td };
+    (cs.dates || []).forEach(dd => txt(dd, dv[dd[3]]));
+    if (cs.dateBoxes){ const b = cs.dateBoxes, P = pgOf(b.p), y = P.getHeight() - b.y;
+      [['yyyy', ty], ['mm', tm.padStart(2, '0')], ['dd', td.padStart(2, '0')]].forEach(([k, val]) => (b[k] || []).forEach((x, i) => val[i] && P.drawText(val[i], { x: x - 2.7, y, size: 10, font }))); }
   }
   const bytes = await doc.save();
   return deliverPdf(bytes, `청구서_${t.name}_${v.insured || '고객'}_${iso(today)}.pdf`);
