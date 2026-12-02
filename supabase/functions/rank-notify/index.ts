@@ -122,13 +122,18 @@ Deno.serve(async (req) => {
     }
     if (req.headers.get("x-cron-secret") !== c.cron_secret) return json({ error: "forbidden" }, 403);
     const kind = body.kind;
-    if (kind === "signup") {   // 가입 신청 → 운영자(서정원) 폰으로
-      const { data: pr } = await sb.from("profiles").select("name,requested_grade,active").eq("id", body.member_id).maybeSingle();
+    if (kind === "signup") {   // 가입 신청 → 운영자(서정원) + FC면 소속 팀 SM 폰으로
+      const { data: pr } = await sb.from("profiles").select("name,requested_grade,active,team_id").eq("id", body.member_id).maybeSingle();
       if (!pr || pr.active) return json({ skip: true });
       const g = ({ FC: "FC", SM: "SM", BM: "지점장", "스태프": "총무" } as Record<string, string>)[pr.requested_grade || "FC"] || "FC";
       const { data: owners } = await sb.from("profiles").select("id").eq("is_owner", true).eq("active", true);
-      const r = await sendTo((owners || []).map((x: any) => x.id), () => ({ title: "파워지점 가입 승인 요청", body: `${pr.name}님이 ${g}(으)로 가입을 신청했어요.\n눌러서 팀원 관리에서 승인해 주세요`, url: APP + "?tab=manage", tag: "signup-" + body.member_id }));
-      return json(r);
+      const isFc = (pr.requested_grade || "FC") === "FC";
+      const { data: sms } = isFc && pr.team_id ? await sb.from("profiles").select("id").eq("grade", "SM").eq("team_id", pr.team_id).eq("active", true).is("left_at", null) : { data: [] as any[] };
+      const ownerIds = (owners || []).map((x: any) => x.id), smIds = (sms || []).map((x: any) => x.id).filter((id: string) => !ownerIds.includes(id));
+      const none = { ok: 0, fail: 0 };
+      const r1 = !ownerIds.length ? none : await sendTo(ownerIds, () => ({ title: "파워지점 가입 승인 요청", body: `${pr.name}님이 ${g}(으)로 가입을 신청했어요.\n눌러서 팀원 관리에서 승인해 주세요`, url: APP + "?tab=manage&f=pending", tag: "signup-" + body.member_id }));
+      const r2 = !smIds.length ? none : await sendTo(smIds, () => ({ title: `우리 팀 가입 신청 · ${pr.name}`, body: `${pr.name}님이 FC로 가입을 신청했어요.\n눌러서 우리 팀 › 팀원 › 승인 대기에서 승인해 주세요`, url: APP + "?tab=team&f=pending", tag: "signup-" + body.member_id }));
+      return json({ owners: ownerIds.length, sms: smIds.length, ok: r1.ok + r2.ok, fail: r1.fail + r2.fail });
     }
     if (!["weekly", "monthly", "monthly_final"].includes(kind)) return json({ error: "kind" }, 400);
     let p: { from: string; to: string; label?: string } = kind === "weekly" ? lastWeek() : lastMonth();
