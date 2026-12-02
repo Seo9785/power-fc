@@ -592,7 +592,7 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `<div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  box.innerHTML = `<div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
     <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
@@ -623,7 +623,7 @@ async function viewToday(){
       ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
         : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
-  if (edit){ renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
+  if (edit){ renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
@@ -1441,21 +1441,20 @@ const RC_SRC = ['소개', '지인', '개척', '채용공고', 'SNS', '기타'];
 function rcAddSheet(after, intro){
   document.getElementById('ldSheet')?.remove();
   const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
-  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">${intro ? '함께할 사람 소개하기' : '리쿠르팅 후보 추가'}</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
-    ${intro ? '<div class="muted" style="font-size:12px;margin-top:4px">소개해 주신 분은 우리 팀 SM이 연락드리고 진행 상황을 여기서 볼 수 있어요.</div>' : ''}
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">${intro ? '함께할 사람 등록' : '리쿠르팅 후보 추가'}</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+    ${intro ? '<div class="muted" style="font-size:13px;margin-top:4px">함께하면 좋을 분을 알려 주세요. <b>SM과 함께 리쿠르팅해요!</b> 진행 상황은 여기서 볼 수 있어요.</div>' : ''}
     <label>이름 *</label><input id="rcName" autocomplete="off" />
-    <label>휴대폰</label><input id="rcPhone" inputmode="tel" autocomplete="off" />
     <div style="display:flex;gap:8px"><div style="flex:1"><label>경로</label><select id="rcSrc">${RC_SRC.map(s => `<option>${s}</option>`).join('')}</select></div><div style="flex:1"><label>지금 하는 일</label><input id="rcJob" placeholder="예: 학원 강사" /></div></div>
     <label>메모</label><textarea id="rcMemo" rows="2" placeholder="예: 30대 · 영업 경험 있음 · 평일 저녁 통화 가능"></textarea>
-    <button class="btn block" id="rcSave" style="margin-top:12px">${intro ? '소개하기' : '추가'}</button></div>`;
+    <button class="btn block" id="rcSave" style="margin-top:12px">${intro ? '등록하기' : '추가'}</button></div>`;
   document.body.appendChild(d);
   const close = () => d.remove(); $('ldX').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
   $('rcSave').onclick = async () => {
     const nm = $('rcName').value.trim(); if (!nm) return toast('이름을 넣어 주세요');
-    const { error } = await sb.from('recruits').insert({ name: nm, phone: telNo($('rcPhone').value) || null, source: $('rcSrc').value, job: $('rcJob').value.trim() || null,
+    const { error } = await sb.from('recruits').insert({ name: nm, source: $('rcSrc').value, job: $('rcJob').value.trim() || null,
       memo: $('rcMemo').value.trim() || null, next_at: iso(new Date()) });
     if (error) return toast('저장 실패: ' + error.message);
-    toast(intro ? '소개해 주셔서 고마워요! SM에게 전달됐어요' : '추가했어요'); close(); if (typeof after === 'function') after();
+    toast(intro ? '등록했어요! SM과 함께 리쿠르팅해요' : '추가했어요'); close(); if (typeof after === 'function') after();
   };
 }
 async function rcSheet(id, after){
@@ -1468,9 +1467,8 @@ async function rcSheet(id, after){
   const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
   d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true">
     <div class="row-b"><h2 style="margin:0">${esc(x.name)} <span class="tag ${rcStage(x.stage)[2]}">${rcStage(x.stage)[1]}</span></h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
-    <div class="muted" style="font-size:12px;margin-top:2px">${esc(x.source)}${owner && owner.id !== S.me.id ? ` · ${esc(owner.name)} 소개` : ''}${x.job ? ' · ' + esc(x.job) : ''}${x.phone ? ' · ' + esc(fmtPhone(x.phone)) : ''}</div>
+    <div class="muted" style="font-size:12px;margin-top:2px">${esc(x.source)}${owner && owner.id !== S.me.id ? ` · ${esc(owner.name)} 소개` : ''}${x.job ? ' · ' + esc(x.job) : ''}</div>
     ${x.memo ? `<div class="muted" style="font-size:13px;margin-top:8px;white-space:pre-line">${esc(x.memo)}</div>` : ''}
-    ${x.phone && canEdit ? `<a class="btn ghost block" style="margin-top:10px;text-align:center" href="tel:${telNo(x.phone)}">${ic('phone', 16)} 전화 걸기</a>` : ''}
     ${canEdit ? `<div style="margin-top:14px"><b>기록 남기기</b>
       <div class="seg" style="margin-top:8px">${RC_KINDS.map(([k, l]) => `<button data-rk="${k}">${l}</button>`).join('')}</div>
       <div id="rcMeetW" class="hidden"><label>면담·설명회 일시</label><input type="datetime-local" id="rcMeet" value="${localDT(x.meet_at || addD(new Date(), 3))}" /></div>
@@ -1499,19 +1497,36 @@ const rcCard = (x) => { const st = rcStage(x.stage), owner = (S.people || []).fi
   return `<div class="card" style="padding:12px 14px" data-rc="${x.id}"><div class="row-b"><div style="min-width:0"><b>${esc(x.name)}</b> <span class="tag ${st[2]}">${st[1]}</span>
     <div class="muted" style="font-size:12px;margin-top:2px">${esc(x.source)}${owner && owner.id !== S.me.id ? ` · ${esc(owner.name)} 소개` : ''}${x.job ? ' · ' + esc(x.job) : ''}${x.meet_at && ['meet', 'seminar'].includes(x.stage) ? ` · <b style="color:var(--ok)">${fmtAppt(x.meet_at)}</b>` : ''}</div>
     ${x.next_at && !['appointed', 'dropped'].includes(x.stage) ? `<div style="font-size:12px;color:${late ? 'var(--bad)' : 'var(--sub)'}">다음 연락 ${kDate(x.next_at)}${late ? ' (지남)' : ''}</div>` : ''}</div><span class="muted">›</span></div></div>`; };
+const RC_SEEN = 'pf_rc_seen';
+const rcSeenAt = () => { try { return localStorage.getItem(RC_SEEN) || '2000-01-01'; } catch (_) { return '2000-01-01'; } };
+async function rcNewCount(){   // 다른 사람이 새로 등록한, 아직 안 본 리쿠르팅 후보
+  if (!isManager()) return 0;
+  const { count } = await sb.from('recruits').select('id', { count: 'exact', head: true }).neq('owner_id', S.me.id).gt('created_at', rcSeenAt());
+  return count || 0;
+}
+async function renderRcToday(el){
+  if (!el) return; const n = await rcNewCount().catch(() => 0); if (!n){ el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--gold,#F2C14E)"><div class="row-b"><b>🤝 새 리쿠르팅 후보 ${n}명</b><span class="tag t-warn">NEW</span></div>
+    <div class="foot" style="margin-top:4px">팀원이 '함께할 사람'에 등록했어요. SM과 함께 리쿠르팅해요!</div>
+    <button class="btn block" id="goRc" style="margin-top:8px">후보 보기</button></div>`;
+  $('goRc').onclick = () => { S.tab = isBranch() ? 'branch' : 'team'; S.hubSec = 'recruit'; renderShell(); };
+}
 async function hubRecruit(){
   const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
   await loadPeople().catch(() => {});
   const [{ data: list }, { data: board }] = await Promise.all([sb.from('recruits').select('*').order('updated_at', { ascending: false }).limit(500), sb.rpc('recruit_board')]);
   if (!$('hub')) return;
   const L = list || []; S.rcF = S.rcF || 'open';
+  const seen = rcSeenAt(); const fresh = L.filter(x => x.owner_id !== S.me.id && x.created_at > seen);
+  try { localStorage.setItem(RC_SEEN, new Date().toISOString()); } catch (_) {}
   const open = L.filter(x => !['appointed', 'dropped'].includes(x.stage));
   const F = { open: ['진행 중', open], due: ['오늘 연락', open.filter(x => !x.next_at || x.next_at <= iso(new Date()))], appointed: ['위촉', L.filter(x => x.stage === 'appointed')], dropped: ['중단', L.filter(x => x.stage === 'dropped')] };
   const c = (st) => L.filter(x => RC_STAGES.findIndex(s => s[0] === x.stage) >= RC_STAGES.findIndex(s => s[0] === st) && x.stage !== 'dropped').length;
   h.innerHTML = `<div class="card"><div class="card-h"><h2>리쿠르팅 흐름</h2><span class="sub">진행 중 ${open.length}명</span></div>
       <div class="funnel">${[['lead', '후보'], ['meet', '면담'], ['seminar', '설명회'], ['offer', '제안'], ['appointed', '위촉']].map(([k, l]) => `<div><b>${c(k)}</b><span>${l}</span></div>`).join('<i>›</i>')}</div>
-      <div class="foot">FC들이 '내 정보 › 함께할 사람 소개하기'로 올린 후보도 여기 모여요. 체험 모드·소개 페이지·소득 시뮬레이터는 도구 › 리쿠르팅 도구에 있어요.</div>
+      <div class="foot">FC들이 '내 정보 › 함께할 사람'에 등록한 후보도 여기 모여요. 체험 모드·소개 페이지·소득 시뮬레이터는 도구 › 리쿠르팅 도구에 있어요.</div>
       <button class="btn block" id="rcAdd" style="margin-top:10px">+ 후보 추가</button></div>
+    ${fresh.length ? `<div class="card" style="border-left:4px solid var(--gold,#F2C14E)"><div class="row-b"><b>새로 등록된 후보 ${fresh.length}명</b><span class="tag t-warn">NEW</span></div>${fresh.map(x => { const o = (S.people || []).find(p => p.id === x.owner_id); return `<div class="row-b" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer" data-rc="${x.id}"><span><b>${esc(x.name)}</b> <span class="muted" style="font-size:12px">${o ? esc(o.name) + ' 등록' : ''}${x.job ? ' · ' + esc(x.job) : ''}</span></span><span class="muted">›</span></div>`; }).join('')}</div>` : ''}
     ${(board || []).length > 1 ? `<div class="card"><div class="card-h"><h2>사람별</h2><span class="sub">이번 달 새 후보</span></div><div class="scroll"><table><thead><tr><th>이름</th><th class="num">후보</th><th class="num">면담</th><th class="num">설명회</th><th class="num">위촉</th><th class="num">이번 달</th></tr></thead><tbody>
       ${board.map(b => `<tr><td><b>${esc(b.name)}</b></td><td class="num">${b.total}</td><td class="num">${b.meet}</td><td class="num">${b.seminar}</td><td class="num"><b>${b.appointed}</b></td><td class="num">${b.this_month}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
     <div class="seg">${Object.entries(F).map(([k, [l, a]]) => `<button data-rf="${k}" class="${S.rcF === k ? 'on' : ''}">${l} ${a.length}</button>`).join('')}</div>
@@ -1523,10 +1538,10 @@ async function hubRecruit(){
 async function renderMyRefs(){
   const box = $('refBox'); if (!box) return;
   const { data } = await sb.from('recruits').select('*').eq('owner_id', S.me.id).order('created_at', { ascending: false }).limit(20);
-  box.innerHTML = `<div class="card"><div class="card-h"><h2>👋 함께할 사람 소개하기</h2>${(data || []).length ? `<span class="sub">내가 소개한 ${data.length}명</span>` : ''}</div>
-    <div class="muted" style="font-size:12px">주변에 이 일에 맞을 것 같은 분이 있으면 알려 주세요. SM이 연락드려요.</div>
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>👋 함께할 사람</h2>${(data || []).length ? `<span class="sub">내가 등록한 ${data.length}명</span>` : ''}</div>
+    <div class="muted" style="font-size:13px">함께하면 좋을 분이 있으면 적어 두세요. <b>SM과 함께 리쿠르팅해요!</b></div>
     ${(data || []).map(x => `<div class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line)"><span><b>${esc(x.name)}</b> <span class="tag ${rcStage(x.stage)[2]}">${rcStage(x.stage)[1]}</span></span><span class="muted" style="font-size:12px">${x.created_at.slice(5, 10).replace('-', '/')}</span></div>`).join('')}
-    <button class="btn ghost block" id="refAdd" style="margin-top:10px">소개하기</button></div>`;
+    <button class="btn ghost block" id="refAdd" style="margin-top:10px">함께할 사람 등록</button></div>`;
   $('refAdd').onclick = () => (isManager() ? rcAddSheet(renderMyRefs) : rcAddSheet(renderMyRefs, true));
 }
 
@@ -2673,13 +2688,14 @@ function hubSecs(){
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
   if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사']] : [])];
-  return [['lead', '리딩'], ['status', '팀 현황'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
   if (!secs.some(([k]) => k === S.hubSec)) S.hubSec = secs[0][0];
   if (isBranch() && !S.leadTeam) S.leadTeam = S.me.team_id || S.teams[0]?.id;
-  $('view').innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg" style="margin:0">${secs.map(([k, l]) => `<button data-hs="${k}" class="${S.hubSec === k ? 'on' : ''}">${l}</button>`).join('')}</div></div><div id="hub"></div>`;
+  const rcNew = S.hubSec === 'recruit' ? 0 : await rcNewCount().catch(() => 0);
+  $('view').innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg" style="margin:0">${secs.map(([k, l]) => `<button data-hs="${k}" class="${S.hubSec === k ? 'on' : ''}">${l}${k === 'recruit' && rcNew ? ` <b style="color:var(--bad)">${rcNew}</b>` : ''}</button>`).join('')}</div></div><div id="hub"></div>`;
   $('view').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => { S.hubSec = b.dataset.hs; viewHub(); });
   const hub = $('hub'), sec = S.hubSec;
   if (sec === 'lead' || sec === 'targets'){ hub.innerHTML = '<div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; return sec === 'lead' ? renderLead() : renderTargets(); }
