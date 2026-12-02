@@ -294,6 +294,15 @@ Deno.serve(async (req) => {
     if (req.headers.get("x-cron-secret") !== c.cron_secret) return json({ error: "forbidden" }, 403);
     if (!c.vapid_public) return json({ error: "푸시 키 없음 (rank-notify 를 한 번 실행해 주세요)" }, 500);
     const kind = body.kind; const dry = !!body.dry;
+    if (kind === "event" && body.event === "feedback") {   // 앱 '의견 보내기' → 운영자 폰으로
+      const { data: fb } = await sb.from("feedback").select("id,body,screen,member_id").eq("id", body.id).maybeSingle();
+      if (!fb) return json({ skip: true });
+      const { data: who } = await sb.from("profiles").select("name,grade").eq("id", fb.member_id).maybeSingle();
+      const { data: owners } = await sb.from("profiles").select("id").eq("is_owner", true).eq("active", true);
+      const ids = (owners || []).map((x: any) => x.id).filter((id: string) => id !== fb.member_id);
+      const r = await sendTo(ids, () => ({ title: `의견 · ${who?.name || ""} ${who?.grade || ""}${fb.screen ? ` (${fb.screen})` : ""}`, body: String(fb.body).slice(0, 140), url: APP + "?tab=branch&f=feedback", tag: "fb-" + fb.id }));
+      return json({ event: "feedback", ...r });
+    }
     if (kind === "brief") { const b = await makeBrief(today, !!body.force); return json({ kind, items: b.items?.length || 0, ai: !!b.summary, diag: DIAG }); }
     if (kind === "fc_morning") {
       const brief = await makeBrief(today).catch(() => null);
