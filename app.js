@@ -2062,8 +2062,8 @@ async function bjImportReport(cu){
     r.contracts.forEach(c => cu.contracts.push({ id: bjId(), ...c }));
     bjSave(); bjLoad().open = null; renderBojang();
     const o = $('bjRepOut');
-    if (o) o.innerHTML = `리포트에서 계약 ${r.cols}건을 읽어서 주요보장이 있는 <b>${r.contracts.length}건</b>을 넣었어요.${r.name && r.name !== cu.name ? ` (리포트 고객명: ${esc(r.name)})` : ''}`
-      + (r.skipped.length ? `<br>주요보장(9가지)이 없어서 뺀 계약 ${r.skipped.length}건: ${r.skipped.map(c => esc(`${c.ins} ${c.product}`)).join(', ')}` : '')
+    if (o) o.innerHTML = `리포트에서 보유 계약 <b>${r.contracts.length}건</b>을 모두 넣었어요.${r.name && r.name !== cu.name ? ` (리포트 고객명: ${esc(r.name)})` : ''}`
+      + (r.skipped.length ? `<br>이 중 ${r.skipped.length}건은 9가지 주요보장이 없어서 대표 보장을 비고에 적었어요: ${r.skipped.map(c => esc(`${c.ins} ${c.product}`)).join(', ')}` : '')
       + '<br>일반수술 1종/5종과 실비 세대는 리포트에 정확히 안 나오는 경우가 있어요. 비고를 보고 확인해 주세요.';
   } catch (e) {
     out.textContent = e.code === 'NEED_PW' ? 'PDF에 암호가 걸려 있어요. 암호를 넣고 다시 읽어 주세요.' : e.code === 'BAD_PW' ? '암호가 맞지 않아요.' : '읽기 실패: ' + e.message;
@@ -2129,6 +2129,8 @@ async function bjExportImage(cu){
     node.innerHTML = `${bjCompareHtml(cu.name, r)}${bjTableHtml('주요보장분석 (기존)', cu.name, r.before)}${bjTableHtml('주요보장분석 (신규)', cu.name, r.after, true)}<div style="font-size:11px;color:#6b7280;text-align:right">${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</div>`;
     node.querySelectorAll('.scroll').forEach(s => s.style.overflow = 'visible');
     document.body.appendChild(node);
+    const need = Math.max(...[...node.querySelectorAll('table')].map(t => t.scrollWidth)) + 60;   // 계약이 많아도 합계 칸까지 다 나오게
+    if (need > node.offsetWidth) node.style.width = need + 'px';
     try {
       const cv = await html2canvas(node, { scale: 2, backgroundColor: '#fff', logging: false });
       const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));

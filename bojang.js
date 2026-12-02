@@ -202,7 +202,12 @@
       const count = d ? d.count : 0;
       const con = { side: 'old', keep: true, ins, kind, product: productType(c.name), full: (d && d.product) || c.name, start: d ? d.date : '', cov,
         premium: String(c.premium || (d && d.premium) || ''), term: count && count % 12 === 0 ? `${count / 12}년납` : (count ? `${count}회` : ''), note: notes.join(', ') };
-      if (Object.keys(cov).length) out.contracts.push(con); else out.skipped.push(con);
+      if (!Object.keys(cov).length) {   // 주요보장이 없어도 보유 계약은 모두 기재. 대표 보장 2개를 비고에
+        const top = Object.entries(R).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k.replace(/\s+/g, ' ')} ${fmt(v / 10000)}`);
+        con.note = [top.join(', '), con.note].filter(Boolean).join(', ');
+        out.skipped.push(con);
+      }
+      out.contracts.push(con);
     });
     out.cols = cols.length;
     return out;
