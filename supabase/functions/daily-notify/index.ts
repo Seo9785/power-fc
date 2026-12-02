@@ -41,6 +41,7 @@ type F = {
   month_target: number; month_cnt: number; month_canp: number; month_days_left: number; month_days: number;
   conv_canp: number; conv_to: string; conv_days_left: number; w3_this: number; w3_streak: number; w3_days_left: number;
   unpaid: number; lapse_soon: number; hc_open?: number; hc_fix?: number; hc_deadline?: string | null;
+  dow?: number; silson_month?: number; silson_left?: number; lead_due?: number; appt_today?: number;
 };
 // 마감 시각 (한국) 예: 12/11(금) 18시
 const kstLabel = (t?: string | null) => { if (!t) return ""; const d = new Date(new Date(t).getTime() + 9 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${DOW[d.getUTCDay()]}) ${d.getUTCHours()}시${d.getUTCMinutes() ? d.getUTCMinutes() + "분" : ""}`; };
@@ -68,6 +69,10 @@ function directions(f: F) {
     const gap = CONV - f.conv_canp;
     if (gap <= 8000000) out.push({ k: "conv", pri: 75, text: `컨벤션까지 CANP ${man(gap)} (${f.conv_days_left}일 남음)` });
   }
+  if (f.dow === 6) out.push({ k: "info_sat", pri: 90, text: "토요일 청구 정보전달 — 홈 › 오늘에서 문구 열어 고객들께 보내기" });
+  if (f.dow === 1) out.push({ k: "info_mon", pri: 90, text: "월요일 정보전달 — 간병인·치매·종신 빠진 고객과 이번 주 이슈가 준비돼 있어요" });
+  if ((f.silson_left || 0) > 0) out.push({ k: "silson", pri: 72, text: `이번 달 실손 5세대 전환 고객 ${f.silson_left}명 — 보장 점검 안내 (계약관리 › 실손 5세대)` });
+  if ((f.lead_due || 0) > 0) out.push({ k: "leads", pri: (f.appt_today || 0) > 0 ? 92 : 68, text: `오늘 연락할 가망고객 ${f.lead_due}명${(f.appt_today || 0) > 0 ? ` · 오늘 약속 ${f.appt_today}건` : ""}` });
   if (f.y_logged && f.y_ta_done < f.y_ta_goal) out.push({ k: "ta", pri: 65, text: `어제 TA ${f.y_ta_done}/${f.y_ta_goal}통 — 오늘은 오전에 ${Math.ceil(f.ta_goal / 2)}통 먼저` });
   return out.sort((a, b) => b.pri - a.pri);
 }
