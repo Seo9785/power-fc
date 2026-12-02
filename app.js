@@ -2194,11 +2194,11 @@ async function buildClaimPdf(t, r, v, d){
   }
   // 보험료 자동이체 계좌로 받기
   const auto = (window.CLAIM_AUTO || {})[t.name]; if (v.auto && auto) vAt(auto);
-  // [필수] 동의서: 동의함 체크 · 서명란 성함 · 동의일 (수익자 칸은 피보험자와 다른 사람일 때만)
+  // [필수] 동의서: 동의함 체크 · 서명란 성함(피보험자·수익자 모두) · 동의일
   const cs = (window.CLAIM_CONSENT || {})[t.name];
   if (cs){
     cs.checks.forEach(vAt);
-    const who = { insured: v.insured, payee: v.payee && v.payee !== v.insured ? v.payee : '', contractor: v.contractor && v.contractor !== v.insured ? v.contractor : '' };
+    const who = { insured: v.insured, payee: v.payee || v.insured, contractor: v.contractor || v.insured };   // 1쪽 청구서처럼 수익자 칸도 항상 채움
     const txt = (pos, text) => { if (!text) return; const P = pgOf(pos[2]); P.drawText(String(text), { x: pos[0], y: P.getHeight() - pos[1], size: 9, font }); };
     (cs.names || []).forEach(n => txt(n, who[n[3]]));
     const dv = { yyyy: ty, yy: ty.slice(2), m: tm, d: td };
