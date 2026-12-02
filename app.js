@@ -1052,7 +1052,7 @@ async function viewLeads(){
   box.innerHTML = `<div class="card"><div class="card-h"><h2>${now.getMonth() + 1}월 가망고객 흐름</h2><span class="sub">진행 중 ${open.length}명</span></div>
       <div class="funnel">${[['call', '전화'], ['talk', '통화'], ['appt', '약속'], ['consult', '상담'], ['won', '계약']].map(([k, l]) => `<div><b>${cnt(k)}</b><span>${l}</span></div>`).join('<i>›</i>')}</div>
       <div class="foot">${cnt('call') ? `통화 연결 ${rate(cnt('talk'), cnt('call'))} · 약속 전환 ${rate(cnt('appt'), cnt('talk'))} · 계약 전환 ${rate(cnt('won'), cnt('consult') || cnt('appt'))}` : '고객 옆 📞를 누르면 전화가 걸리면서 오늘 TA도 +1 돼요'}</div></div>
-    <div class="card" style="padding:10px 12px;display:flex;gap:8px"><input id="ldQ" type="search" placeholder="이름·번호·메모로 찾기" value="${esc(S.leadQ || '')}" autocomplete="off" style="flex:1" />${edit ? `<button class="btn ghost" id="ldImp" style="flex-shrink:0" title="주소록에서 가져오기">📇</button><button class="btn" id="ldAdd" style="flex-shrink:0">+ 고객</button>` : ''}</div>
+    <div class="card" style="padding:10px 12px"><input id="ldQ" type="search" placeholder="이름·번호·메모로 찾기" value="${esc(S.leadQ || '')}" autocomplete="off" />${edit ? `<div style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost" id="ldImp" style="flex:1">주소록에서 가져오기</button><button class="btn" id="ldAdd" style="flex:1">고객 직접 추가</button></div>` : ''}</div>
     ${q ? `<div class="muted" style="margin:0 4px 8px">'${esc(S.leadQ)}' 찾은 결과 ${list.length}명</div>` : `<div class="seg">${Object.entries(F).map(([k, [l, a]]) => `<button data-lf="${k}" class="${S.leadF === k ? 'on' : ''}">${l} ${a.length}</button>`).join('')}</div>`}
     ${list.length ? list.slice(0, 300).map(leadCard).join('') + (list.length > 300 ? `<div class="muted" style="text-align:center">300명까지만 보여요. 검색해 주세요</div>` : '')
       : `<div class="card"><div class="empty">${S.leadF === 'due' && !q ? '오늘 연락할 고객이 없어요' : '해당 고객이 없어요'}${edit && !L.length ? '<br><span class="sub">+ 고객으로 추가하거나, 계약관리 › 실손 5세대에서 담아 보세요</span>' : ''}</div></div>`}`;
@@ -1396,12 +1396,12 @@ async function contactSheet(after){
     const sel = list.filter(x => x.on).length;
     d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">주소록에서 가져오기</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
-        ${canPickContacts() ? `<button class="btn ghost" id="cpPick">📇 주소록에서 고르기${list.length ? ' (더 고르기)' : ''}</button>` : ''}
-        <label class="btn ghost" style="text-align:center;cursor:pointer">📁 연락처 파일(.vcf)로 여러 명 한 번에<input type="file" id="cpFile" accept=".vcf,text/vcard,text/x-vcard" style="display:none" /></label></div>
+        ${canPickContacts() ? `<button class="btn ghost" id="cpPick">${list.length ? '주소록에서 더 고르기' : '주소록에서 고르기'}</button>` : ''}
+        <label class="btn ghost" style="text-align:center;cursor:pointer">연락처 파일로 여러 명 한 번에 (.vcf)<input type="file" id="cpFile" accept=".vcf,text/vcard,text/x-vcard" style="display:none" /></label></div>
       <details style="margin-top:8px"><summary class="sub">연락처 파일은 어떻게 만들어요?</summary><div class="muted" style="font-size:12px;line-height:1.7;margin-top:6px">
-        <b>갤럭시</b>: 연락처 앱 → 가져올 사람들을 길게 눌러 여러 명 선택 → <b>공유</b> → 'VCF 파일'로 저장(또는 내 파일에 저장) → 위 📁 버튼에서 그 파일 고르기<br>
+        <b>갤럭시</b>: 연락처 앱 → 가져올 사람들을 길게 눌러 여러 명 선택 → <b>공유</b> → 'VCF 파일'로 저장(또는 내 파일에 저장) → 위 '연락처 파일로 여러 명 한 번에'에서 그 파일 고르기<br>
         또는 연락처 앱 ⋮ → 연락처 관리 → 연락처 가져오기/내보내기 → <b>내보내기</b> (전체)<br>
-        <b>아이폰</b>: 연락처 앱에서 목록 길게 눌러 내보내기 → 파일에 저장 → 📁 버튼에서 고르기</div></details>
+        <b>아이폰</b>: 연락처 앱에서 목록 길게 눌러 내보내기 → 파일에 저장 → '연락처 파일로 여러 명 한 번에'에서 고르기</div></details>
       ${list.length ? `<div class="row-b" style="margin-top:12px"><b>${list.length}명 중 ${sel}명 선택</b><span style="display:flex;gap:6px"><button class="btn small ghost" id="cpAll">새 번호 모두</button><button class="btn small ghost" id="cpNone">해제</button></span></div>
         <div style="max-height:42vh;overflow:auto;margin-top:6px">${list.map((x, i) => `<label class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:14px"><span>${esc(x.name)} <span class="muted" style="font-size:12px">${esc(fmtPhone(x.tel) || '번호 없음')}</span>${x.dup ? ' <span class="tag t-sub">이미 있음</span>' : ''}</span><input type="checkbox" data-ci="${i}" ${x.on ? 'checked' : ''} /></label>`).join('')}</div>
         <label style="margin-top:10px">경로</label><select id="cpSrc">${LEAD_SRC.map(s => `<option ${s === '지인' ? 'selected' : ''}>${s}</option>`).join('')}</select>
