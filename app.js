@@ -2244,6 +2244,8 @@ async function pushState(){
   return { can: true, perm: Notification.permission, sub };
 }
 const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+const isAndroid = () => /android/i.test(navigator.userAgent);
+const CHROME_URL = 'intent://seo9785.github.io/power-fc/?tab=more#Intent;scheme=https;package=com.android.chrome;end';
 const isInApp = () => /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
 async function pushOn(){
   const btn = $('pOn'); if (btn){ btn.disabled = true; btn.textContent = '알림 켜는 중…'; }
@@ -2254,7 +2256,7 @@ async function pushOn(){
     const st = await withTimeout(pushState(), 8000, '앱 준비가 늦어요');
     if (!st.can) return done(st.why === 'ios-home' ? '아이폰은 먼저 홈 화면에 추가한 앱에서 켜 주세요' : '이 브라우저는 알림을 지원하지 않아요');
     at('권한');
-    const perm = Notification.permission === 'granted' ? 'granted' : await withTimeout(Notification.requestPermission(), 20000, '권한 창 응답이 없어요');
+    const perm = Notification.permission === 'granted' ? 'granted' : await withTimeout(Notification.requestPermission(), 10000, '허용 창이 안 떠요');
     if (perm !== 'granted') return done('알림이 꺼져 있어요. 폰 설정 → 애플리케이션 → 크롬(또는 파워지점) → 알림을 허용해 주세요');
     at('키');
     let key = (await withTimeout(sb.rpc('push_public_key'), 10000, '서버 응답이 늦어요')).data;
@@ -2278,8 +2280,9 @@ async function pushOn(){
   } catch (e){
     const m = String(e && (e.message || e.name) || e);
     const hint = /permission|denied|NotAllowed/i.test(m) ? ' — 폰 설정 → 애플리케이션 → 크롬 → 알림 허용 후 다시 눌러 주세요'
+      : step === '권한' && isAndroid() ? ' — 아래 [크롬에서 열어 켜기]를 눌러 주세요'
       : /push service|AbortError|not available/i.test(m) ? ' — 크롬을 최신으로 업데이트하고, 절전(배터리 최적화)에서 크롬을 빼 주세요' : '';
-    done(`알림 켜기 실패(${step}): ${m}${hint}`);
+    done(`알림 켜기 실패(${step}): ${m}${hint}`); if (step === '권한') renderPushCard(true);
   }
 }
 async function pushOff(){
@@ -2291,17 +2294,18 @@ async function pushTest(){
   const r = await fetch(PUSH_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + data.session.access_token }, body: JSON.stringify({ action: 'test' }) }).then(r => r.json()).catch(e => ({ error: e.message }));
   toast(r.error ? '실패: ' + r.error : r.ok ? '테스트 알림을 보냈어요' : '보낼 폰이 없어요 — 알림을 먼저 켜 주세요');
 }
-async function renderPushCard(){
+async function renderPushCard(stuck){
   const box = $('pushCard'); if (!box) return;
   const st = await pushState(); const on = st.can && st.perm === 'granted' && st.sub;
   box.innerHTML = `<div class="card"><div class="card-h"><h2>폰 알림</h2><span class="tag ${on ? 't-ok' : 't-sub'}">${on ? '켜짐' : '꺼짐'}</span></div>
     <div class="foot" style="margin-top:0">매주 화 12시 위클리 랭킹 · 매월 1일 12시 지난달 먼슬리 · 15일 12시 먼슬리 확정(반송·철회 반영)</div>
     ${!st.can ? `<div class="exp-note" style="margin-top:10px">${st.why === 'ios-home' ? '아이폰은 Safari 공유 버튼 → <b>홈 화면에 추가</b>한 뒤, 홈 화면의 파워지점 앱에서 켤 수 있어요 (iOS 16.4 이상).' : '이 브라우저는 알림을 지원하지 않아요. 크롬이나 홈 화면 앱에서 열어 주세요.'}</div>`
       : on ? `<div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="pTest" style="flex:1">테스트 알림</button><button class="btn ghost" id="pOff" style="flex:1">이 폰 알림 끄기</button></div>`
-      : `<button class="btn block" id="pOn">이 폰에서 알림 받기</button>${st.perm === 'denied' ? '<div class="err">알림이 차단돼 있어요. 폰 설정 → 앱/사이트 알림에서 허용해 주세요.</div>' : ''}`}</div>`;
+      : `<button class="btn block" id="pOn">이 폰에서 알림 받기</button>${st.perm === 'denied' ? '<div class="err">알림이 차단돼 있어요. 폰 설정 → 앱/사이트 알림에서 허용해 주세요.</div>' : ''}${isAndroid() && (isStandalone() || stuck) ? `<div class="exp-note" style="margin-top:10px">${stuck ? '<b>허용 창이 안 떴어요.</b> ' : ''}홈 화면 앱에서는 허용 창이 안 뜨는 폰이 있어요. 그럴 땐 <b>크롬에서 한 번만</b> 켜면 이 앱에도 알림이 와요.</div><div style="display:flex;gap:8px;margin-top:8px"><a class="btn ghost" style="flex:1;text-align:center" href="${CHROME_URL}">크롬에서 열어 켜기</a><button class="btn ghost" id="pCopy" style="flex:1">주소 복사</button></div>` : ''}`}</div>`;
   if ($('pOn')) $('pOn').onclick = pushOn;
   if ($('pOff')) $('pOff').onclick = pushOff;
   if ($('pTest')) $('pTest').onclick = pushTest;
+  if ($('pCopy')) $('pCopy').onclick = () => navigator.clipboard.writeText('https://seo9785.github.io/power-fc/?tab=more').then(() => toast('주소를 복사했어요. 크롬 주소창에 붙여넣어 주세요'), () => toast('seo9785.github.io/power-fc 를 크롬에 입력해 주세요'));
 }
 
 async function pushPrompt(){ // 알림 안 켠 사람에게 한 번 안내 (닫으면 다시 안 뜸)
