@@ -1766,10 +1766,11 @@ function viewTools(){
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
     <div id="consentBox"></div>
+    <div id="bojangBox"></div>
     <div id="healthBox"></div>
     <div id="claimBox"></div>
     <div class="card muted">보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>`;
-  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
+  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); renderBojang(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
   v.querySelectorAll('[data-insedit]').forEach(b => b.onclick = async () => {   // 운영자: 전산 주소 고치기 (지점 전체에 적용)
@@ -1925,6 +1926,212 @@ function healthHtml(a, all){
     ${sec('gen', genHtml)}${sec('simple', simHtml)}${sec('plan', planHtml)}
     <div class="muted" style="font-size:12px;margin-top:10px">건강e음 '기본진료정보'에는 <b>투약 일수</b>와 <b>수술명</b>이 없어요. 30일 이상 투약은 '투약정보'로 따로 확인하고, '고액(수술 확인)'은 진료비 30만원 이상 건이에요. 최종 고지는 상품별 질문표 기준으로 해 주세요.</div>
     ${all ? '' : '<button class="btn ghost block" id="hbPrint" style="margin-top:10px">결과 PDF로 저장 (세 탭 모두)</button>'}</div>`;
+}
+
+/* 보장분석 (기존 · 신규 · 전후 비교) — 고객 보장 내용은 이 폰에만 저장, 서버로 안 보냄 */
+const BJ_KEY = 'pf_bojang_v1', BJ_KEEP_DAYS = 90;
+const BJ_PRODUCTS = ['종합보험', '통합보험', '건강보험', '암보험', '실비', '전환실손', '종신보험', '어린이보험', '운전자보험', '치아보험'];
+function bjLoad(){
+  if (S.bj) return S.bj;
+  let list = []; try { list = JSON.parse(localStorage.getItem(BJ_KEY) || '[]'); } catch (_) {}
+  const cut = Date.now() - BJ_KEEP_DAYS * 864e5;
+  list = (Array.isArray(list) ? list : []).filter(c => new Date(c.updatedAt || 0).getTime() > cut);   // 90일 지난 고객은 자동 삭제
+  S.bj = { list, cur: null, tab: 'old', open: null };
+  return S.bj;
+}
+function bjSave(){ const B = bjLoad(); const cu = bjCur(); if (cu) cu.updatedAt = new Date().toISOString(); try { localStorage.setItem(BJ_KEY, JSON.stringify(B.list)); } catch (_) { toast('폰 저장 공간이 부족해서 저장하지 못했어요'); } }
+function bjCur(){ const B = bjLoad(); return B.list.find(c => c.id === B.cur) || null; }
+const bjId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function bjKindOf(ins){ if (/생보|생명|라이프/.test(ins)) return 'life'; const x = (window.INSURERS || []).find(r => r[1] === ins); return x ? x[0] : 'damage'; }
+function bjInsOptions(sel){
+  const L = (window.INSURERS || []); const g = (k, t) => `<optgroup label="${t}">${L.filter(x => x[0] === k).map(x => `<option${x[1] === sel ? ' selected' : ''}>${esc(x[1])}</option>`).join('')}<option${sel === (k === 'life' ? '기타 생보사' : '기타 손보사') ? ' selected' : ''}>${k === 'life' ? '기타 생보사' : '기타 손보사'}</option></optgroup>`;
+  return `<option value=""${sel ? '' : ' selected'}>보험사 선택</option>${g('life', '생명보험')}${g('damage', '손해보험')}`;
+}
+function renderBojang(){
+  const box = $('bojangBox'); if (!box) return;
+  const B = bjLoad(), cu = bjCur();
+  if (!cu){
+    box.innerHTML = `<div class="card"><h2>보장분석 <span class="muted">기존 · 신규 · 전후 비교</span></h2>
+      <div class="muted" style="font-size:12px">계약별로 주요보장을 <b>한 번만</b> 넣고 유지할지 바꿀지 고르면, 기존 보장분석표 · 신규 보장분석표 · 전후 비교표와 합계 · 보험료 차액이 자동으로 만들어져요. 입력한 내용은 <b>이 폰에만</b> 저장되고 서버로 보내지 않아요 (${BJ_KEEP_DAYS}일 지나면 자동 삭제).</div>
+      <div style="display:flex;gap:8px;align-items:end;margin-top:6px"><div style="flex:1"><label>고객 이름</label><input id="bjNew" autocomplete="off" placeholder="예: 홍길동" /></div><button class="btn" id="bjNewGo" style="margin-bottom:2px">새로 시작</button></div>
+      ${B.list.length ? `<label>이 폰에 저장된 고객</label>${B.list.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).map(c => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line2)"><a href="#" data-bjopen="${c.id}" style="font-weight:700;color:var(--text);text-decoration:none">${esc(c.name)} <span class="muted" style="font-size:12px">계약 ${(c.contracts || []).length}건 · ${esc(String(c.updatedAt || '').slice(5, 10).replace('-', '.'))}</span></a><button class="icon-btn" data-bjdel="${c.id}" title="삭제">${ic('x', 16)}</button></div>`).join('')}` : ''}</div>`;
+    const go = () => { const n = $('bjNew').value.trim(); if (!n) return toast('고객 이름을 넣어 주세요'); const c = { id: bjId(), name: n, contracts: [], updatedAt: new Date().toISOString() }; B.list.push(c); B.cur = c.id; B.tab = 'old'; B.open = null; bjSave(); renderBojang(); };
+    $('bjNewGo').onclick = go; $('bjNew').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    box.querySelectorAll('[data-bjopen]').forEach(a => a.onclick = (e) => { e.preventDefault(); B.cur = a.dataset.bjopen; B.tab = 'old'; B.open = null; renderBojang(); });
+    box.querySelectorAll('[data-bjdel]').forEach(b => b.onclick = () => { const c = B.list.find(x => x.id === b.dataset.bjdel); if (!c || !confirm(`${c.name} 고객의 보장분석을 이 폰에서 지울까요?`)) return; B.list = B.list.filter(x => x !== c); bjSave(); renderBojang(); });
+    return;
+  }
+  const olds = cu.contracts.filter(c => c.side === 'old'), news = cu.contracts.filter(c => c.side === 'new');
+  const tabs = [['old', `기존 계약 ${olds.length}`], ['new', `신규 설계 ${news.length}`], ['res', '결과 보기']];
+  let body = '';
+  if (B.tab === 'res') body = bjResultHtml(cu);
+  else {
+    const list = B.tab === 'old' ? olds : news;
+    body = (B.tab === 'new' ? `<div class="exp-note" style="margin:0 0 10px">기존 계약 중 <b>유지</b>로 고른 ${olds.filter(c => c.keep !== false).length}건은 신규 보장분석표에 자동으로 들어가요. 여기에는 새로 제안할 계약만 넣어 주세요.</div>` : '')
+      + (list.map((c, i) => bjContractHtml(c, i)).join('') || `<div class="empty">${B.tab === 'old' ? '고객이 지금 가진 계약을 추가해 주세요' : '제안할 계약을 추가해 주세요'}</div>`)
+      + `<button class="btn ghost block" id="bjAdd">${B.tab === 'old' ? '기존 계약 추가' : '신규 계약 추가'}</button>`;
+  }
+  box.innerHTML = `<div class="card"><div class="row-b" style="margin-bottom:10px"><h2 style="margin:0">보장분석 · ${esc(cu.name)} 님</h2><button class="btn small ghost" id="bjBack">목록</button></div>
+    <div class="seg" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button data-bjtab="${k}" class="${B.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div id="bjBody">${body}</div></div>`;
+  $('bjBack').onclick = () => { B.cur = null; renderBojang(); };
+  box.querySelectorAll('[data-bjtab]').forEach(b => b.onclick = () => { B.tab = b.dataset.bjtab; B.open = null; renderBojang(); });
+  const add = $('bjAdd'); if (add) add.onclick = () => { const c = { id: bjId(), side: B.tab, keep: true, ins: '', kind: 'damage', product: '', cov: {}, premium: '', term: '', note: '' }; cu.contracts.push(c); B.open = c.id; bjSave(); renderBojang(); };
+  bjBind(box, cu);
+}
+function bjContractHtml(c, i){
+  const B = bjLoad(), open = B.open === c.id, life = c.kind === 'life';
+  const it = BOJANG.ITEMS, v = (k, s) => esc(((c.cov || {})[k] || {})[s] || '');
+  const summary = it.map(x => { const t = (x.life && !life) ? '' : BOJANG.cellText(x, (c.cov || {})[x.k]); return t ? `${x.short || x.label} ${t}` : ''; }).filter(Boolean).join(' · ');
+  const head = `<div class="row-b" data-bjtoggle="${c.id}" style="cursor:pointer"><div><b>${i + 1}. ${esc(c.ins || '보험사 미선택')}</b> <span class="muted">${esc(c.product || '')}</span>
+      ${c.side === 'old' ? (c.keep === false ? ' <span class="tag t-bad">해지·대체</span>' : ' <span class="tag t-ok">유지</span>') : ' <span class="tag t-sub">신규</span>'}
+      <div class="muted" style="font-size:12px;margin-top:2px">${c.premium ? '월 ' + esc(won(BOJANG.premOf(c))) + '원' : '보험료 미입력'}${summary && !open ? ' · ' + esc(summary) : ''}</div></div>
+      <span class="muted" style="font-size:12px">${open ? '접기' : '수정'}</span></div>`;
+  if (!open) return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px">${head}</div>`;
+  const field = (x) => {
+    const off = x.life && !life;
+    const inp = (s, ph) => `<input data-bjc="${c.id}" data-bjf="cov.${x.k}.${s}" value="${v(x.k, s)}" placeholder="${esc(ph)}" ${off ? 'disabled' : ''} autocomplete="off" style="padding:9px 10px;font-size:14px;min-width:0" />`;
+    let ctl;
+    if (x.kind === 'gen') ctl = `<select data-bjc="${c.id}" data-bjf="cov.${x.k}.a" style="padding:9px 10px;font-size:14px">${BOJANG.GENS.map(g => `<option value="${g}"${v(x.k, 'a') === g ? ' selected' : ''}>${g || '없음'}</option>`).join('')}</select>`;
+    else if (x.sub) ctl = `<div style="display:flex;gap:6px">${inp('a', x.sub[0])}${inp('b', x.sub[1])}</div>`;
+    else ctl = inp('a', x.kind === 'text' ? '예: 가입, 벌금 2000만' : (x.hint || '금액'));
+    return `<div><label style="margin:8px 0 4px">${esc(x.label)}${off ? ' <span class="muted" style="font-size:11px">생보만</span>' : ''}</label>${ctl}</div>`;
+  };
+  return `<div style="border:1px solid var(--accent);border-radius:12px;padding:12px;margin-bottom:8px">${head}
+    <div class="grid2" style="margin-top:4px">
+      <div><label style="margin:8px 0 4px">보험사</label><select data-bjc="${c.id}" data-bjf="ins" style="padding:9px 10px;font-size:14px">${bjInsOptions(c.ins)}</select></div>
+      <div><label style="margin:8px 0 4px">상품 종류</label><input data-bjc="${c.id}" data-bjf="product" value="${esc(c.product || '')}" list="bjProd" placeholder="예: 종합보험" autocomplete="off" style="padding:9px 10px;font-size:14px" /></div>
+    </div>
+    ${c.side === 'old' ? `<div class="seg" style="margin:10px 0 0"><button data-bjkeep="${c.id}" data-v="1" class="${c.keep !== false ? 'on' : ''}">유지</button><button data-bjkeep="${c.id}" data-v="0" class="${c.keep === false ? 'on' : ''}">해지·대체</button></div>` : ''}
+    <div class="muted" style="font-size:11.5px;margin-top:8px">금액은 만원 단위로 넣어요 (5000 = 5000만, 1억도 돼요). 일반사망·일반수술·일반입원은 생보 계약에만 넣을 수 있어요.</div>
+    <div class="grid2">${BOJANG.ITEMS.map(field).join('')}</div>
+    <div class="grid2">
+      <div><label style="margin:8px 0 4px">월 보험료 (원)</label><input data-bjc="${c.id}" data-bjf="premium" value="${esc(c.premium || '')}" inputmode="numeric" placeholder="예: 47426" autocomplete="off" style="padding:9px 10px;font-size:14px" /></div>
+      <div><label style="margin:8px 0 4px">납입기간</label><input data-bjc="${c.id}" data-bjf="term" value="${esc(c.term || '')}" placeholder="예: 30년납" autocomplete="off" style="padding:9px 10px;font-size:14px" /></div>
+    </div>
+    <label style="margin:8px 0 4px">비고</label><input data-bjc="${c.id}" data-bjf="note" value="${esc(c.note || '')}" placeholder="예: 유방 5년 부담보, 특약 삭제 예정" autocomplete="off" style="padding:9px 10px;font-size:14px" />
+    <div class="row-b" style="margin-top:10px"><button class="btn small ghost" data-bjdelc="${c.id}" style="color:var(--bad)">이 계약 삭제</button><button class="btn small" data-bjtoggle="${c.id}">완료</button></div>
+    <datalist id="bjProd">${BJ_PRODUCTS.map(p => `<option value="${p}">`).join('')}</datalist></div>`;
+}
+function bjBind(box, cu){
+  const B = bjLoad(); const find = (id) => cu.contracts.find(c => c.id === id);
+  const set = (el) => {
+    const c = find(el.dataset.bjc); if (!c) return; const path = el.dataset.bjf.split('.');
+    if (path[0] === 'cov'){ c.cov = c.cov || {}; const o = c.cov[path[1]] = c.cov[path[1]] || {}; o[path[2]] = el.value; }
+    else c[path[0]] = el.value;
+    if (path[0] === 'ins'){ c.kind = bjKindOf(el.value); bjSave(); renderBojang(); return; }
+    bjSave();
+  };
+  box.querySelectorAll('[data-bjf]').forEach(el => { el.oninput = () => set(el); if (el.tagName === 'SELECT') el.onchange = () => set(el); });
+  box.querySelectorAll('[data-bjtoggle]').forEach(el => el.onclick = () => { B.open = B.open === el.dataset.bjtoggle ? null : el.dataset.bjtoggle; renderBojang(); });
+  box.querySelectorAll('[data-bjkeep]').forEach(el => el.onclick = () => { const c = find(el.dataset.bjkeep); c.keep = el.dataset.v === '1'; bjSave(); renderBojang(); });
+  box.querySelectorAll('[data-bjdelc]').forEach(el => el.onclick = () => { if (!confirm('이 계약을 지울까요?')) return; cu.contracts = cu.contracts.filter(c => c.id !== el.dataset.bjdelc); bjSave(); renderBojang(); });
+  const img = $('bjImg'); if (img) img.onclick = () => bjExportImage(cu);
+  const xl = $('bjXls'); if (xl) xl.onclick = () => bjExportExcel(cu);
+  box.querySelectorAll('[data-bjtab2]').forEach(b => b.onclick = () => { B.tab = b.dataset.bjtab2; renderBojang(); });
+}
+/* 결과: 표 3개 (앱 화면 · 이미지 저장에 같이 씀) */
+function bjTableHtml(title, name, t, mark){
+  const th = 'border:1px solid #9aa3b2;padding:7px 6px;text-align:center;';
+  const td = 'border:1px solid #c5cbd6;padding:7px 6px;text-align:center;white-space:nowrap;';
+  const cols = t.cols;
+  return `<div class="bj-sheet" style="margin-bottom:18px"><div style="text-align:center;font-weight:800;font-size:17px;margin:4px 0 2px;color:#132651">${esc(title)}</div>
+    <div style="font-size:13px;margin:6px 0 6px;font-weight:700">고객명 : ${esc(BOJANG.spaced(name))} 님</div>
+    <div class="scroll"><table style="border-collapse:collapse;width:100%;font-size:12.5px;background:#fff;color:#111">
+    <thead><tr><th style="${th}background:#e8edf6;color:#132651">주요보장</th>${cols.map(c => `<th style="${th}background:#e8edf6;color:#132651;white-space:pre-line;min-width:76px">${esc(BOJANG.colTitle(c) || '-')}${mark ? `<div style="font-size:10.5px;font-weight:600;color:${c.side === 'new' ? '#2f6bdb' : '#6b7280'}">${c.side === 'new' ? '신규' : '유지'}</div>` : ''}</th>`).join('')}<th style="${th}background:#132651;color:#fff">합 계</th></tr></thead>
+    <tbody>${t.rows.map(r => `<tr><td style="${td}background:#f5f7fb;font-weight:700">${esc(r.item.short || r.item.label)}</td>${r.cells.map(x => `<td style="${td}${x === null ? 'background:#eceef2;' : ''}">${esc(x || '')}</td>`).join('')}<td style="${td}font-weight:700;background:#f3f6fd">${esc(r.total.text)}</td></tr>`).join('')}
+    <tr><td style="${td}background:#f5f7fb;font-weight:700">보험료</td>${t.premium.map(p => `<td style="${td}">${p ? won(p) : ''}</td>`).join('')}<td style="${td}font-weight:800;background:#f3f6fd">${won(t.premTotal)}</td></tr>
+    <tr><td style="${td}background:#f5f7fb;font-weight:700">납입기간</td>${cols.map(c => `<td style="${td}">${esc(c.term || '')}</td>`).join('')}<td style="${td}background:#f3f6fd"></td></tr>
+    <tr><td style="${td}background:#f5f7fb;font-weight:700">비고</td>${cols.map(c => `<td style="${td}font-size:11.5px;white-space:normal;min-width:90px">${esc(c.note || '')}</td>`).join('')}<td style="${td}background:#f3f6fd"></td></tr>
+    </tbody></table></div></div>`;
+}
+function bjCompareHtml(name, r){
+  const th = 'border:1px solid #9aa3b2;padding:8px 6px;text-align:center;background:#e8edf6;color:#132651;';
+  const td = 'border:1px solid #c5cbd6;padding:8px 6px;text-align:center;white-space:nowrap;';
+  const col = (d) => d > 0 ? '#15803d' : d < 0 ? '#c2412d' : '#6b7280';
+  const pd = r.premDiff;
+  return `<div class="bj-sheet" style="margin-bottom:18px"><div style="text-align:center;font-weight:800;font-size:17px;margin:4px 0 2px;color:#132651">주요보장 비교분석</div>
+    <div style="font-size:13px;margin:6px 0 6px;font-weight:700">고객명 : ${esc(BOJANG.spaced(name))} 님</div>
+    <div class="scroll"><table style="border-collapse:collapse;width:100%;font-size:13px;background:#fff;color:#111">
+    <thead><tr><th style="${th}">주요보장</th><th style="${th}">전</th><th style="${th}background:#132651;color:#fff">후</th><th style="${th}">변화</th></tr></thead>
+    <tbody>${r.cmp.map(x => `<tr><td style="${td}background:#f5f7fb;font-weight:700">${esc(x.item.short || x.item.label)}</td><td style="${td}">${esc(x.before)}</td><td style="${td}font-weight:700;background:#f3f6fd">${esc(x.after)}</td><td style="${td}font-size:12px;font-weight:700;color:${col(x.dir)}">${x.diff ? esc(x.diff) : x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : ''}</td></tr>`).join('')}
+    <tr><td style="${td}background:#f5f7fb;font-weight:700">보험료</td><td style="${td}">${won(r.before.premTotal)}</td><td style="${td}font-weight:800;background:#f3f6fd">${won(r.after.premTotal)}</td><td style="${td}font-weight:800;color:${pd > 0 ? '#c2412d' : pd < 0 ? '#15803d' : '#6b7280'}">${pd ? esc(BOJANG.signed(pd)) + '원' : '같음'}</td></tr>
+    </tbody></table></div></div>`;
+}
+function bjResultHtml(cu){
+  const r = BOJANG.build(cu);
+  if (!cu.contracts.length) return '<div class="empty">기존 계약이나 신규 설계를 먼저 넣어 주세요</div>';
+  const warn = [];
+  const bad = cu.contracts.filter(c => !c.ins); if (bad.length) warn.push(`보험사를 고르지 않은 계약이 ${bad.length}건 있어요`);
+  const noPrem = cu.contracts.filter(c => !BOJANG.premOf(c)); if (noPrem.length) warn.push(`보험료가 빈 계약이 ${noPrem.length}건 있어요 (합계·차액에서 빠져요)`);
+  const dup = r.cmp.find(x => x.item.k === 'silbi' && x.dup); if (dup) warn.push(`바꾼 뒤에도 실비가 여러 개예요 (${dup.after}). 실비는 중복 보상이 안 돼요`);
+  const gaps = r.cmp.filter(x => x.gap && !x.item.life).map(x => x.item.label); if (gaps.length) warn.push(`바꾼 뒤에도 비어 있는 보장: ${gaps.join(', ')}`);
+  return `<div class="kpi" style="margin-bottom:8px"><div><b>${r.kept.length}</b><span>유지</span></div><div><b>${r.dropped.length}</b><span>해지·대체</span></div><div><b>${r.added.length}</b><span>신규</span></div></div>
+    <div class="row-b" style="background:var(--soft);border-radius:12px;padding:10px 12px;margin-bottom:10px;align-items:center"><span class="muted">월 보험료 ${won(r.before.premTotal)} → <b style="color:var(--ink)">${won(r.after.premTotal)}</b></span><b style="font-size:16px;color:${r.premDiff > 0 ? 'var(--bad)' : r.premDiff < 0 ? 'var(--ok)' : 'inherit'}">${r.premDiff ? esc(BOJANG.signed(r.premDiff)) + '원' : '같음'}</b></div>
+    ${warn.length ? `<div class="exp-note" style="margin-bottom:10px;color:var(--warn);background:var(--warnbg)">${warn.map(esc).join('<br>')}</div>` : ''}
+    <div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjImg" style="flex:1">이미지로 저장·공유</button><button class="btn ghost" id="bjXls" style="flex:1">엑셀로 받기</button></div>
+    <div id="bjSheets">${bjCompareHtml(cu.name, r)}${bjTableHtml('주요보장분석 (기존)', cu.name, r.before)}${bjTableHtml('주요보장분석 (신규)', cu.name, r.after, true)}</div>
+    <div class="muted" style="font-size:12px">회색 칸은 손보 계약이라 생보 전용 보장(일반사망·수술·입원)을 넣지 않는 칸이에요. 표는 입력값으로 자동 계산돼요. 숫자가 이상하면 '기존 계약'이나 '신규 설계'에서 고쳐 주세요.</div>`;
+}
+async function bjDeliver(blob, filename){
+  const file = (() => { try { return new File([blob], filename, { type: blob.type }); } catch (_) { return null; } })();
+  if (file && isMobile() && navigator.canShare && navigator.canShare({ files: [file] })){
+    try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
+}
+async function bjExportImage(cu){
+  const b = $('bjImg'); b.disabled = true; b.textContent = '만드는 중…';
+  try {
+    if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+    const r = BOJANG.build(cu);
+    const node = document.createElement('div');
+    node.style.cssText = 'position:fixed;left:-10000px;top:0;width:760px;padding:28px 26px 18px;background:#fff;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#111';
+    node.innerHTML = `${bjCompareHtml(cu.name, r)}${bjTableHtml('주요보장분석 (기존)', cu.name, r.before)}${bjTableHtml('주요보장분석 (신규)', cu.name, r.after, true)}<div style="font-size:11px;color:#6b7280;text-align:right">${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</div>`;
+    node.querySelectorAll('.scroll').forEach(s => s.style.overflow = 'visible');
+    document.body.appendChild(node);
+    try {
+      const cv = await html2canvas(node, { scale: 2, backgroundColor: '#fff', logging: false });
+      const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
+      await bjDeliver(blob, `보장분석_${cu.name}_${iso(new Date())}.png`);
+    } finally { node.remove(); }
+  } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
+  b.disabled = false; b.textContent = '이미지로 저장·공유';
+}
+async function bjExportExcel(cu){
+  const b = $('bjXls'); b.disabled = true; b.textContent = '만드는 중…';
+  try {
+    if (!window.ExcelJS) await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+    const r = BOJANG.build(cu), wb = new ExcelJS.Workbook();
+    const thin = { style: 'thin', color: { argb: 'FF9AA3B2' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
+    const head = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EDF6' } }, dark = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF132651' } };
+    const style = (ws, r0, r1, c1) => { for (let i = r0; i <= r1; i++) for (let j = 2; j <= c1; j++){ const c = ws.getCell(i, j); c.border = border; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; if (i === r0){ c.fill = head; c.font = { bold: true, color: { argb: 'FF132651' } }; } if (j === 2) c.font = { bold: true }; } };
+    const titleRows = (ws, title, lastCol) => { ws.mergeCells(2, 2, 2, lastCol); ws.getCell(2, 2).value = title; ws.getCell(2, 2).font = { bold: true, size: 16 }; ws.getCell(2, 2).alignment = { horizontal: 'center' }; ws.getCell(4, 2).value = `고객명 : ${BOJANG.spaced(cu.name)} 님`; ws.getCell(4, 2).font = { bold: true }; };
+    // 비교분석
+    const wc = wb.addWorksheet('비교분석'); wc.columns = [{ width: 2 }, { width: 22 }, { width: 18 }, { width: 18 }, { width: 14 }];
+    titleRows(wc, '주요보장비교분석', 5);
+    wc.getRow(6).values = [null, '주요보장', '전', '후', '변화'];
+    r.cmp.forEach((x, i) => { wc.getRow(7 + i).values = [null, x.item.label, x.before, x.after, x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : '')]; });
+    const pr = 7 + r.cmp.length; wc.getRow(pr).values = [null, '보험료', r.before.premTotal, r.after.premTotal, r.premDiff];
+    [3, 4, 5].forEach(j => wc.getCell(pr, j).numFmt = '+#,##0;-#,##0;0'); wc.getCell(pr, 3).numFmt = wc.getCell(pr, 4).numFmt = '#,##0';
+    style(wc, 6, pr, 5); wc.getCell(6, 4).fill = dark; wc.getCell(6, 4).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    // 기존 · 신규
+    for (const [nm, title, t] of [['기존', '주요보장분석 (기존)', r.before], ['신규', '주요보장분석 (신규)', r.after]]){
+      const ws = wb.addWorksheet(nm), n = t.cols.length, last = 3 + n;
+      ws.columns = [{ width: 2 }, { width: 22 }, ...t.cols.map(() => ({ width: 16 })), { width: 16 }];
+      titleRows(ws, title, last);
+      ws.getRow(6).values = [null, '주요보장', ...t.cols.map(c => BOJANG.colTitle(c) + (nm === '신규' ? (c.side === 'new' ? '\n(신규)' : '\n(유지)') : '')), '합 계'];
+      t.rows.forEach((x, i) => { ws.getRow(7 + i).values = [null, x.item.label, ...x.cells.map(v => v || ''), x.total.text]; x.cells.forEach((v, j) => { if (v === null) ws.getCell(7 + i, 3 + j).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECEEF2' } }; }); });
+      const p = 7 + t.rows.length;
+      ws.getRow(p).values = [null, '보험료', ...t.premium, t.premTotal]; for (let j = 3; j <= last; j++) ws.getCell(p, j).numFmt = '#,##0';
+      ws.getRow(p + 1).values = [null, '납입기간', ...t.cols.map(c => c.term || ''), ''];
+      ws.getRow(p + 2).values = [null, '비고', ...t.cols.map(c => c.note || ''), ''];
+      ws.getRow(6).height = 32; style(ws, 6, p + 2, last); ws.getCell(6, last).fill = dark; ws.getCell(6, last).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    }
+    const buf = await wb.xlsx.writeBuffer();
+    await bjDeliver(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `보장분석_${cu.name}_${iso(new Date())}.xlsx`);
+  } catch (e) { toast('엑셀 만들기 실패: ' + e.message); }
+  b.disabled = false; b.textContent = '엑셀로 받기';
 }
 
 /* 보험금 청구 접수 관리 */
