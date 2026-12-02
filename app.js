@@ -1369,7 +1369,7 @@ async function viewWork(){
   const P = pol.data || []; const D = Object.fromEntries((del.data || []).map(d => [d.policy_id, d]));
   const today = iso(new Date());
   const fresh = P.filter(x => ['정상', '미결'].includes(x.status) && (x.contract_date || x.receipt_date || '') >= since);
-  const unpaid = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).sort((a, b) => (b.unpaid_count || 0) - (a.unpaid_count || 0));
+  const unpaid = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).sort(lapseOrder);
   const lapsed = P.filter(x => x.status === '실효');
   const pending = (x) => STEPS.filter(s => !(s.damageOnly && x.kind !== 'damage') && !(D[x.id]?.excluded) && !stepDate(D[x.id], s.k));
   const late = (x) => pending(x).filter(s => s.due && daysBetween(x.contract_date || x.receipt_date, today) > s.due);
@@ -1418,7 +1418,7 @@ async function viewTeamLapse(v, modeSeg, bindMode){
     <div class="card"><div class="kpi"><div><b>${unpaid.filter(x => (x.unpaid_count || 0) >= 2).length}</b><span>실효 예정 (2회↑)</span></div><div><b>${unpaid.length}</b><span>미납</span></div><div><b>${lapsed.length}</b><span>실효</span></div></div>
       <div class="seg" style="margin:12px 0 0">${[['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`]].map(([k, l]) => `<button data-lk="${k}" class="${S.lapseKind === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     ${groups.length ? groups.map(g => `<div class="card"><div class="card-h"><h2>${g.f ? esc(g.f.name) + ' <span class="sub">' + esc(g.f.grade) + (all && S.lapseTeam === 'all' ? ' · ' + esc(tn(g.f.team_id)) : '') + '</span>' : '(앱 미가입 FC)'}</h2><span class="tag ${S.lapseKind === 'unpaid' ? 't-warn' : 't-bad'}">${g.items.length}건</span></div>
-      ${g.items.map(x => `<div class="exp-item" style="display:block">${polHead(x)}<div style="margin-top:4px">${x.status === '실효' ? '<span class="tag red">실효 · 부활 안내</span>' : (x.unpaid_count || 0) >= 2 ? '<span class="tag red">실효 예정</span>' : `<span class="tag t-warn">미납 ${x.unpaid_count}회</span>`} <span class="sub">납입 ${x.paid_count ?? '-'}회${x.last_paid_month ? ' · 최종 ' + esc(x.last_paid_month) : ''}</span></div></div>`).join('')}</div>`).join('')
+      ${g.items.slice().sort(lapseOrder).map(x => `<div class="exp-item" style="display:block;${u18Style(x)}${under18(x) ? 'padding-left:10px;' : ''}">${polHead(x)}<div style="margin-top:4px">${x.status === '실효' ? '<span class="tag red">실효 · 부활 안내</span>' : (x.unpaid_count || 0) >= 2 ? '<span class="tag red">실효 예정</span>' : `<span class="tag t-warn">미납 ${x.unpaid_count}회</span>`} ${paidTxt(x)}</div></div>`).join('')}</div>`).join('')
       : `<div class="card"><div class="empty">${S.lapseKind === 'unpaid' ? '미납 계약이 없어요.' : '실효 계약이 없어요.'}</div></div>`}
     <div class="note">에즈 동기화 기준이에요. 계약자 이름은 SM·지점장만 볼 수 있어요.</div>`;
   bindMode();
@@ -1458,10 +1458,17 @@ function procCard(x, d, lateSteps){
   }).join('');
   return `<div class="card ${lateSteps.length ? 'warn' : ''}">${polHead(x)}<div class="chips">${chips}</div></div>`;
 }
+/* 18회차 미만 = 유지율·환수에 바로 걸리는 계약 → 빨간 글씨 + 왼쪽 빨간 줄로 눈에 띄게 */
+const under18 = (x) => x.paid_count != null && Number(x.paid_count) < 18;
+const paidTxt = (x) => under18(x)
+  ? `<b style="color:var(--bad);font-size:13px">납입 ${x.paid_count}회 · 18회 미만</b><span class="muted" style="font-size:12px">${x.last_paid_month ? ' · 최종 ' + esc(x.last_paid_month) : ''}</span>`
+  : `<span class="muted" style="font-size:12px">납입 ${x.paid_count ?? '-'}회${x.last_paid_month ? ' · 최종 ' + esc(x.last_paid_month) : ''}</span>`;
+const u18Style = (x) => under18(x) ? 'border-left:4px solid var(--bad);' : '';
+const lapseOrder = (a, b) => under18(b) - under18(a) || (b.unpaid_count || 0) - (a.unpaid_count || 0);   // 18회 미만 먼저
 function lapseCard(x){
   const n = x.unpaid_count || 0;
   const tag = x.status === '실효' ? '<span class="tag red">실효 · 부활 안내</span>' : n >= 2 ? '<span class="tag red">실효 예정</span>' : '<span class="tag t-warn">미납 ' + n + '회</span>';
-  return `<div class="card">${polHead(x)}<div style="margin-top:6px">${tag} <span class="muted" style="font-size:12px">납입 ${x.paid_count ?? '-'}회${x.last_paid_month ? ' · 최종 ' + esc(x.last_paid_month) : ''}</span></div></div>`;
+  return `<div class="card" style="${u18Style(x)}">${polHead(x)}<div style="margin-top:6px">${tag} ${paidTxt(x)}</div></div>`;
 }
 async function toggleStep(pid, k, d){
   if (!mine()) return toast('다른 사람 화면은 보기만 할 수 있어요');
@@ -2096,7 +2103,7 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v5.0</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 v5.1</div></div>`;
   bindSeasonAdmin(); renderPushCard();
   $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
