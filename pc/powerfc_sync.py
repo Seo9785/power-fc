@@ -58,6 +58,8 @@ def login():
             return s["access_token"]
         except Exception:
             say("앱 로그인이 만료됐어요. 다시 로그인할게요.")
+    if os.environ.get("AZ_AUTO") == "1":   # 자동 실행(스케줄러): 사람이 없으니 묻지 않음
+        raise RuntimeError("파워지점 앱 로그인이 필요해요 — '3_앱로그인_다시하기.bat' 를 실행해 주세요")
     say("[파워지점 앱] 동기화 권한이 있는 계정으로 로그인 (처음 한 번만)")
     emp = input("  사원번호: ").strip()
     pw = getpass.getpass("  비밀번호(화면에 안 보여요): ")
@@ -65,6 +67,17 @@ def login():
     s = http("POST", "/auth/v1/token?grant_type=password", {"email": email, "password": pw})
     save_session(s)
     return s["access_token"]
+
+
+def quiet_token():
+    """묻지 않고 토큰만 (없거나 만료면 None) — 알림 보낼 때"""
+    try:
+        rt = json.loads(SESSION.read_text(encoding="utf-8"))["refresh_token"]
+        s = http("POST", "/auth/v1/token?grant_type=refresh_token", {"refresh_token": rt})
+        save_session(s)
+        return s["access_token"]
+    except Exception:
+        return None
 
 
 def _n(s):
@@ -146,6 +159,8 @@ def build_rows(headers, rows, matcher=None, today=None):
         if status == "정상" and last and kind in ("life", "damage"):
             unpaid = max(0, months_diff(last, cur) - 1)   # 지난달까지 못 낸 달 수 (이번 달은 이체일 전일 수 있어 제외)
             if unpaid > 2:   # 3달 넘게 안 냈는데 '정상'이면 납입완료·일시납·납입면제로 보고 미납에서 뺀다 (진짜 미납이면 실효가 됨)
+                unpaid = 0
+            if unpaid == 1 and today.day < 10:   # 1~9일은 보험사 납입 반영 전이라 지난달 1회는 아직 세지 않음 (서버 트리거와 같은 규칙)
                 unpaid = 0
         out.append(dict(insurer=ins, policy_no=no, kind=kind, kind_guess=guess, product=get(r, "prod")[:120], premium=prem, canp=canp,
                         canp_source=src, canp_note=note, contract_date=d.group(0),
