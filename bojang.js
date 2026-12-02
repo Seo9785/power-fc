@@ -4,16 +4,16 @@
   // 9가지 주요보장 (엑셀 '보장분석표9가지'와 같은 순서)
   // kind: amt = 금액(만원), pair = 두 칸(a/b), range = 1종~5종, gen = 실비 세대, text = 자유 입력
   const ITEMS = [
-    { k: 'death', label: '일반사망', kind: 'amt', life: true },
-    { k: 'surg', label: '일반수술', kind: 'range', life: true, sub: ['1종', '5종'], hint: '1종~5종' },
-    { k: 'hosp', label: '일반입원', kind: 'amt', life: true, hint: '일당' },
-    { k: 'cancer', label: '암진단비', kind: 'amt' },
-    { k: 'cancerSurg', label: '암수술비/표적항암치료비', short: '암수술/표적항암', kind: 'pair', sub: ['수술비', '표적항암'] },
-    { k: 'cancerHosp', label: '암입원비', short: '암입원/통원', kind: 'pair', sub: ['입원', '통원'], hint: '입원' },
-    { k: 'brain', label: '뇌혈관', kind: 'amt' },
-    { k: 'heart', label: '허혈성', kind: 'amt' },
-    { k: 'silbi', label: '실비', kind: 'gen' },
-    { k: 'driver', label: '운전자', kind: 'text' },
+    { k: 'death', grp: 'life', label: '일반사망', kind: 'amt', life: true },
+    { k: 'surg', grp: 'life', label: '일반수술', kind: 'range', life: true, sub: ['1종', '5종'], hint: '1종~5종' },
+    { k: 'hosp', grp: 'life', label: '일반입원', kind: 'amt', life: true, hint: '일당' },
+    { k: 'cancer', grp: 'cancer', label: '암진단비', kind: 'amt' },
+    { k: 'cancerSurg', grp: 'cancer', label: '암수술비/표적항암치료비', short: '암수술/표적항암', kind: 'pair', sub: ['수술비', '표적항암'] },
+    { k: 'cancerHosp', grp: 'cancer', label: '암입원비', short: '암입원/통원', kind: 'pair', sub: ['입원', '통원'], hint: '입원' },
+    { k: 'brain', grp: 'cv', label: '뇌혈관', kind: 'amt' },
+    { k: 'heart', grp: 'cv', label: '허혈성', kind: 'amt' },
+    { k: 'silbi', grp: 'etc', label: '실비', kind: 'gen' },
+    { k: 'driver', grp: 'etc', label: '운전자', kind: 'text' },
   ];
   const GENS = ['', '1세대', '2세대', '3세대', '4세대', '5세대'];
 
@@ -84,7 +84,7 @@
       if (it.kind === 'amt' && (a.a != null || b.a != null)) { const d = (a.a || 0) - (b.a || 0); dir = Math.sign(d); diff = d ? (d > 0 ? '+' : '') + fmt(d) : ''; }
       else if (it.kind === 'gen') dir = a.text === b.text ? 0 : (!b.text ? 1 : !a.text ? -1 : 0);
       else dir = Math.sign(a.score - b.score);
-      return { item: it, before: b.text, after: a.text, diff, dir, gap: !a.text, dup: !!a.dup };
+      return { item: it, before: b.text, after: a.text, diff, dir, gap: !a.text, dup: !!a.dup, bScore: it.kind === 'gen' || it.kind === 'text' ? null : (b.score || 0), aScore: it.kind === 'gen' || it.kind === 'text' ? null : (a.score || 0) };
     });
     const dropped = before.filter(c => c.keep === false), added = cs.filter(c => c.side === 'new');
     return { before: B, after: A, cmp, premDiff: A.premTotal - B.premTotal, kept: before.filter(c => c.keep !== false), dropped, added };
@@ -232,7 +232,10 @@
         const vals = pairs.map(([s, v]) => [(t[s] || 0), v]);
         status = vals.every(([x]) => !x) ? 'none' : vals.every(([x, v]) => x >= v) ? 'ok' : 'low';
       }
-      return { item: it, now: t.text, rec: benchText(it.k), status, dup: !!t.dup };
+      let ratio = null;
+      if (b && b !== 'have') { const rs = Object.entries(b).map(([s2, v]) => Math.min(1, (t[s2] || 0) / v)); ratio = Math.min(...rs); }
+      else if (b === 'have') ratio = t.text ? 1 : 0;
+      return { item: it, now: t.text, rec: benchText(it.k), status, dup: !!t.dup, ratio };
     });
     const prem = list.reduce((s, c) => s + premOf(c), 0);
     const renew = list.filter(c => c.renew || /갱신/.test(c.product || '')), renewSum = renew.reduce((s, c) => s + premOf(c), 0);

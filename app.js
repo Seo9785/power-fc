@@ -1949,7 +1949,7 @@ function bjInsOptions(sel){
   return `<option value=""${sel ? '' : ' selected'}>보험사 선택</option>${known ? '' : `<option selected>${esc(sel)}</option>`}${g('life', '생명보험')}${g('damage', '손해보험')}`;
 }
 function renderBojang(){
-  const box = $('bojangBox'); if (!box) return;
+  const box = $('bojangBox'); if (!box) return; bjFont();
   const B = bjLoad(), cu = bjCur();
   if (!cu){
     box.innerHTML = `<div class="card"><h2>보장분석 <span class="muted">기존 · 신규 · 전후 비교</span></h2>
@@ -2088,82 +2088,110 @@ async function bjImportReport(cu){
 }
 /* 보장 진단 — 상담 자리에서 고객에게 보여 주는 화면 */
 function bjDiagHtml(cu, forImage){
-  const d = BOJANG.diagnose(cu), pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-  const tag = { ok: ['충분', '#15803d', '#e8f6ee'], low: ['부족', '#a15c00', '#fff4e0'], none: ['없음', '#c2412d', '#fdecea'], info: ['참고', '#6b7280', '#eef1f6'] };
-  const td = 'border-bottom:1px solid #eef1f5;padding:9px 6px;';
-  const bar = (parts) => `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:#eef1f5;margin:6px 0 4px">${parts.map(([w, c]) => `<div style="width:${w}%;background:${c}"></div>`).join('')}</div>`;
+  const U = BJ_UI, d = BOJANG.diagnose(cu), pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const st = { ok: ['충분', U.up, U.upbg], low: ['부족', U.warn, U.warnbg], none: ['없음', U.dn, U.dnbg], info: ['참고', U.sub, '#eef1f6'] };
+  const cnt = (k) => d.items.filter(x => x.status === k).length;
   const mainSum = d.prem - d.noMainSum;
-  return `<div style="font-family:inherit;color:#111">
-    <div style="background:#132651;color:#fff;border-radius:14px;padding:16px 16px 14px">
-      <div style="font-size:12px;opacity:.8">보장 진단</div>
-      <div style="font-size:19px;font-weight:800;margin-top:2px">${esc(cu.name)} 님${d.age ? ` <span style="font-size:13px;font-weight:600;opacity:.85">${d.age}세${cu.gender ? ' ' + esc(cu.gender) : ''}</span>` : ''}</div>
-      <div style="display:flex;gap:18px;margin-top:10px;font-size:13px"><div><div style="opacity:.75;font-size:11.5px">보유 계약</div><b style="font-size:17px">${d.count}건</b></div><div><div style="opacity:.75;font-size:11.5px">월 보험료</div><b style="font-size:17px">${won(d.prem)}원</b></div><div><div style="opacity:.75;font-size:11.5px">갱신형</div><b style="font-size:17px">${d.renew}건</b></div></div>
+  const row = (x) => { const t = st[x.status]; const w = x.ratio == null ? 0 : Math.round(x.ratio * 100);
+    return `<div style="display:grid;grid-template-columns:120px 1fr auto;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid ${U.line}">
+      <div style="font-weight:700;font-size:13px;white-space:nowrap">${bjLabel(x.item)}</div>
+      <div><div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px"><b style="color:${U.ink};font-variant-numeric:tabular-nums">${esc(x.now || '없음')}</b><span style="color:${U.sub};white-space:nowrap">권장 ${esc(x.rec || '-')}</span></div>
+        ${x.ratio == null ? '' : `<div style="height:7px;border-radius:4px;background:${U.soft};margin-top:6px"><div style="width:${Math.max(w, x.ratio > 0 ? 4 : 0)}%;height:7px;border-radius:4px;background:${t[1]}"></div></div>`}</div>
+      <span style="font-size:11.5px;font-weight:800;border-radius:999px;padding:4px 10px;color:${t[1]};background:${t[2]};white-space:nowrap">${t[0]}</span></div>`; };
+  const stack = (parts) => `<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:${U.soft};margin:8px 0 6px">${parts.map(([w, c]) => `<div style="width:${w}%;background:${c}"></div>`).join('')}</div>`;
+  const legend = (items) => `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:${U.sub}">${items.map(([c, l, v]) => `<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:9px;height:9px;border-radius:3px;background:${c}"></span>${l} <b style="color:${U.ink}">${v}</b></span>`).join('')}</div>`;
+  const card = (inner) => `<div style="background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.06);padding:16px 18px;margin-top:12px">${inner}</div>`;
+  const h = (t, sub) => `<div style="display:flex;justify-content:space-between;align-items:baseline"><div style="font-size:15px;font-weight:800;color:${U.navy}">${t}</div>${sub ? `<div style="font-size:11.5px;color:${U.sub}">${sub}</div>` : ''}</div>`;
+  return `<div style="font-family:${U.font};color:${U.ink}">
+    <div style="background:linear-gradient(120deg,${U.navy} 0%,${U.navy2} 100%);border-radius:16px;padding:18px 18px 16px;color:#fff">
+      <div style="display:flex;align-items:center;gap:14px"><img src="logo-white.png" alt="" style="height:56px;width:auto" /><div style="width:1px;align-self:stretch;background:rgba(255,255,255,.18)"></div>
+        <div style="flex:1"><div style="font-size:11px;letter-spacing:.12em;opacity:.65;font-weight:600">INSURANCE CHECK-UP</div><div style="font-size:20px;font-weight:800;margin-top:2px">${esc(cu.name)} 님 보장 진단</div>${d.age ? `<div style="font-size:12px;opacity:.75;margin-top:2px">${d.age}세${cu.gender ? ' · ' + esc(cu.gender) : ''}</div>` : ''}</div></div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px">${[['보유 계약', d.count + '건'], ['월 보험료', won(d.prem) + '원'], ['충분한 보장', cnt('ok') + '개'], ['보완 필요', (cnt('low') + cnt('none')) + '개']].map(([l, v], i) => `<div style="background:rgba(255,255,255,${i === 3 ? '.16' : '.08'});border-radius:12px;padding:10px 12px"><div style="font-size:11px;opacity:.7">${l}</div><div style="font-size:${i === 1 ? 16 : 18}px;font-weight:800;margin-top:3px;white-space:nowrap">${v}</div></div>`).join('')}</div>
     </div>
-    <h2 style="font-size:15px;margin:16px 0 6px;color:#132651">주요보장 점검</h2>
-    <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="${td}text-align:left;color:#6b7280;font-size:11.5px">보장</th><th style="${td}text-align:right;color:#6b7280;font-size:11.5px">지금</th><th style="${td}text-align:right;color:#6b7280;font-size:11.5px">권장</th><th style="${td}text-align:center;color:#6b7280;font-size:11.5px">상태</th></tr></thead>
-    <tbody>${d.items.map(x => { const t = tag[x.status]; return `<tr><td style="${td}font-weight:700">${esc(x.item.short || x.item.label)}</td><td style="${td}text-align:right;white-space:${forImage ? 'nowrap' : 'normal'}">${esc(x.now || '-')}</td><td style="${td}text-align:right;color:#6b7280">${esc(x.rec || '-')}</td><td style="${td}text-align:center"><span style="display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px;color:${t[1]};background:${t[2]}">${t[0]}</span></td></tr>`; }).join('')}</tbody></table>
-    <h2 style="font-size:15px;margin:18px 0 4px;color:#132651">보험료 살펴보기</h2>
-    <div style="font-size:12.5px;color:#374151">주요보장이 있는 계약 <b>${won(mainSum)}원</b> · 주요보장이 없는 계약 <b>${won(d.noMainSum)}원</b></div>
-    ${bar([[pct(mainSum, d.prem), '#2f6bdb'], [pct(d.noMainSum, d.prem), '#c5cbd6']])}
-    <div style="font-size:12.5px;color:#374151;margin-top:8px">갱신형 <b>${won(d.renewSum)}원</b> (${pct(d.renewSum, d.prem)}%) · 비갱신형 <b>${won(d.prem - d.renewSum)}원</b></div>
-    ${bar([[pct(d.renewSum, d.prem), '#a15c00'], [100 - pct(d.renewSum, d.prem), '#15803d']])}
-    <h2 style="font-size:15px;margin:18px 0 6px;color:#132651">보완하면 좋은 점</h2>
-    ${d.tips.length ? d.tips.map((t, i) => `<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid #eef1f5;font-size:13px;line-height:1.55"><span style="flex:none;width:20px;height:20px;border-radius:50%;background:#132651;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px">${i + 1}</span><span>${esc(t)}</span></div>`).join('') : '<div class="muted">크게 비어 있는 곳은 없어요</div>'}
-    <div style="font-size:11px;color:#9aa1ad;margin-top:12px">권장 기준은 파워지점 상담 기준이에요. 실제 보상은 약관과 가입 조건에 따라 달라요.${forImage ? ` · ${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')}` : ''}</div>
+    ${card(h('주요보장 점검', '파워지점 권장 기준') + d.items.map(row).join(''))}
+    ${card(h('보험료 살펴보기', `월 ${won(d.prem)}원`) + `
+      <div style="font-size:12.5px;font-weight:700;margin-top:12px">주요보장이 있는 계약 vs 없는 계약</div>${stack([[pct(mainSum, d.prem), U.blue], [pct(d.noMainSum, d.prem), '#c3cad6']])}${legend([[U.blue, '주요보장 있음', won(mainSum) + '원'], ['#c3cad6', '없음', won(d.noMainSum) + `원 (${pct(d.noMainSum, d.prem)}%)`]])}
+      <div style="font-size:12.5px;font-weight:700;margin-top:14px">갱신형 vs 비갱신형</div>${stack([[pct(d.renewSum, d.prem), U.warn], [100 - pct(d.renewSum, d.prem), U.up]])}${legend([[U.warn, '갱신형', won(d.renewSum) + `원 (${pct(d.renewSum, d.prem)}%)`], [U.up, '비갱신형', won(d.prem - d.renewSum) + '원']])}`)}
+    ${card(h('보완하면 좋은 점', d.tips.length ? `${d.tips.length}가지` : '') + (d.tips.length ? d.tips.map((t, i) => `<div style="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:${i === d.tips.length - 1 ? 0 : 1}px solid ${U.line};font-size:13px;line-height:1.55"><span style="flex:none;width:22px;height:22px;border-radius:50%;background:${U.navy};color:#fff;font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:center">${i + 1}</span><span>${esc(t)}</span></div>`).join('') : `<div style="color:${U.sub};margin-top:8px">크게 비어 있는 곳은 없어요</div>`))}
+    <div style="font-size:11px;color:${U.faint};margin-top:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>권장 기준은 파워지점 상담 기준이에요. 실제 보상은 약관과 가입 조건에 따라 달라요.</span>${forImage ? `<span>${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</span>` : ''}</div>
   </div>`;
 }
 async function bjSnap(html, filename, btn, width){
   const label = btn.textContent; btn.disabled = true; btn.textContent = '만드는 중…';
   try {
     if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+    await bjFont();
     const node = document.createElement('div');
-    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${width || 760}px;padding:24px;background:#fff;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#111`;
+    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${width || 760}px;padding:24px;background:#f2f4f8;font-family:${BJ_UI.font};color:#111`;
     node.innerHTML = html; document.body.appendChild(node);
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    await Promise.all([...node.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
     try { const cv = await html2canvas(node, { scale: 2, backgroundColor: '#fff', logging: false }); const blob = await new Promise(ok => cv.toBlob(ok, 'image/png')); await bjDeliver(blob, filename); }
     finally { node.remove(); }
   } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
   btn.disabled = false; btn.textContent = label;
 }
 /* 결과: 표 3개 (앱 화면 · 이미지 저장에 같이 씀) */
-const BJ_UI = { navy: '#132651', ink: '#0f172a', sub: '#6b7280', faint: '#b4bac5', line: '#e6e9ef', tint: '#f2f5fc', soft: '#f7f8fa', ok: '#15803d', okbg: '#e8f6ee', bad: '#c2412d', badbg: '#fdecea' };
+const BJ_UI = { navy: '#132650', navy2: '#0b1a3a', blue: '#2f6bdb', ink: '#0f172a', sub: '#64748b', faint: '#b6bdc9', line: '#e8ecf2', tint: '#eef3fc', soft: '#f6f8fb',
+  up: '#0f9d63', upbg: '#e3f6ed', dn: '#e0503d', dnbg: '#fdebe8', warn: '#d98a0b', warnbg: '#fff3dc',
+  font: "'Pretendard','Apple SD Gothic Neo','Malgun Gothic',-apple-system,sans-serif",
+  grp: { life: '#7c8db5', cancer: '#e0503d', cv: '#7a5af8', etc: '#0ea5a4' } };
+function bjFont(){   // 표·이미지용 글꼴 (Pretendard) — 한 번만 불러옴
+  if (bjFont.p) return bjFont.p;
+  bjFont.p = new Promise((ok) => {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard-dynamic-subset.css';
+    l.onload = () => ok(); l.onerror = () => ok(); document.head.appendChild(l); setTimeout(ok, 4000);
+  });
+  return bjFont.p;
+}
 function bjSheetHead(title, name, sub){
   const U = BJ_UI;
-  return `<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding:0 2px 10px;border-bottom:2px solid ${U.navy};margin-bottom:2px">
-    <div><div style="font-size:10.5px;letter-spacing:.14em;color:${U.sub};font-weight:700">POWER BRANCH</div><div style="font-size:18px;font-weight:800;color:${U.navy};letter-spacing:-.02em;margin-top:2px">${esc(title)}</div></div>
-    <div style="text-align:right;font-size:12px;color:${U.sub};white-space:nowrap"><b style="font-size:14px;color:${U.ink}">${esc(name)}</b> 님${sub ? `<div style="margin-top:2px">${esc(sub)}</div>` : ''}</div></div>`;
+  return `<div style="display:flex;align-items:center;gap:14px;background:linear-gradient(120deg,${U.navy} 0%,${U.navy2} 100%);border-radius:16px 16px 0 0;padding:16px 18px;color:#fff">
+    <img src="logo-white.png" alt="" style="height:50px;width:auto;flex:none;opacity:.95" />
+    <div style="width:1px;align-self:stretch;background:rgba(255,255,255,.18)"></div>
+    <div style="flex:1;min-width:0"><div style="font-size:11px;letter-spacing:.12em;opacity:.65;font-weight:600">INSURANCE REVIEW</div><div style="font-size:19px;font-weight:800;letter-spacing:-.02em;margin-top:2px;white-space:nowrap">${esc(title)}</div></div>
+    <div style="text-align:right;white-space:nowrap"><div style="font-size:17px;font-weight:800">${esc(name)}<span style="font-size:12px;font-weight:500;opacity:.75"> 님</span></div>${sub ? `<div style="font-size:11.5px;opacity:.7;margin-top:3px">${esc(sub)}</div>` : ''}</div></div>`;
 }
+const bjLabel = (it) => `<span style="display:inline-flex;align-items:center;gap:8px"><span style="width:4px;height:16px;border-radius:2px;background:${BJ_UI.grp[it.grp] || BJ_UI.faint}"></span>${esc(it.short || it.label)}</span>`;
 function bjTableHtml(title, name, t, mark){
   const U = BJ_UI, cols = t.cols;
-  const cell = `padding:9px 10px;border-bottom:1px solid ${U.line};white-space:nowrap;font-variant-numeric:tabular-nums;`;
-  const first = `${cell}text-align:left;font-weight:600;color:${U.ink};background:#fff;`;
+  const cell = `padding:10px 12px;border-bottom:1px solid ${U.line};white-space:nowrap;font-variant-numeric:tabular-nums;`;
   const tot = `${cell}text-align:right;font-weight:800;color:${U.navy};background:${U.tint};`;
-  const val = (x) => x === null ? `<td style="${cell}text-align:center;color:${U.faint};background:${U.soft}">·</td>` : `<td style="${cell}text-align:right;color:${x ? U.ink : U.faint}">${x ? esc(x) : '–'}</td>`;
-  const head = (c) => { const [ins, prod] = BOJANG.colTitle(c).split('\n'); return `<th style="padding:10px 10px 8px;text-align:right;vertical-align:bottom;min-width:84px;white-space:nowrap"><div style="font-size:12px;font-weight:700;color:${U.ink}">${esc(ins || '-')}</div><div style="font-size:11px;font-weight:500;color:${U.sub};margin-top:1px">${esc(prod || '')}</div>${mark ? `<div style="display:inline-block;margin-top:4px;font-size:10px;font-weight:700;border-radius:5px;padding:1px 6px;${c.side === 'new' ? 'color:#2f6bdb;background:#eef3fd' : `color:${U.sub};background:#eef1f6`}">${c.side === 'new' ? '신규' : '유지'}</div>` : ''}</th>`; };
-  return `<div class="bj-sheet" style="background:#fff;border:1px solid ${U.line};border-radius:14px;padding:16px 14px 12px;margin-bottom:16px">
+  const val = (x) => x === null ? `<td style="${cell}text-align:center;color:${U.faint};background:${U.soft};font-size:11px">해당없음</td>` : `<td style="${cell}text-align:right;color:${x ? U.ink : U.faint};font-weight:${x ? 600 : 400}">${x ? esc(x) : '–'}</td>`;
+  const head = (c) => { const [ins, prod] = BOJANG.colTitle(c).split('\n'); return `<th style="padding:12px 12px 10px;text-align:right;vertical-align:bottom;min-width:92px;white-space:nowrap;background:${U.soft};border-bottom:1px solid ${U.line}"><div style="font-size:12.5px;font-weight:700;color:${U.ink}">${esc(ins || '-')}</div><div style="font-size:11px;font-weight:500;color:${U.sub};margin-top:2px">${esc(prod || '')}</div>${mark ? `<div style="display:inline-block;margin-top:5px;font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px;${c.side === 'new' ? `color:#fff;background:${U.blue}` : `color:${U.sub};background:#e6ebf2`}">${c.side === 'new' ? '신규' : '유지'}</div>` : ''}</th>`; };
+  return `<div class="bj-sheet" style="font-family:${U.font};background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.06);margin-bottom:18px;overflow:hidden">
     ${bjSheetHead(title, name, `계약 ${cols.length}건 · 월 ${won(t.premTotal)}원`)}
-    <div class="scroll"><table style="border-collapse:collapse;width:100%;font-size:12.5px;color:${U.ink}">
-    <thead><tr><th style="padding:10px;text-align:left;font-size:11px;color:${U.sub};font-weight:600;vertical-align:bottom;background:#fff">주요보장</th>${cols.map(head).join('')}<th style="padding:10px 10px 8px;text-align:right;vertical-align:bottom;background:${U.navy};color:#fff;font-size:12px;font-weight:700;border-radius:8px 8px 0 0;min-width:96px">합계</th></tr></thead>
-    <tbody>${t.rows.map(r => `<tr><td style="${first}">${esc(r.item.short || r.item.label)}</td>${r.cells.map(val).join('')}<td style="${tot}">${esc(r.total.text) || `<span style="color:${U.faint}">–</span>`}</td></tr>`).join('')}
-    <tr><td style="${first}border-top:2px solid ${U.ink};font-weight:800">월 보험료</td>${t.premium.map(p => `<td style="${cell}border-top:2px solid ${U.ink};text-align:right;font-weight:700">${p ? won(p) : '–'}</td>`).join('')}<td style="${tot}border-top:2px solid ${U.ink};font-size:13.5px">${won(t.premTotal)}</td></tr>
-    <tr><td style="${first}color:${U.sub};font-weight:500">납입기간</td>${cols.map(c => `<td style="${cell}text-align:right;color:${U.sub}">${esc(c.term || '')}</td>`).join('')}<td style="${tot}"></td></tr>
-    <tr><td style="${first}color:${U.sub};font-weight:500;border-bottom:0">비고</td>${cols.map(c => `<td style="${cell}border-bottom:0;text-align:left;vertical-align:top;white-space:normal;min-width:110px;font-size:11px;line-height:1.45;color:${U.sub}">${esc(c.note || '')}</td>`).join('')}<td style="${tot}border-bottom:0"></td></tr>
+    <div class="scroll" style="padding:4px 6px 10px"><table style="border-collapse:collapse;width:100%;font-size:13px;color:${U.ink}">
+    <thead><tr><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.sub};font-weight:600;vertical-align:bottom;background:${U.soft};border-bottom:1px solid ${U.line}">주요보장</th>${cols.map(head).join('')}<th style="padding:12px 12px 10px;text-align:right;vertical-align:bottom;background:${U.navy};color:#fff;font-size:13px;font-weight:800;min-width:104px">합계</th></tr></thead>
+    <tbody>${t.rows.map(r => `<tr><td style="${cell}text-align:left;font-weight:700">${bjLabel(r.item)}</td>${r.cells.map(val).join('')}<td style="${tot}">${esc(r.total.text) || `<span style="color:${U.faint}">–</span>`}</td></tr>`).join('')}
+    <tr><td style="${cell}border-top:2px solid ${U.navy};font-weight:800;color:${U.navy}">월 보험료</td>${t.premium.map(p => `<td style="${cell}border-top:2px solid ${U.navy};text-align:right;font-weight:700">${p ? won(p) : '–'}</td>`).join('')}<td style="${tot}border-top:2px solid ${U.navy};font-size:15px">${won(t.premTotal)}</td></tr>
+    <tr><td style="${cell}color:${U.sub};font-weight:600">납입기간</td>${cols.map(c => `<td style="${cell}text-align:right;color:${U.sub}">${esc(c.term || '')}</td>`).join('')}<td style="${tot}"></td></tr>
+    <tr><td style="${cell}border-bottom:0;color:${U.sub};font-weight:600;vertical-align:top">비고</td>${cols.map(c => `<td style="${cell}border-bottom:0;text-align:left;vertical-align:top;white-space:normal;min-width:120px;font-size:11.5px;line-height:1.5;color:${U.sub}">${esc(c.note || '')}</td>`).join('')}<td style="${tot}border-bottom:0"></td></tr>
     </tbody></table></div>
-    <div style="font-size:10.5px;color:${U.faint};margin-top:8px">· 표시는 생명보험 전용 보장(일반사망·수술·입원)이라 해당 없는 칸이에요.</div></div>`;
+    <div style="display:flex;gap:14px;flex-wrap:wrap;padding:0 18px 14px;font-size:11px;color:${U.sub}">${[['life', '생보 전용'], ['cancer', '암'], ['cv', '뇌·심장'], ['etc', '실비·운전자']].map(([k, l]) => `<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:2px;background:${U.grp[k]}"></span>${l}</span>`).join('')}<span>해당없음 = 손보 계약에는 생보 전용 보장을 넣지 않아요</span></div></div>`;
 }
 function bjCompareHtml(name, r){
   const U = BJ_UI, pd = r.premDiff;
-  const cell = `padding:11px 10px;border-bottom:1px solid ${U.line};white-space:nowrap;font-variant-numeric:tabular-nums;`;
-  const pill = (x) => { const t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : ''); if (!t) return ''; const up = x.dir > 0, dn = x.dir < 0; return `<span style="display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:3px 9px;color:${up ? U.ok : dn ? U.bad : U.sub};background:${up ? U.okbg : dn ? U.badbg : '#eef1f6'}">${esc(t)}</span>`; };
-  const v = (t, strong) => t ? `<span style="${strong ? `font-weight:800;color:${U.navy}` : `color:${U.ink}`}">${esc(t)}</span>` : `<span style="color:${U.faint}">–</span>`;
-  return `<div class="bj-sheet" style="background:#fff;border:1px solid ${U.line};border-radius:14px;padding:16px 14px 14px;margin-bottom:16px;max-width:760px">
+  const cell = `padding:12px 12px;border-bottom:1px solid ${U.line};font-variant-numeric:tabular-nums;`;
+  const pill = (x) => { const t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : ''); if (!t) return `<span style="color:${U.faint}">–</span>`; const up = x.dir > 0, dn = x.dir < 0; return `<span style="display:inline-block;font-size:12px;font-weight:800;border-radius:999px;padding:4px 10px;white-space:nowrap;color:${up ? U.up : dn ? U.dn : U.warn};background:${up ? U.upbg : dn ? U.dnbg : U.warnbg}">${esc(t)}</span>`; };
+  const bars = (x) => {
+    if (x.bScore == null) return '';
+    const mx = Math.max(x.bScore, x.aScore) || 1, w = (v) => Math.max(v ? 3 : 0, Math.round(v / mx * 100));
+    return `<div style="margin-top:7px;display:grid;gap:3px"><div style="height:6px;border-radius:3px;background:${U.soft}"><div style="width:${w(x.bScore)}%;height:6px;border-radius:3px;background:#c3cad6"></div></div><div style="height:6px;border-radius:3px;background:${U.soft}"><div style="width:${w(x.aScore)}%;height:6px;border-radius:3px;background:${U.blue}"></div></div></div>`;
+  };
+  const v = (t, strong) => t ? `<span style="${strong ? `font-weight:800;color:${U.navy};font-size:14px` : `color:${U.sub};font-weight:600`}">${esc(t)}</span>` : `<span style="color:${U.faint}">–</span>`;
+  const ups = r.cmp.filter(x => x.dir > 0).length;
+  return `<div class="bj-sheet" style="font-family:${U.font};background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.06);margin-bottom:18px;overflow:hidden;max-width:780px">
     ${bjSheetHead('주요보장 전후 비교', name, '')}
-    <div class="scroll"><table style="border-collapse:collapse;width:100%;font-size:13px">
-    <thead><tr><th style="padding:10px;text-align:left;font-size:11px;color:${U.sub};font-weight:600">주요보장</th><th style="padding:10px;text-align:right;font-size:11px;color:${U.sub};font-weight:600">지금</th><th style="padding:10px;text-align:right;font-size:12px;color:#fff;background:${U.navy};font-weight:700;border-radius:8px 8px 0 0">바꾼 뒤</th><th style="padding:10px;text-align:center;font-size:11px;color:${U.sub};font-weight:600">변화</th></tr></thead>
-    <tbody>${r.cmp.map(x => `<tr><td style="${cell}font-weight:600">${esc(x.item.short || x.item.label)}</td><td style="${cell}text-align:right">${v(x.before)}</td><td style="${cell}text-align:right;background:${U.tint}">${v(x.after, true)}</td><td style="${cell}text-align:center">${pill(x)}</td></tr>`).join('')}</tbody></table></div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;background:${U.soft};border-radius:12px;padding:12px 14px">
-      <div style="font-size:12px;color:${U.sub}">월 보험료<div style="font-size:15px;color:${U.ink};font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums">${won(r.before.premTotal)} <span style="color:${U.faint};font-weight:400">→</span> <span style="color:${U.navy}">${won(r.after.premTotal)}</span></div></div>
-      <div style="text-align:right;font-size:12px;color:${U.sub}">차액<div style="font-size:18px;font-weight:800;margin-top:1px;color:${pd > 0 ? U.bad : pd < 0 ? U.ok : U.sub}">${pd ? esc(BOJANG.signed(pd)) + '원' : '같음'}</div></div>
-    </div></div>`;
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:16px 16px 4px">
+      <div style="background:${U.soft};border-radius:12px;padding:12px 14px"><div style="font-size:11.5px;color:${U.sub};font-weight:600">지금 월 보험료</div><div style="font-size:20px;font-weight:800;margin-top:4px;color:${U.ink}">${won(r.before.premTotal)}<span style="font-size:12px;font-weight:600;color:${U.sub}">원</span></div></div>
+      <div style="background:${U.tint};border-radius:12px;padding:12px 14px"><div style="font-size:11.5px;color:${U.blue};font-weight:700">바꾼 뒤 월 보험료</div><div style="font-size:20px;font-weight:800;margin-top:4px;color:${U.navy}">${won(r.after.premTotal)}<span style="font-size:12px;font-weight:600;color:${U.sub}">원</span></div></div>
+      <div style="background:${pd > 0 ? U.dnbg : pd < 0 ? U.upbg : U.soft};border-radius:12px;padding:12px 14px"><div style="font-size:11.5px;color:${pd > 0 ? U.dn : pd < 0 ? U.up : U.sub};font-weight:700">차액 · 보강 ${ups}개</div><div style="font-size:20px;font-weight:800;margin-top:4px;color:${pd > 0 ? U.dn : pd < 0 ? U.up : U.ink}">${pd ? esc(BOJANG.signed(pd)) : '0'}<span style="font-size:12px;font-weight:600">원</span></div></div>
+    </div>
+    <div class="scroll" style="padding:4px 6px 6px"><table style="border-collapse:collapse;width:100%;font-size:13px">
+    <thead><tr><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.sub};font-weight:600">주요보장</th><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.sub};font-weight:600"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#c3cad6;margin-right:5px"></span>지금</th><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.blue};font-weight:700"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${U.blue};margin-right:5px"></span>바꾼 뒤</th><th style="padding:12px;text-align:right;font-size:11.5px;color:${U.sub};font-weight:600">변화</th></tr></thead>
+    <tbody>${r.cmp.map(x => `<tr><td style="${cell}font-weight:700;white-space:nowrap;vertical-align:top">${bjLabel(x.item)}</td><td style="${cell}vertical-align:top;min-width:120px" colspan="1">${v(x.before)}</td><td style="${cell}vertical-align:top;min-width:150px">${v(x.after, true)}${bars(x)}</td><td style="${cell}text-align:right;vertical-align:top">${pill(x)}</td></tr>`).join('')}</tbody></table></div>
+    <div style="padding:0 18px 14px;font-size:11px;color:${U.sub}">막대는 같은 보장끼리 지금과 바꾼 뒤의 크기를 비교한 거예요.</div></div>`;
 }
 function bjResultHtml(cu){
   const r = BOJANG.build(cu);
@@ -2191,12 +2219,15 @@ async function bjExportImage(cu){
   const b = $('bjImg'); b.disabled = true; b.textContent = '만드는 중…';
   try {
     if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+    await bjFont();
     const r = BOJANG.build(cu);
     const node = document.createElement('div');
-    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.max(760, 150 + 100 * Math.max(r.before.cols.length, r.after.cols.length))}px;`+'padding:28px 26px 18px;background:#f2f4f8;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#111';
+    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.max(760, 150 + 100 * Math.max(r.before.cols.length, r.after.cols.length))}px;`+'padding:28px 26px 18px;background:#f2f4f8;font-family:'+BJ_UI.font+';color:#111';
     node.innerHTML = `${bjCompareHtml(cu.name, r)}${bjTableHtml('보장분석 · 지금', cu.name, r.before)}${bjTableHtml('보장분석 · 바꾼 뒤', cu.name, r.after, true)}<div style="font-size:11px;color:#6b7280;text-align:right">${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</div>`;
     node.querySelectorAll('.scroll').forEach(s => s.style.overflow = 'visible');
     document.body.appendChild(node);
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    await Promise.all([...node.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
     const need = Math.max(...[...node.querySelectorAll('table')].map(t => t.scrollWidth)) + 60;   // 계약이 많아도 합계 칸까지 다 나오게
     if (need > node.offsetWidth) node.style.width = need + 'px';
     try {
