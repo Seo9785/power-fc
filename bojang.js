@@ -249,7 +249,7 @@
     const none = items.filter(x => x.status === 'none' && x.rec), low = items.filter(x => x.status === 'low');
     if (none.length) tips.push(`비어 있는 보장: ${none.map(x => x.item.label).join(', ')}`);
     if (low.length) tips.push(`권장보다 적은 보장: ${low.map(x => x.item.label).join(', ')}`);
-    if (renew.length) tips.push(`갱신형 ${renew.length}건 (월 ${won(renewSum)}원, 전체의 ${prem ? Math.round(renewSum / prem * 100) : 0}%). 갱신 때마다 보험료가 오를 수 있어요`);
+    // 갱신형 비중은 문제로 보지 않음: 필요한 보장을 낼 수 있는 보험료 안에서 고르는 게 기준 (서정원). 보험료 살펴보기에만 표시
     if (short.length) tips.push(`80세 전에 보장이 끝나는 계약 ${short.length}건: ${short.map(c => `${c.ins} ${c.product}(${c.end.slice(0, 4)}년)`).join(', ')}`);
     if (ended.length) tips.push(`보험기간이 이미 지난 계약 ${ended.length}건: ${ended.map(c => `${c.ins} ${c.product}`).join(', ')}. 유지 중인지 확인해 주세요`);
     if (dups.length) tips.push(`비슷한 보험이 여러 개: ${dups.map(d => `${d.type} ${d.count}건(월 ${won(d.sum)}원)`).join(', ')}`);
