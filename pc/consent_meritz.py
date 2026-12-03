@@ -9,7 +9,7 @@
   → pymupdf 로 '동의함' 10칸 체크 · 서명 · 동의일자 · 법정대리인 덮기 (QR·글자는 그대로, 그림으로 바꾸지 않음)
 고객 이름·주민번호·서명·PDF 는 메모리에서만 쓰고 파일로 남기지 않는다. 실패 까닭에는 고객 정보를 넣지 않는다.
 메리츠 자동화 스크립트(mz_consent.py 등)가 있는 폴더를 찾아 그 함수를 쓴다:
-  환경변수 POWERFC_MZ_DIR → 이 폴더의 ezmeritz → 바탕화면\\에즈메리츠 → C:\\PowerFC\\ezmeritz
+  환경변수 POWERFC_MZ_DIR → 이 폴더 → 이 폴더의 ezmeritz → 바탕화면\\에즈메리츠 → C:\\PowerFC\\ezmeritz
 
   python consent_meritz.py --selftest : 가짜 3쪽 PDF 에 덮기만 시험 (메리츠 접속 없음)
 """
@@ -34,7 +34,7 @@ QR_RECTS = [(496, 22, 540, 66), (28, 740, 73, 804)]   # 덮으면 안 되는 곳
 
 
 def _mz_dir():
-    cands = [os.environ.get("POWERFC_MZ_DIR", ""), HERE / "ezmeritz",
+    cands = [os.environ.get("POWERFC_MZ_DIR", ""), HERE, HERE / "ezmeritz",
              Path.home() / "Desktop" / "에즈메리츠", Path.home() / "OneDrive" / "바탕 화면" / "에즈메리츠",
              Path(r"C:\PowerFC\ezmeritz")]
     for c in cands:
