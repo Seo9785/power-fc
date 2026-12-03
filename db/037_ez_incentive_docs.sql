@@ -14,6 +14,7 @@ create table if not exists public.ez_incentive_docs (
   storage_path text,                                -- Storage 'ez-docs' 안 경로 (원본 보기)
   mime        text not null default '',
   size        int not null default 0,
+  pages       int not null default 1,                -- PDF 쪽수 (몇 쪽씩 나눠 읽음)
   body        text not null default '',             -- 글 본문 (진행 기간·대상 안내가 들어 있는 경우가 있어 같이 읽음)
   status      text not null default 'new' check (status in ('new', 'parsed', 'manual', 'skip', 'error')),
   n_items     int not null default 0,               -- 자동 등록된 시책 수
@@ -21,6 +22,7 @@ create table if not exists public.ez_incentive_docs (
   parsed_at   timestamptz,
   created_at  timestamptz not null default now()
 );
+alter table public.ez_incentive_docs add column if not exists pages int not null default 1;
 create index if not exists ez_incentive_docs_month on public.ez_incentive_docs (month, file_at desc);
 alter table public.ez_incentive_docs enable row level security;
 grant select, insert, update, delete on public.ez_incentive_docs to authenticated;

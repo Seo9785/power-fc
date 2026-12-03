@@ -288,6 +288,18 @@ ${doc.body ? `글 본문:\n${String(doc.body).slice(0, 20000)}\n` : ""}
 - note: FC가 알아야 할 조건 한 줄(예: "유지 2회차 확인 후 지급, 월납 3만원 이상") — 60자 이내
 - streak 일 때만 parts(각 기간)와 stiers([{req:[기간별 필요 실적 원], pay: 시상금}]) 채우고, 아니면 [].
 
+읽는 규칙 (에즈 시상안 전단지 기준):
+- 지급 표시로 kind 정하기: '익월 지급', '익월' → next / '13차월 지급', '13회차 유지', '13회유지', '2차년도' → w13 / '연속가동', '브릿지', 'N~M월 연속 달성' → streak.
+- 기간: 표에 적힌 날짜 그대로(예: 1주차(12/1~12/6) → 2026-12-01~2026-12-06, '1~30일' → 그달 1일~30일). '월간'이거나 날짜가 없으면 적용월 1일~말일.
+- 주차별 표(행마다 1주차, 2주차 …)는 주차마다 항목을 하나씩 만들어.
+- 'AZ', '기본 시상(AZ)'처럼 GA가 주는 시상도 그 쪽의 보험사 시상으로 넣어(insurer = 그 페이지의 보험사). AZ 공통 파일에서 '메리츠 특별시상'처럼 페이지마다 보험사가 다르면 페이지의 보험사로.
+- 같은 시상(같은 보험사·지급·기간·구간표)이 여러 쪽에 반복되면 한 번만 넣어. 보험사 전단지와 AZ 페이지가 같은 내용을 반복하는 경우가 많아.
+- 연속가동: parts = 각 기간, stiers = 행마다 {req: 기간별 필요 실적, pay}. 기간이 여럿인데 실적 칸이 하나면 모든 기간에 같은 금액. '연속 달성 OR 누계' 같은 선택지는 연속 달성 쪽만 넣고 note에 'OR 누계 …'를 적어.
+- '최대 1,430%' 같은 머리 문구, 환수율 표, 차익거래 안내는 시상이 아니니 무시.
+- 공통 기준·관리사항의 제외 상품(본인계약, 단체, 실손, 펫보험, 운전자 등)과 건당 인정 한도(예: 건당 최대 30만원, 운전자 10만원)는 그 파일의 모든 항목에 excl·excl_self·caps로 넣어. 단 펫보험 시상처럼 그 상품이 대상인 항목에는 그 상품을 excl에 넣지 말고 incl에 넣어.
+- 특정 담보 포함 여부, 보장보험료 구성비처럼 계약의 보험사·상품명·월납보험료·계약일로 판단할 수 없는 조건만으로 정해지는 시상은 넣지 말고 summary에 '계산 불가: …'로 적어. 기본 조건은 계산되고 부가 조건만 그런 경우는 넣고 note에 조건을 적어.
+- 재물보험(일반)은 kinds ["general"], 인보험(장기)은 ["damage"], 펫보험만 대상이면 kinds ["damage"] + incl ["펫"].
+
 지킬 것:
 - 숫자는 원 단위 정수. '만원'은 ×10000. 확실히 읽히지 않는 항목은 넣지 말고 summary에 '읽지 못함: …'으로 적어.
 - 지점·GA 관리자 시상, 도입·리쿠르팅 시상, 수수료율표, 환수 안내처럼 FC 개인 실적 시상이 아닌 것은 넣지 마.
@@ -319,24 +331,26 @@ function cleanItem(x: any) {
   }
   return { insurer: String(x.insurer || "").trim().slice(0, 40), name: String(x.name).trim().slice(0, 80), kind: x.kind, period_from: x.period_from, period_to: x.period_to, config: cfg, active: true };
 }
-async function parseIncentiveDoc(doc: any) {
+async function parseIncentiveDoc(doc: any, fromPage = 1, toPage = 0, pages = 1) {
   if (!AI_KEY) return { status: "manual", n: 0, note: "AI 키가 없어 자동으로 읽지 못함 — 원본 보고 직접 등록" };
   const content: any[] = [];
   if (doc.storage_path && /pdf|image\//.test(doc.mime)) {
     const { data: blob, error } = await sb.storage.from("ez-docs").download(doc.storage_path);
     if (error || !blob) throw new Error("원본을 못 불러옴: " + (error?.message || ""));
     const data = b64(await blob.arrayBuffer());
-    content.push(doc.mime === "application/pdf"
-      ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } }
+    content.push(doc.mime === "application/pdf"   // 같은 문서를 쪽 범위만 바꿔 여러 번 읽으므로 캐시
+      ? { type: "document", source: { type: "base64", media_type: "application/pdf", data }, cache_control: { type: "ephemeral" } }
       : { type: "image", source: { type: "base64", media_type: doc.mime, data } });
   } else if (!/엑셀 내용/.test(doc.body || "")) return { status: "manual", n: 0, note: "자동으로 못 읽는 형식 — 원본 보고 직접 등록" };
   const { data: pol } = await sb.from("policies").select("insurer").gte("contract_date", addD(iso(kstNow()), -400)).limit(20000);
   const insurers = [...new Set((pol || []).map((p: any) => p.insurer).filter(Boolean))].sort() as string[];
   content.push({ type: "text", text: incPrompt(doc, insurers) });
+  const ranged = doc.mime === "application/pdf" && pages > 1 && toPage >= fromPage;
+  if (ranged) content.push({ type: "text", text: `이번에는 전체 ${pages}쪽 중 ${fromPage}~${toPage}쪽에 있는 시상만 뽑아. 다른 쪽은 보험사 이름·공통 기준(제외 상품·건당 한도·기간) 참고용으로만 봐. 다른 쪽에도 같은 시상이 있으면 그래도 이 쪽 것을 넣어(중복은 앱이 거름).` });
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": AI_KEY, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: INC_MODEL, max_tokens: 16000, fallbacks: "default", output_config: { effort: "high", format: { type: "json_schema", schema: INC_SCHEMA } },
+    body: JSON.stringify({ model: INC_MODEL, max_tokens: 32000, fallbacks: "default", output_config: { effort: "high", format: { type: "json_schema", schema: INC_SCHEMA } },
       messages: [{ role: "user", content }] }),
   });
   const j = await r.json();
@@ -346,23 +360,30 @@ async function parseIncentiveDoc(doc: any) {
   const text = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
   const out = JSON.parse(text);
   const items = (out.items || []).map(cleanItem).filter(Boolean);
-  // 다시 읽는 경우: 이 문서로 넣었던 자동 등록은 지우고 새로
-  await sb.from("incentives").delete().eq("config->>src_doc", doc.id);
-  const { data: existing } = await sb.from("incentives").select("id,insurer,kind,period_from,period_to,config,created_at").gte("period_to", addD(iso(kstNow()), -120));
-  const kindsKey = (c: any) => ((c?.kinds || ["damage"]) as string[]).slice().sort().join(",") + "|" + ((c?.incl || []) as string[]).join(",");
-  const rows: any[] = []; let skipped = 0;
+  // 다시 읽는 경우: 이 문서로 넣었던 자동 등록은 첫 조각에서 지우고 새로
+  if (fromPage <= 1) await sb.from("incentives").delete().eq("config->>src_doc", doc.id);
+  const { data: existing } = await sb.from("incentives").select("id,insurer,name,kind,period_from,period_to,config,active,created_at").gte("period_to", addD(iso(kstNow()), -120));
+  const kindsKey = (c: any) => ((c?.kinds || ["damage"]) as string[]).slice().sort().join(",") + "|" + ((c?.incl || []) as string[]).slice().sort().join(",");
+  const payKey = (c: any) => JSON.stringify([Number(c?.rate) || 0, (c?.tiers || []).map((t: any) => [t.min, t.pay]), (c?.stiers || []).map((t: any) => [t.req, t.pay]), (c?.parts || []).map((p: any) => [p.from, p.to])]);
+  const sig = (e: any) => [e.insurer, e.kind, e.period_from, e.period_to, kindsKey(e.config), payKey(e.config)].join("~");
+  const seen = new Set((existing || []).filter((e: any) => e.active !== false).map(sig));
+  const rows: any[] = []; let skipped = 0, dup = 0;
   for (const it of items as any[]) {
-    const same = (e: any) => e.insurer === it.insurer && e.kind === it.kind && kindsKey(e.config) === kindsKey(it.config) && e.period_from <= it.period_to && e.period_to >= it.period_from;
-    if ((existing || []).some((e: any) => same(e) && !e.config?.auto)) { skipped++; continue; }   // 사람이 직접 넣은 시책이 우선
-    // 같은 보험사·종류·기간의 예전 자동 등록(이전 파일)은 끄고 새 파일 것을 씀 (변경 공지)
-    const old = (existing || []).filter((e: any) => same(e) && e.config?.auto && e.period_from === it.period_from && e.period_to === it.period_to && e.config?.src_doc !== doc.id);
+    if (seen.has(sig(it))) { dup++; continue; }   // 다른 파일(AZ 공통·보험사 전단지)에 같은 시상이 이미 있음
+    const sameSlot = (e: any) => e.insurer === it.insurer && e.kind === it.kind && kindsKey(e.config) === kindsKey(it.config) && e.period_from === it.period_from && e.period_to === it.period_to;
+    if ((existing || []).some((e: any) => sameSlot(e) && !e.config?.auto && e.active !== false)) { skipped++; continue; }   // 사람이 직접 넣은 시책이 우선
+    // 같은 이름·기간의 예전 자동 등록(이전 파일, '변경' 공지)은 끄고 새 파일 것을 씀
+    const old = (existing || []).filter((e: any) => sameSlot(e) && e.config?.auto && e.config?.src_doc !== doc.id && e.name === it.name);
     if (old.length) await sb.from("incentives").update({ active: false }).in("id", old.map((e: any) => e.id));
     it.config.src_doc = doc.id; it.config.src = doc.file_name;
-    rows.push(it);
+    seen.add(sig(it)); rows.push(it);
   }
   if (rows.length) { const { error } = await sb.from("incentives").insert(rows); if (error) throw new Error("시책 저장 실패: " + error.message); }
-  const note = [String(out.summary || "").slice(0, 300), skipped ? `직접 등록된 시책과 겹쳐서 ${skipped}개는 넣지 않음` : ""].filter(Boolean).join(" · ");
-  return { status: "parsed", n: rows.length, note };
+  const last = !ranged || toPage >= pages;
+  const { count } = await sb.from("incentives").select("id", { count: "exact", head: true }).eq("config->>src_doc", doc.id);
+  const prevNote = fromPage > 1 && doc.note && !/^읽기 실패/.test(doc.note) ? String(doc.note).replace(/^읽는 중 \d+\/\d+쪽 · /, "") + " / " : "";
+  const note = prevNote + [String(out.summary || "").slice(0, 300), skipped ? `직접 등록된 시책과 겹쳐서 ${skipped}개는 넣지 않음` : "", dup ? `다른 파일과 같은 시상 ${dup}개는 한 번만` : ""].filter(Boolean).join(" · ");
+  return { status: last ? "parsed" : "new", n: count ?? rows.length, chunk: rows.length, note: (last ? "" : `읽는 중 ${toPage}/${pages}쪽 · `) + note.slice(-1500) };
 }
 async function syncUser(req: Request) {
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -398,9 +419,11 @@ Deno.serve(async (req) => {
       const { data: doc } = await sb.from("ez_incentive_docs").select("*").eq("id", body.doc_id).maybeSingle();
       if (!doc) return json({ error: "시책표를 찾지 못했어요" }, 404);
       try {
-        const r = await parseIncentiveDoc(doc);
+        const pages = Math.max(1, Number(body.pages || doc.pages) || 1);
+        const from = Math.max(1, Number(body.from_page) || 1), to = Math.min(pages, Number(body.to_page) || pages);
+        const r: any = await parseIncentiveDoc(doc, from, to, pages);
         await sb.from("ez_incentive_docs").update({ status: r.status, n_items: r.n, note: r.note, parsed_at: new Date().toISOString() }).eq("id", doc.id);
-        return json({ file: doc.file_name, items: r.n, status: r.status, note: r.note });
+        return json({ file: doc.file_name, items: r.n, chunk_items: r.chunk ?? r.n, status: r.status, note: r.note });
       } catch (e: any) {
         const msg = String(e?.message || e).slice(0, 200);
         await sb.from("ez_incentive_docs").update({ note: "읽기 실패: " + msg }).eq("id", doc.id);   // status 는 new 그대로 → 다음 동기화 때 다시

@@ -3210,10 +3210,14 @@ function bindEzDocs(box, docs, reload){
   });
   box.querySelectorAll('[data-ezr]').forEach(b => b.onclick = async () => {
     const d = docs.find(x => x.id === b.closest('[data-ezd]').dataset.ezd);
-    if (!confirm(`'${d.file_name}'을 다시 읽을까요? 이 파일로 자동 등록한 시책은 새로 읽은 내용으로 바뀌어요. (1~3분)`)) return;
-    b.disabled = true; b.textContent = '읽는 중…';
+    if (!confirm(`'${d.file_name}'을 다시 읽을까요? 이 파일로 자동 등록한 시책은 새로 읽은 내용으로 바뀌어요. 쪽수가 많으면 몇 분 걸려요.`)) return;
+    b.disabled = true;
     const { data: ss } = await sb.auth.getSession();
-    const r = await fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'incentive_parse', doc_id: d.id }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+    const pages = Math.max(1, d.pages || 1), step = 3; let r = {};
+    for (let from = 1; from <= pages && !r.error; from += step) {   // 서버 시간 제한 때문에 3쪽씩
+      const to = Math.min(pages, from + step - 1); b.textContent = pages > step ? `읽는 중 ${to}/${pages}쪽` : '읽는 중…';
+      r = await fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'incentive_parse', doc_id: d.id, from_page: from, to_page: to, pages }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+    }
     toast(r.error ? '읽기 실패: ' + r.error : `시책 ${r.items || 0}개 등록했어요`); S.salLoaded = false; reload();
   });
 }
@@ -3221,7 +3225,7 @@ async function viewIncAdmin(box){
   box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const [{ data, error }, ezq] = await Promise.all([
     sb.from('incentives').select('*').order('period_to', { ascending: false }).limit(200),
-    Promise.resolve(sb.from('ez_incentive_docs').select('id,category,post_title,posted_at,file_name,file_at,month,storage_path,mime,status,n_items,note').order('file_at', { ascending: false }).limit(60)).catch(() => ({ data: null })),
+    Promise.resolve(sb.from('ez_incentive_docs').select('id,category,post_title,posted_at,file_name,file_at,month,storage_path,mime,pages,status,n_items,note').order('file_at', { ascending: false }).limit(60)).catch(() => ({ data: null })),
   ]);
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   const ezDocs = ezq && !ezq.error ? (ezq.data || []) : null;   // 037 적용 전이면 카드 안 보임

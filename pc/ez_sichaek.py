@@ -24,6 +24,7 @@ FILES = OUT / "sichaek"
 EVERY_MIN = int(os.environ.get("AZ_SICHAEK_EVERY_MIN", "110"))   # 자동 동기화(2시간마다)마다 한 번
 KEYWORDS = re.compile(r"시상|시책")
 MAX_FILE = 30 * 1024 * 1024
+CHUNK = 3            # PDF 를 3쪽씩 나눠 읽음 (한 번에 너무 길면 서버 시간 초과)
 MIME = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
         ".webp": "image/webp", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ".xls": "application/vnd.ms-excel", ".hwp": "application/x-hwp", ".zip": "application/zip"}
@@ -111,6 +112,18 @@ def _kst_iso(s):
     return s.replace(" ", "T") + "+09:00"
 
 
+def pdf_pages(path):
+    try:
+        import pdfplumber
+        with pdfplumber.open(str(path)) as pdf:
+            return max(1, len(pdf.pages))
+    except Exception:
+        try:
+            return max(1, len(re.findall(rb"/Type\s*/Page[^s]", Path(path).read_bytes())))
+        except Exception:
+            return 1
+
+
 def xlsx_text(path, limit=60000):
     """엑셀 시책표 → 글자 (Claude 는 엑셀을 직접 못 읽어서 표를 글자로 같이 보냄)"""
     try:
@@ -157,17 +170,30 @@ def _fn(P, token, body, timeout=420):
         raise RuntimeError(f"서버 함수 {e.code} {e.read().decode('utf-8', 'replace')[:200]}")
 
 
+def parse_doc(P, token, doc_id, pages, say):
+    """문서 하나를 CHUNK 쪽씩 서버 함수로 읽기. 마지막 조각에서 상태가 '자동 등록'으로 바뀜."""
+    pages = max(1, int(pages or 1))
+    r = {}
+    for start in range(1, pages + 1, CHUNK):
+        end = min(pages, start + CHUNK - 1)
+        r = _fn(P, token, {"action": "incentive_parse", "doc_id": doc_id, "from_page": start, "to_page": end, "pages": pages})
+        if pages > CHUNK:
+            say(f"      {start}~{end}/{pages}쪽 → {r.get('chunk_items', 0)}개")
+    return r
+
+
 def parse_pending(P, token, say, ids=None, limit=8):
-    """아직 안 읽은 시책표를 서버 함수로 읽기 (실패한 건 다음 동기화 때 다시)"""
+    """아직 안 읽은 시책표를 서버 함수로 읽기 (실패한 건 다음 동기화 때 처음부터 다시)"""
     if ids is None:
-        rows = P.http("GET", "/rest/v1/ez_incentive_docs?status=eq.new&select=id&order=file_at.asc&limit=" + str(limit), None, token) or []
-        ids = [r["id"] for r in rows]
+        rows = P.http("GET", "/rest/v1/ez_incentive_docs?status=eq.new&select=id,pages&order=file_at.asc&limit=" + str(limit), None, token) or []
+    else:
+        rows = ids
     got = 0
-    for i in ids[:limit]:
+    for d in rows[:limit]:
         try:
-            r = _fn(P, token, {"action": "incentive_parse", "doc_id": i})
+            r = parse_doc(P, token, d["id"], d.get("pages"), say)
             got += int(r.get("items") or 0)
-            say(f"   읽음: {r.get('file', '')[:40]} → 시책 {r.get('items', 0)}개{' · ' + r['note'][:60] if r.get('note') else ''}")
+            say(f"   읽음: {r.get('file', '')[:40]} → 시책 {r.get('items', 0)}개{' · ' + r['note'][:80] if r.get('note') else ''}")
         except Exception as e:
             say(f"   ⚠️ 시책표 읽기 실패(다음 동기화 때 다시): {str(e)[:150]}")
     return got
@@ -247,6 +273,7 @@ def collect(ctx, say=print, log=None, force=False):
         body = r["body"]
         if r["ext"] in (".xlsx", ".xlsm"):
             body = (body + "\n\n[엑셀 내용]\n" + xlsx_text(r["local"])).strip()
+        pages = pdf_pages(r["local"]) if r["ext"] == ".pdf" else 1
         status = "new" if (r["ext"] in (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".xlsx", ".xlsm") and len(data) <= MAX_FILE) else "manual"
         path = f"{r['month'] or 'etc'}/{r['key'].replace(':', '_')}{r['ext']}"
         try:
@@ -254,12 +281,12 @@ def collect(ctx, say=print, log=None, force=False):
                 _upload_obj(P, token, path, data, mime)
             row = {"ez_key": r["key"], "category": r["cat"][:20], "post_title": r["title"][:200], "posted_at": _kst_iso(r["posted"]),
                    "file_name": r["name"][:200], "file_at": _kst_iso(r["at"]) or _kst_iso(r["posted"]), "month": r["month"],
-                   "storage_path": path if len(data) <= MAX_FILE else None, "mime": mime, "size": len(data), "body": body[:60000],
+                   "storage_path": path if len(data) <= MAX_FILE else None, "mime": mime, "size": len(data), "pages": pages, "body": body[:60000],
                    "status": status, "note": "" if status == "new" else "자동으로 못 읽는 형식 — 원본 보고 직접 등록"}
             res = P.http("POST", "/rest/v1/ez_incentive_docs?on_conflict=ez_key", row, token,
                          extra={"Prefer": "resolution=merge-duplicates,return=representation"}) or []
             if res and status == "new":
-                ids.append(res[0]["id"])
+                ids.append({"id": res[0]["id"], "pages": pages})
             done.add(r["key"]); up += 1
             say(f"   올림: [{r['cat']}] {r['name'][:50]}")
         except Exception as e:
