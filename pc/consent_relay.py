@@ -102,6 +102,36 @@ def one_bojang(P, key, tok):
     return True
 
 
+
+KEEP_EVERY = int(os.environ.get("MZ_KEEP_EVERY", "10")) * 60
+
+
+def keep_meritz(state):
+    """쉬는 동안 10분마다 메리츠 로그인 유지 (ezmeritz\\mz_keepalive.py 의 check 재사용).
+    보이는 '연장' 단추만 누르고 가벼운 요청을 보낸다. 끊겼으면 한 번만 알린다."""
+    try:
+        import consent_meritz
+        d = consent_meritz._mz_dir()
+        if str(d) not in sys.path:
+            sys.path.insert(0, str(d))
+        import mz_keepalive as K
+        st = K.check(K.MATRIX_PORT, "메리츠 화면(9223)", False)
+    except Exception as e:
+        say(f"메리츠 로그인 유지 확인 실패: {type(e).__name__}")
+        return state
+    if st == "ok":
+        if state != "ok":
+            say("메리츠 로그인 정상")
+        return "ok"
+    if state == "ok":
+        say("메리츠 로그인이 풀렸어요. 메리츠에 다시 로그인해 주세요.")
+        try:
+            K.notify("메리츠 로그인이 풀렸어요 (동의서·보장분석 처리 멈춤)")
+        except Exception:
+            pass
+    return st
+
+
 def run():
     import powerfc_sync as P
     key = SB.load_or_make_key(KEY)
@@ -109,8 +139,11 @@ def run():
     P.http("POST", "/rest/v1/rpc/pc_key_set", {"p_name": "meritz", "p_pubkey": SB.pub_jwk(key)}, tok)
     say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
+    last_keep, mz_state = time.time(), "ok"
     while True:
         try:
+            if time.time() - last_keep > KEEP_EVERY:
+                mz_state, last_keep = keep_meritz(mz_state), time.time()
             if time.time() - last_tok > 1800:
                 tok, last_tok = P.login(), time.time()
             rows = P.http("POST", "/rest/v1/rpc/consent_next", {}, tok) or []
