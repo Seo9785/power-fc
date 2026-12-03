@@ -79,3 +79,6 @@ end $$;
 grant execute on function public.bojang_set(uuid, text, text, text) to authenticated;
 
 select cron.schedule('pf_bojang_req_clean', '23 * * * *', $$delete from public.bojang_requests where created_at < now() - interval '1 day'$$);
+
+-- 이 프로젝트는 새 표에 기본 권한이 없어서 따로 줌 (2026-12-03 실서버에 적용)
+grant select, insert, delete on public.bojang_requests to authenticated;
