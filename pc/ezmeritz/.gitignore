@@ -1,0 +1,6 @@
+out/
+chrome-profile/
+chrome.pid
+__pycache__/
+chrome-profile-mz/
+chrome-mz.pid
