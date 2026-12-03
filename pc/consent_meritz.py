@@ -103,14 +103,26 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
                 if not M.close_windows(page, lambda w, k=key: k in w, key):
                     raise RuntimeError("이전 동의 창을 못 닫음")
             M.find(page, "#mf_wfmQuickBar_icn01").first.click()
-            if not _wait(lambda: M.find(page, f"[id*='{AG}']"), 30):
-                raise RuntimeError("동의 창이 안 열림")
-            time.sleep(1.5)
-            # 취급자 코드 → Tab → 이름 확인
-            code = M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible")
+            # 예전에 닫힌 동의 창 조각이 숨은 채 남아 있을 수 있어, id 조각이 아니라
+            # 보이는 취급자 칸이 실제로 생겼는지로 창이 열렸는지 판단한다.
+            code = _wait(lambda: M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible"), 30)
             if not code:
-                raise RuntimeError("취급자 칸을 못 찾음")
-            code.first.click(); page.keyboard.press("Control+a")
+                raise RuntimeError("동의 창이 안 열림(취급자 칸 없음)")
+            time.sleep(1.5)
+            # 취급자 코드 → Tab → 이름 확인. 창이 그리는 중이거나 로딩 막이 덮으면
+            # 클릭이 안 들어가므로 짧게 여러 번 시도하고, 끝내 안 되면 focus로 넣는다.
+            for _ in range(6):
+                try:
+                    M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible").first.click(timeout=3000)
+                    break
+                except Exception:
+                    time.sleep(1)
+            else:
+                try:
+                    M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible").first.focus(timeout=3000)
+                except Exception:
+                    raise RuntimeError("취급자 칸을 누를 수 없음")
+            page.keyboard.press("Control+a")
             page.keyboard.type(str(fc_code), delay=30); page.keyboard.press("Tab")
             got = _wait(lambda: (M.find(page, f"[id*='{AG}'][id$='_Edit01']") or None) and
                         _norm(M.find(page, f"[id*='{AG}'][id$='_Edit01']").first.input_value()), 5)
