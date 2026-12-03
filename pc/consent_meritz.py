@@ -310,8 +310,8 @@ def overlay(pdf, req, when=None):
 
 
 def refresh_nav():
-    """쉬는 동안 메리츠 세션 유지: 영업포탈 '홈'으로 화면 이동을 한 번 만든다(movePage 갱신).
-    저장·전송 없는 이동만. 메리츠 sessionCheck 는 마지막 화면 이동 뒤 11분이면 세션 무효로 봄."""
+    """쉬는 동안 메리츠 세션 유지: 동의 창을 바로가기로 열었다가 바로 닫는다(요청 처리 때와 같은 동작, 입력 없음).
+    '홈으로 가기'(goHome)는 바로가기 줄이 사라지고 화면이 멈춰서 쓰지 않음(2026-12-04 실측)."""
     d = _mz_dir()
     if str(d) not in sys.path:
         sys.path.insert(0, str(d))
@@ -322,28 +322,23 @@ def refresh_nav():
         return "closed"
     with sync_playwright() as pw:
         ctx = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{MATRIX_PORT}", timeout=20000).contexts[0]
+        for pg in ctx.pages:
+            pg.on("dialog", lambda dg: dg.accept())
         page = M.matrix_page(ctx)
-        for f in [page.main_frame] + [x for x in page.frames if x is not page.main_frame]:
-            try:
-                how = f.evaluate("""() => {
-                  for (const n of ['goHome', 'fn_goHome', 'gfn_goHome']) if (typeof window[n] === 'function') { window[n](); return n; }
-                  if (window.$c && $c.lib && typeof $c.lib.goHome === 'function') { $c.lib.goHome(); return '$c.lib.goHome'; }
-                  return ''; }""")
-            except Exception:
-                how = ""
-            if how:
-                break
-        else:
-            how = ""
-        if not how:
-            home = M.find(page, "[id*='btnHome']:visible, a[title='홈']:visible, [id*='mdiTab'] li:first-child a:visible")
-            if home:
-                home.first.click(timeout=5000); how = "홈 탭 클릭"
+        AG = M.AGREE
         try:
-            mp = page.evaluate("() => sessionStorage.getItem('movePage') || ''")
-        except Exception:
-            mp = ""
-        return f"ok {how or '이동 못 함'} {('movePage ' + str(mp)[:20]) if mp else ''}".strip()
+            q = M.find(page, "#mf_wfmQuickBar_icn01:visible")
+            if not q:
+                return "바로가기 없음"
+            q.first.click(timeout=5000)
+            ok = _wait(lambda: M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible"), 30)
+            try:
+                mp = page.evaluate("() => sessionStorage.getItem('movePage') || ''")
+            except Exception:
+                mp = ""
+            return ("ok" if ok else "창 안 열림") + (f" movePage {str(mp)[:20]}" if mp else "")
+        finally:
+            M.close_windows(page, lambda w: AG in w, AG)
 
 
 def shared_code():
