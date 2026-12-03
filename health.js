@@ -263,7 +263,7 @@
       const tc = await p.getTextContent();
       const q = acts ? acts[i - 1].slice() : [];
       const fix = (str) => q.length ? str.replace(/[\uffff\u0000]/g, () => q.length ? q.shift() : '') : str;
-      pages.push(tc.items.filter(it => it.str !== undefined).map(it => ({ str: fix(it.str), x: it.transform[4], y: vp.height - it.transform[5] })).filter(it => it.str.trim()));
+      pages.push(tc.items.filter(it => it.str !== undefined).map(it => ({ str: fix(it.str), x: it.transform[4], y: vp.height - it.transform[5], w: it.width || 0 })).filter(it => it.str.trim()));
     }
     return pages;
   }
