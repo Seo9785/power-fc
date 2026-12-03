@@ -1998,7 +1998,8 @@ function renderHealth(res){
     <div style="display:flex;gap:8px;align-items:end;margin-top:8px"><div style="flex:1"><label>기준일 (청약 예정일)</label><input id="hbBase" type="date" value="${base}" /></div></div>
     <label>건강e음 PDF (캠스캐너 스캔본·캡처 사진도 돼요)</label><input id="hbFile" type="file" accept="application/pdf,image/*" />
     <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label>PDF 암호 — 고객 생년월일 8자리 (예: 19850421)</label><input id="hbPw" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="원본 PDF면 입력" /></div><button class="btn" id="hbGo" style="margin-bottom:2px">읽기</button></div>
-    <div id="hbOut">${res ? healthHtml(res) : ''}</div></div>`;
+    <div id="hbOut">${res ? healthHtml(res) : ''}</div></div>
+    <div class="card" id="hbSend"></div>`;
   $('hbBase').onchange = (e) => { S.healthBase = e.target.value; if (S.healthRows) renderHealth(HEALTH.analyze(S.healthRows, S.healthBase)); };
   const go = async () => {
     const f = $('hbFile').files[0]; if (!f) return toast('PDF 파일을 먼저 골라 주세요');
@@ -2055,6 +2056,74 @@ function renderHealth(res){
   $('hbPw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   const pb = $('hbPrint'); if (pb) pb.onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('팝업을 허용해 주세요'); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>고지사항 정리</title><style>body{font-family:-apple-system,'Malgun Gothic',sans-serif;padding:24px;font-size:13px} table{border-collapse:collapse;width:100%;margin:6px 0 14px} td,th{border:1px solid #bbb;padding:5px;text-align:left} th{background:#f1f3f6} .noprint{margin-bottom:12px} @media print{.noprint{display:none}}</style></head><body><button class="noprint" onclick="print()">PDF로 저장 / 인쇄</button>${S.healthRes ? healthHtml(S.healthRes, true) : ''}</body></html>`); w.document.close(); };
   document.querySelectorAll('[data-hbtab]').forEach(b => b.onclick = () => { S.hbTab = b.dataset.hbtab; renderHealth(S.healthRes); });
+  renderHbSend();
+}
+/* 설계 매니저에게 병력고지 보내기 — 입력은 이 화면에서만 쓰고 저장하지 않음 (새로고침하면 사라짐) */
+const HB_STATUS = ['', '완치', '치료 중', '투약 중', '경과 관찰'];
+const HB_SURG = ['', '없음', '있음', '확인 필요'];
+const HB_PRODUCT = ['', '일반심사', '간편심사', '일반·간편 둘 다 비교'];
+function hbSendState(){
+  if (!S.hbSend) S.hbSend = { cust: '', age: '', sex: '', want: '', product: '', items: [], simple: '', extra: '', withSimple: true, fromRes: null };
+  return S.hbSend;
+}
+function hbSenderName(){ if (!S.me) return ''; const team = (S.teams || []).find(t => t.id === S.me.team_id)?.name || ''; return `${S.me.name} ${S.me.grade || ''}${team ? ' (' + team + ')' : ''}`.trim(); }
+function hbSendForm(){
+  const F = hbSendState(), a = S.healthRes;
+  let simple = '';
+  if (a && F.withSimple) {
+    const sc = HEALTH.simpleCheck(a), ok = sc.types.find(t => t.status === 'ok'), ck = sc.types.find(t => t.status === 'check');
+    simple = ok ? `${ok.label} 가입 가능 (건강e음 기준)` : ck ? `${ck.label} 확인 필요 (수술·추가검사 소견 확인)` : '3·N·5 모두 어려움 (건강e음 기준)';
+  }
+  return { ...F, base: (a && a.base) || S.healthBase || '', simple, sender: hbSenderName() };
+}
+function hbItemHtml(i, n){
+  const opt = (list, v) => list.map(x => `<option value="${esc(x)}"${x === v ? ' selected' : ''}>${x || '선택'}</option>`).join('');
+  return `<div class="hb-item" style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px">
+    <div class="row-b"><b>병력 ${n + 1}</b><button class="btn small ghost" data-hbdel="${n}" type="button">삭제</button></div>
+    ${i.why ? `<div class="muted" style="font-size:12px;margin-top:2px">고지 사유: ${esc(i.why)}</div>` : ''}
+    <div style="display:flex;gap:8px"><div style="flex:2"><label>병명</label><input data-hbf="name" data-n="${n}" value="${esc(i.name)}" placeholder="예: 고혈압" /></div><div style="flex:1"><label>질병코드</label><input data-hbf="code" data-n="${n}" value="${esc(i.code)}" placeholder="예: I10" /></div></div>
+    <div style="display:flex;gap:8px"><div style="flex:1"><label>최초 진료</label><input data-hbf="first" data-n="${n}" value="${esc(i.first)}" placeholder="예: 2021.03" /></div><div style="flex:1"><label>마지막 진료</label><input data-hbf="last" data-n="${n}" value="${esc(i.last)}" placeholder="예: 2026.11" /></div></div>
+    <label>치료 내용</label><input data-hbf="treat" data-n="${n}" value="${esc(i.treat)}" placeholder="예: 통원 5회, 입원 3일, 약 30일 처방" />
+    <div style="display:flex;gap:8px"><div style="flex:1"><label>수술</label><select data-hbf="surgery" data-n="${n}">${opt(HB_SURG, i.surgery)}</select></div><div style="flex:1"><label>현재 상태</label><select data-hbf="status" data-n="${n}">${opt(HB_STATUS, i.status)}</select></div></div>
+    <div data-hbsn="${n}" style="${i.surgery === '있음' ? '' : 'display:none'}"><label>수술명</label><input data-hbf="surgeryName" data-n="${n}" value="${esc(i.surgeryName)}" placeholder="예: 갑상선 절제술" /></div>
+    <label>메모</label><input data-hbf="memo" data-n="${n}" value="${esc(i.memo)}" placeholder="예: 혈압약 복용 중, 수치 정상" />
+  </div>`;
+}
+function renderHbSend(){
+  const box = $('hbSend'); if (!box) return;
+  const F = hbSendState(), a = S.healthRes;
+  if (a && F.fromRes !== a && !F.items.length) { F.items = HEALTH.senderItems(a); F.fromRes = a; }   // 분석 결과가 새로 나오면 처음 한 번 자동으로 채움
+  const opt = (list, v) => list.map(x => `<option value="${esc(x)}"${x === v ? ' selected' : ''}>${x || '선택'}</option>`).join('');
+  box.innerHTML = `<h2>설계 매니저에게 보내기 <span class="muted">병력고지 문구 복사</span></h2>
+    <div class="muted" style="font-size:12px">병력을 정리하면 설계 매니저에게 바로 붙여넣을 수 있는 문구로 만들어 드려요. 위에서 건강e음 PDF를 읽었으면 고지할 병력이 자동으로 채워지고, PDF 없이 직접 넣어도 돼요. 입력한 내용은 <b>저장하지 않아요</b>.</div>
+    <div style="display:flex;gap:8px"><div style="flex:2"><label>고객 (성함은 줄여도 돼요)</label><input id="hbsCust" value="${esc(F.cust)}" placeholder="예: 홍OO" autocomplete="off" /></div><div style="flex:1"><label>나이</label><input id="hbsAge" value="${esc(F.age)}" placeholder="예: 85년생" autocomplete="off" /></div><div style="flex:1"><label>성별</label><select id="hbsSex">${opt(['', '남', '여'], F.sex)}</select></div></div>
+    <div style="display:flex;gap:8px"><div style="flex:2"><label>가입 희망 담보·상품</label><input id="hbsWant" value="${esc(F.want)}" placeholder="예: 암·뇌·심 진단비, 실손" /></div><div style="flex:1"><label>심사 방식</label><select id="hbsProduct">${opt(HB_PRODUCT, F.product)}</select></div></div>
+    <div id="hbsItems">${F.items.map(hbItemHtml).join('') || '<div class="muted" style="margin-top:10px">아직 넣은 병력이 없어요. 고지할 병력이 없으면 그대로 보내도 돼요.</div>'}</div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" id="hbsAdd" type="button" style="flex:1">병력 추가</button>${a ? '<button class="btn ghost" id="hbsFill" type="button" style="flex:1">분석 결과로 다시 채우기</button>' : ''}</div>
+    ${a ? `<label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--text)"><input type="checkbox" id="hbsSimple" style="width:auto" ${F.withSimple ? 'checked' : ''} /> 간편심사(3·N·5) 결과도 같이 보내기</label>` : ''}
+    <label>매니저에게 물어볼 것</label><textarea id="hbsExtra" rows="2" placeholder="예: 부담보 없이 가능한지, 간편과 일반 보험료 비교 부탁드려요">${esc(F.extra)}</textarea>
+    <label>보낼 문구 미리보기</label><pre id="hbsPreview" style="white-space:pre-wrap;background:var(--bg, #f6f7f9);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.55;margin:0;font-family:inherit"></pre>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="hbsCopy" type="button" style="flex:1">문구 복사</button><button class="btn ghost" id="hbsShare" type="button" style="flex:1">카톡·문자로 보내기</button></div>
+    <button class="btn ghost block" id="hbsClear" type="button" style="margin-top:8px">입력 모두 지우기</button>`;
+  const upd = () => { $('hbsPreview').textContent = HEALTH.managerText(hbSendForm()); };
+  [['hbsCust', 'cust'], ['hbsAge', 'age'], ['hbsWant', 'want'], ['hbsExtra', 'extra']].forEach(([id, k]) => { $(id).oninput = (e) => { F[k] = e.target.value; upd(); }; });
+  [['hbsSex', 'sex'], ['hbsProduct', 'product']].forEach(([id, k]) => { $(id).onchange = (e) => { F[k] = e.target.value; upd(); }; });
+  if ($('hbsSimple')) $('hbsSimple').onchange = (e) => { F.withSimple = e.target.checked; upd(); };
+  box.querySelectorAll('[data-hbf]').forEach(el => {
+    const h = () => { const i = F.items[+el.dataset.n]; if (!i) return; i[el.dataset.hbf] = el.value; if (el.dataset.hbf === 'surgery') { const sn = box.querySelector(`[data-hbsn="${el.dataset.n}"]`); if (sn) sn.style.display = el.value === '있음' ? '' : 'none'; } upd(); };
+    el.oninput = h; el.onchange = h;
+  });
+  box.querySelectorAll('[data-hbdel]').forEach(b => b.onclick = () => { F.items.splice(+b.dataset.hbdel, 1); renderHbSend(); });
+  $('hbsAdd').onclick = () => { F.items.push({ name: '', code: '', first: '', last: '', treat: '', surgery: '', surgeryName: '', status: '', memo: '', why: '' }); renderHbSend(); const last = box.querySelectorAll('[data-hbf="name"]'); if (last.length) last[last.length - 1].focus(); };
+  if ($('hbsFill')) $('hbsFill').onclick = () => { if (F.items.length && !confirm('지금 넣은 병력 대신 분석 결과로 다시 채울까요?')) return; F.items = HEALTH.senderItems(a); F.fromRes = a; renderHbSend(); };
+  $('hbsClear').onclick = () => { if (!confirm('입력한 내용을 모두 지울까요?')) return; S.hbSend = null; renderHbSend(); };
+  $('hbsCopy').onclick = () => copyText(HEALTH.managerText(hbSendForm()), '복사했어요. 설계 매니저 카톡방에 붙여넣어 주세요');
+  $('hbsShare').onclick = async () => {
+    const text = HEALTH.managerText(hbSendForm());
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    copyText(text, '이 폰은 바로 보내기가 안 돼서 복사했어요. 카톡에 붙여넣어 주세요');
+  };
+  upd();
 }
 function healthHtml(a, all){
   const tag = (g) => [g.major ? `<span class="tag t-bad">${esc(g.major)}</span>` : '', g.inpatient5y ? '<span class="tag t-bad">입원</span>' : '', g.bigCost5y ? '<span class="tag t-warn">고액(수술 확인)</span>' : '', g.treat7 ? '<span class="tag t-warn">7일↑ 치료</span>' : '', g.oriental ? '<span class="tag t-sub">한방</span>' : ''].join(' ');
@@ -2717,9 +2786,13 @@ function claimForm(){
     const keep = ($('pf_vfax') || {}).value || '';
     $('clFaxInfo').innerHTML = name ? (fx ? `청구 FAX <b>${esc(fx)}</b>` : life ? vfaxHtml(name) : '등록된 청구 FAX가 없어요 — 보험사 앱·웹 접수를 이용하세요') : '';
     if (name && !fx && life){ if ($('pf_vfax')) $('pf_vfax').value = keep; bindVfax(name, drawIns); }
-    $('clForm').innerHTML = t ? `<button class="btn block" id="pfGo">${esc(t.name)} 공식 청구서 PDF 만들기</button>`
+    $('clForm').innerHTML = t ? `<button class="btn block" id="pfSign">고객 서명 받고 청구서 만들기</button>
+      <div class="muted" style="font-size:12px;margin:6px 2px 0">폰을 고객에게 건네면 고객이 내용을 확인하고 필수 동의에 체크한 뒤 손가락으로 서명해요. 서명은 ${esc(t.name)} 청구서와 동의서 서명란에 바로 들어가요.</div>
+      <button class="btn ghost block" id="pfGo" style="margin-top:8px">서명 없이 PDF 만들기 (종이에 서명)</button>`
       : name ? '<div class="foot">이 보험사는 아직 공식 청구서 양식이 없어요. 양식 PDF를 받으면 추가할게요. (FAX 표지는 만들 수 있어요)</div>' : '';
-    if (t) $('pfGo').onclick = () => go(t); drawAuto(); };
+    if (t){ $('pfGo').onclick = () => go(t); $('pfSign').onclick = () => { const v = collect(); if (!v.insured) return toast('피보험자(또는 계약자) 성함을 넣어 주세요'); if (!types.length) return toast('청구 유형을 골라 주세요');
+      clSignOpen({ t, v, r: rOf(v), d: $('clDate').value || '', onEnd: (made) => { if (made) wipe(); } }); }; }
+    drawAuto(); };
   const autoOk = () => { const t = formFor($('clIns').value.trim()); return !!(t && (window.CLAIM_AUTO || {})[t.name]); };
   const drawAuto = () => { const on = $('clAuto').checked, name = $('clIns').value.trim(), ok = autoOk();
     $('clAcct').classList.toggle('hidden', on && ok);
@@ -2892,8 +2965,119 @@ async function buildClaimPdf(t, r, v, d){
     if (cs.dateBoxes){ const b = cs.dateBoxes, P = pgOf(b.p), y = P.getHeight() - b.y;
       [['yyyy', ty], ['mm', tm.padStart(2, '0')], ['dd', td.padStart(2, '0')]].forEach(([k, val]) => (b[k] || []).forEach((x, i) => val[i] && P.drawText(val[i], { x: x - 2.7, y, size: 10, font }))); }
   }
+  // 고객 손서명 (고객 화면에서 받은 것만. 없으면 비워 둠 → 종이에 직접 서명)
+  if (v.signs){
+    const imgs = {};
+    for (const who of ['insured', 'payee']){ const b = v.signs[who] || (who === 'payee' ? v.signs.insured : null); if (b) imgs[who] = await clSignTrim(b).then(s => s && doc.embedPng(s.bytes).then(png => ({ png, ar: s.w / s.h }))); }
+    ((window.CLAIM_SIGN || {})[t.name] || []).forEach(([cx, y, p, who, h0]) => { const s = imgs[who]; if (!s) return;
+      const P = pgOf(p), h = h0 || 22, w = Math.min(h * s.ar, h * 3.6), hh = w / s.ar;
+      P.drawImage(s.png, { x: cx - w / 2, y: P.getHeight() - y - 6 + (h - hh) / 2, width: w, height: hh }); });
+  }
   const bytes = await doc.save();
-  return deliverPdf(bytes, `청구서_${t.name}_${v.insured || '고객'}_${iso(today)}.pdf`);
+  return deliverPdf(bytes, `청구서_${t.name}_${v.insured || '고객'}_${iso(today)}${v.signs ? '_서명' : ''}.pdf`);
+}
+/* 청구서 고객 확인·동의·서명 (한 화면 전체를 덮는 창, 메리츠 동의서와 같은 모양)
+   · 서명은 이 폰 메모리에만 있다가 PDF에 들어가면 바로 지움. 서버로 아무것도 안 보냄
+   · 서명은 반드시 고객 화면에서 고객이 직접 (FC가 대신 서명하는 일 없게) */
+const CL_AGREE = [
+  ['수집·이용', '보험금 심사·지급을 위한 개인(신용)정보 수집·이용', '청구 내용 확인, 보험금 심사·지급, 손해사정, 분쟁 처리에 이름·연락처·계좌와 진료 기록 같은 건강정보(민감정보), 주민등록번호(고유식별정보)를 써요. 보험금 지급 후 법에서 정한 기간 동안 보관돼요.'],
+  ['조회', '개인(신용)정보 조회', '보험금 심사를 위해 보험사가 신용정보집중기관·보험협회와 다른 보험사의 가입·청구 정보를 조회해요. 조회해도 신용등급에는 영향이 없어요.'],
+  ['제공', '개인(신용)정보 제공', '심사·지급에 필요한 범위에서 손해사정회사, 재보험사, 의료기관(진료 확인), 보험협회 등에 제공돼요.'],
+];
+function clSignOpen(o){
+  S.cls = { ...o, step: 'check', checks: CL_AGREE.map(() => false), open: -1, signs: { insured: null, payee: null } };
+  clSignDraw();
+}
+function clSignClose(force, made){
+  const C = S.cls; if (!C) return;
+  if (!force && C.step !== 'done' && (C.checks.some(Boolean) || C.signs.insured) && !confirm('고객 확인·서명을 그만둘까요? 받은 서명은 지워져요.')) return;
+  C.signs = { insured: null, payee: null }; C.v = null;   // 서명·주민번호는 메모리에서도 비움
+  S.cls = null; $('clSheet')?.remove(); document.body.style.overflow = '';
+  if (C.onEnd) C.onEnd(made);
+}
+function clSignDraw(){
+  const C = S.cls; if (!C) return;
+  let d = $('clSheet'); if (!d){ d = document.createElement('div'); d.id = 'clSheet'; d.className = 'mzc-sheet'; document.body.appendChild(d); document.body.style.overflow = 'hidden'; }
+  const v = C.v, r = C.r, two = !!v.payee && v.payee !== v.insured;
+  const done = C.checks.filter(Boolean).length, N = CL_AGREE.length;
+  const head = (t, cust) => `<div class="mzc-top"><button class="mzc-back" id="clBack">이전</button><b>${t}</b>${cust ? '<span class="mzc-pill">고객 화면</span>' : ''}</div>`;
+  const foot = (label, ok) => `<div class="mzc-foot"><button class="btn block" id="clNext"${ok ? '' : ' disabled'}>${label}</button></div>`;
+  const copy = `<div class="mzc-copy">© 2026 서정원. All rights reserved.</div>`;
+  const kv = (k, val) => val ? `<div class="row-b mzc-kv"><span>${k}</span><b style="text-align:right">${val}</b></div>` : '';
+  const acct = v.auto ? '보험료 자동이체 계좌' : v.account ? `${esc(v.bank)} ****${esc(v.account.replace(/\D/g, '').slice(-4))}${v.holder ? ' · ' + esc(v.holder) : ''}` : '';
+  const today = new Date(), ds = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`;
+  let h = '';
+  if (C.step === 'check'){
+    h = `<div class="mzc-hero"><button class="mzc-back light" id="clBack">이전</button><div class="mzc-brand">POWER BRANCH</div><div class="mzc-h1">${esc(v.insured)} 님, 보험금 청구</div><div class="mzc-h2">${esc(C.t.name)} · 담당 ${esc(S.me?.name || '')} FC</div><span class="mzc-pill light">내용을 확인하고 직접 동의·서명해 주세요</span></div>
+      <div class="mzc-body">
+      <div class="card"><div class="muted" style="font-size:12px;font-weight:700;margin-bottom:4px">청구 내용</div>
+        ${kv('보험사', esc(C.t.name))}${kv('청구 유형', esc((r.claim_types || []).join(', ')))}${kv('진료·사고일', esc(C.d))}${kv('피보험자', esc(v.insured))}${v.contractor && v.contractor !== v.insured ? kv('계약자', esc(v.contractor)) : ''}
+        ${kv('받을 분', esc(v.payee) + (v.relation && v.relation !== '본인' ? ` (${esc(v.relation)})` : ''))}${kv('받을 계좌', acct)}${kv('병원·진단', esc([v.hospital, v.diagnosis].filter(Boolean).join(' · ')))}</div>
+      <div class="muted" style="font-size:12.5px;margin:0 2px 12px">내용이 다르면 담당 FC에게 말씀해 주세요. 아래는 보험금 청구에 꼭 필요한 동의예요.</div>
+      <div class="mzc-all${done === N ? ' on' : ''}" id="clAll"><span class="mzc-box">${done === N ? ic('check', 16) : ''}</span><div><b>필수 동의 전체</b><div class="muted" style="font-size:12px">누르면 아래 ${N}개가 모두 '동의함'이 돼요</div></div></div>
+      <div class="row-b" style="font-size:12px;color:var(--sub);margin:12px 2px 4px"><span>${N}개 중 <b style="color:var(--navy)">${done}개</b> 동의 · 모두 필수</span><span>문항을 누르면 내용이 펼쳐져요</span></div>
+      ${CL_AGREE.map(([g, t, s], i) => `<div class="mzc-item${C.open === i ? ' open' : ''}${C.checks[i] ? ' ok' : ''}"><div class="mzc-q"><div data-clq="${i}" style="flex:1;cursor:pointer"><span class="mzc-req">필수 · ${g}</span><div class="mzc-t">${t}</div></div>
+        <div class="mzc-yn"><button data-cln="${i}" class="${C.checks[i] ? '' : 'on-no'}">동의 안 함</button><button data-cly="${i}" class="${C.checks[i] ? 'on' : ''}">동의함</button></div></div>
+        ${C.open === i ? `<div class="mzc-sum">${s}<div class="muted" style="margin-top:6px">필수 동의라 거부하면 보험금 청구를 진행할 수 없어요.</div></div>` : ''}</div>`).join('')}
+      <div class="muted" style="font-size:12px;margin:8px 2px">${esc(C.t.name)} 보험금 청구서에 붙은 「개인(신용)정보 처리 동의서」의 필수 문항이에요. [선택] 동의(상품 안내 등)는 체크하지 않아요.</div>${copy}</div>`
+      + foot(done === N ? '다음: 서명하기' : `${N}개 모두 동의해야 다음으로 가요`, done === N);
+  } else if (C.step === 'sign'){
+    const ok = !!C.signs.insured && (!two || !!C.signs.payee);
+    h = head('서명', true) + `<div class="mzc-body">
+      <div class="card">${kv('청구', esc(C.t.name) + ' 보험금')}${kv('필수 동의', '<span style="color:var(--ok)">모두 동의함</span>')}${kv('서명일', ds)}</div>
+      <div class="muted" style="font-size:12px;margin:2px 2px 6px">피보험자 <b>${esc(v.insured)}</b> 님 서명${two ? '' : ' (보험금 받을 분 서명란에도 같이 들어가요)'}</div>
+      <div class="mzc-pad" data-pad="insured"><canvas></canvas><button class="mzc-clear" data-padclr="insured">다시 쓰기</button><span class="mzc-ph">서명 칸</span></div>
+      ${two ? `<div class="muted" style="font-size:12px;margin:14px 2px 6px">보험금 받을 분 <b>${esc(v.payee)}</b> 님 서명</div>
+      <div class="mzc-pad" data-pad="payee"><canvas></canvas><button class="mzc-clear" data-padclr="payee">다시 쓰기</button><span class="mzc-ph">서명 칸</span></div>` : ''}
+      <div class="muted" style="font-size:12px;margin:10px 2px;line-height:1.6">미성년자는 친권자(법정대리인)가 서명해 주세요. 서명은 청구서와 동의서 서명란에 그대로 들어가고, 서버에 저장되지 않아요.</div>${copy}</div>`
+      + foot('서명 마치기', ok);
+  } else if (C.step === 'done'){
+    h = `<div class="mzc-body" style="padding-top:60px;text-align:center"><div class="mzc-okc">${ic('check', 30)}</div><div style="font-size:20px;font-weight:800;margin-top:14px">서명을 받았어요</div>
+      <div class="muted" style="margin-top:8px;line-height:1.6">${esc(v.insured)} 님, 감사합니다.<br>폰을 담당 FC에게 돌려주세요.</div>
+      <div class="card" style="text-align:left;margin-top:24px;font-size:13px">FC 확인: 아래 버튼을 누르면 ${esc(C.t.name)} 청구서 PDF가 서명까지 들어간 채로 만들어져요. 공유 창에서 모바일 팩스 앱을 골라 보내세요. PDF를 만들면 서명과 주민번호는 이 폰에서도 지워져요.</div>
+      <button class="btn ghost block" id="clRedo" style="margin-top:10px">서명 다시 받기</button>${copy}</div>`
+      + foot('청구서 PDF 만들기', true);
+  }
+  d.innerHTML = h; d.scrollTop = C.keepScroll || 0; C.keepScroll = 0;
+  clSignBind(d);
+}
+function clSignBind(d){
+  const C = S.cls; const redraw = () => { C.keepScroll = d.scrollTop; clSignDraw(); };
+  const back = $('clBack'); if (back) back.onclick = () => { if (C.step === 'check') return clSignClose(false); if (C.step === 'sign'){ C.step = 'check'; return clSignDraw(); } };
+  const next = $('clNext'), two = !!C.v.payee && C.v.payee !== C.v.insured;
+  if (C.step === 'check'){
+    $('clAll').onclick = () => { const all = C.checks.every(Boolean); C.checks = C.checks.map(() => !all); redraw(); };
+    d.querySelectorAll('[data-clq]').forEach(b => b.onclick = () => { const i = +b.dataset.clq; C.open = C.open === i ? -1 : i; redraw(); });
+    d.querySelectorAll('[data-cly]').forEach(b => b.onclick = () => { C.checks[+b.dataset.cly] = true; redraw(); });
+    d.querySelectorAll('[data-cln]').forEach(b => b.onclick = () => { C.checks[+b.dataset.cln] = false; redraw(); });
+    next.onclick = () => { if (C.checks.every(Boolean)){ C.step = 'sign'; clSignDraw(); } };
+  } else if (C.step === 'sign'){
+    const refresh = () => { next.disabled = !(C.signs.insured && (!two || C.signs.payee)); };
+    d.querySelectorAll('[data-pad]').forEach(p => mzcPad(p, C.signs[p.dataset.pad], (val) => { C.signs[p.dataset.pad] = val; refresh(); }));
+    next.onclick = () => { if (!next.disabled){ C.step = 'done'; clSignDraw(); } };
+  } else if (C.step === 'done'){
+    $('clRedo').onclick = () => { C.signs = { insured: null, payee: null }; C.step = 'sign'; clSignDraw(); };
+    next.onclick = async () => {
+      next.disabled = true; next.textContent = '만드는 중… (처음엔 글꼴 받느라 몇 초 걸려요)';
+      try {
+        const how = await buildClaimPdf(C.t, C.r, { ...C.v, signs: { insured: C.signs.insured, payee: two ? C.signs.payee : C.signs.insured } }, C.d);
+        clSignClose(true, true);
+        toast(how === 'button' ? 'PDF 준비 완료 — 아래 "저장·공유"를 눌러 주세요' : how === 'cancel' ? '공유를 취소했어요 — 서명은 지웠어요. 다시 받으려면 처음부터 해 주세요' : '서명 들어간 청구서를 만들었어요 — 서명·주민번호는 지웠어요');
+      } catch (e) { next.disabled = false; next.textContent = '청구서 PDF 만들기'; toast('PDF 만들기 실패: ' + e.message); }
+    };
+  }
+}
+/* 서명 PNG(base64)의 빈 테두리를 잘라냄 → { bytes, w, h } */
+async function clSignTrim(b64){
+  const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = 'data:image/png;base64,' + b64; });
+  const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  const px = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (px[(y * c.width + x) * 4 + 3] > 20){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(c.width - 1, x1 + pad); y1 = Math.min(c.height - 1, y1 + pad);
+  const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  const bytes = Uint8Array.from(atob(o.toDataURL('image/png').split(',')[1]), ch => ch.charCodeAt(0));
+  return { bytes, w: o.width, h: o.height };
 }
 /* PDF 넘기기 — PC: 바로 다운로드 / 폰: 공유 창(파일 저장·카톡·팩스 앱). 폰은 만드는 사이 '누름'이 만료되면 버튼을 한 번 더 누르게 함 */
 const isMobile = () => /android|iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /macintosh/i.test(navigator.userAgent));
@@ -3467,9 +3651,9 @@ async function hubHC(){
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['cmp', '비교확인서'], ['canp', '시책·CANP']];   // 총무
-  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
+  if (isBranch()) return [['status', '지점 현황'], ['recv', '접수 보고'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사'], ['feedback', '의견']] : [])];
-  return [['lead', '리딩'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['recv', '접수 보고'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
@@ -3491,6 +3675,7 @@ async function viewHub(){
   if (sec === 'recruit') return hubRecruit();
   if (sec === 'rookie') return hubRookie();
   if (sec === 'feedback') return hubFeedback();
+  if (sec === 'recv') return hubRecv();
   return hubStatus();
 }
 function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
@@ -3538,6 +3723,85 @@ async function hubStatus(){
         <div class="t2">${s.cnt}건 · 어제 기록 ${s.logged}/${s.n} · 마무리 ${s.closed}/${s.n} · 3W ${s.w3}명${s.lapse ? ` · <span style="color:var(--bad)">실효예정 ${s.lapse}</span>` : ''}</div></summary>
         <div style="margin-top:6px;padding-left:8px;border-left:3px solid var(--line2)">${by[t.id].slice().sort((a, b) => b.month_canp - a.month_canp).map(memberLine).join('')}</div></details>`).join('') || '<div class="empty">팀이 없어요.</div>'}</div>
     <div class="note">생보 · 정상+미결 · 접수일 기준. 기록·마무리는 '오늘' 화면의 하루 루틴이에요.</div>`;
+}
+/* 접수 보고 — 에즈 동기화된 계약을 접수일 기준으로 팀별 자동 취합. SM은 우리 팀, 지점장·운영자는 지점 전체. 카톡에 붙여넣을 글로 복사 */
+const RCV_KIND = { life: '생보', damage: '손보' };
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+const mdw = (s) => { const d = new Date(s + 'T00:00:00'); return `${d.getMonth() + 1}월 ${d.getDate()}일(${WD[d.getDay()]})`; };
+const maskName = (n) => { n = String(n || '').trim(); if (n.length < 2) return n || '-'; if (n.length === 2) return n[0] + '*'; return n[0] + '*'.repeat(n.length - 2) + n[n.length - 1]; };
+function rcvRange(){
+  const d = new Date((S.rcvDay || iso(new Date())) + 'T00:00:00');
+  if (S.rcvPer === 'week'){ const s = weekStart(d); return { from: iso(s), to: iso(addD(s, 6)), label: `${mdw(iso(s))} ~ ${mdw(iso(addD(s, 6)))}` }; }
+  if (S.rcvPer === 'month'){ const s = new Date(d.getFullYear(), d.getMonth(), 1), e = new Date(d.getFullYear(), d.getMonth() + 1, 0); return { from: iso(s), to: iso(e), label: `${d.getFullYear()}년 ${d.getMonth() + 1}월` }; }
+  return { from: iso(d), to: iso(d), label: mdw(iso(d)) };
+}
+function rcvSum(list){
+  const L = list.filter(x => x.kind === 'life'), D = list.filter(x => x.kind === 'damage'), s = (l, k) => l.reduce((a, x) => a + Number(x[k] || 0), 0);
+  return { n: list.length, ln: L.length, lp: s(L, 'premium'), lc: s(L, 'canp'), dn: D.length, dp: s(D, 'premium') };
+}
+const rcvSumTxt = (t) => [t.ln ? `생보 ${t.ln}건 · 보험료 ${won(t.lp)} · CANP ${won(t.lc)}` : '', t.dn ? `손보 ${t.dn}건 · 보험료 ${won(t.dp)}` : ''].filter(Boolean).join(' / ') || '접수 없음';
+async function hubRecv(){
+  const h = $('hub'); if (!h) return;
+  S.rcvDay = S.rcvDay || iso(new Date()); S.rcvPer = S.rcvPer || 'day'; S.rcvKind = S.rcvKind || 'all'; if (S.rcvMask == null) S.rcvMask = true;
+  h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
+  const rg = rcvRange(), kinds = S.rcvKind === 'all' ? ['life', 'damage'] : [S.rcvKind];
+  const [pr, pp, ls] = await Promise.all([
+    (async () => { const all = []; for (let i = 0; i < 10; i++){ const r = await sb.from('policies').select('id,kind,insurer,product,premium,canp,receipt_date,contract_date,status,contractor_name,insured_name,recruiter_id,az_recruiter')
+      .gte('receipt_date', rg.from).lte('receipt_date', rg.to).in('status', ['정상', '미결']).in('kind', kinds).order('id').range(i * 1000, i * 1000 + 999); if (r.error) return r; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all }; })(),
+    sb.from('profiles').select('id,name,grade,team_id'),
+    sb.rpc('last_sync').then(r => r.data).catch(() => null),
+  ]);
+  if (!$('hub') || S.hubSec !== 'recv') return;
+  if (pr.error) return (h.innerHTML = `<div class="card err">${esc(pr.error.message)}</div>`);
+  const ppl = Object.fromEntries((pp.data || []).map(p => [p.id, p]));
+  const branch = isBranch();
+  const teams = branch ? S.teams.slice() : S.teams.filter(t => t.id === S.me.team_id);
+  const by = {}; const rows = (pr.data || []).map(x => { const p = ppl[x.recruiter_id]; return { ...x, _fc: p ? p.name : (x.az_recruiter || '모집인 미연결'), _grade: p ? p.grade : '', _team: p && p.team_id ? p.team_id : 'none' }; });
+  rows.forEach(x => (by[x._team] = by[x._team] || []).push(x));
+  Object.values(by).forEach(l => l.sort((a, b) => a._fc.localeCompare(b._fc, 'ko') || (a.receipt_date || '').localeCompare(b.receipt_date || '') || (b.premium - a.premium)));
+  if (by.none && (branch || !teams.length)) teams.push({ id: 'none', name: '팀 없음' });
+  const smOf = (tid) => (pp.data || []).find(p => p.team_id === tid && p.grade === 'SM');
+  const groups = teams.map(t => ({ t, sm: smOf(t.id), list: by[t.id] || [] })).map(g => ({ ...g, s: rcvSum(g.list) }));
+  if (branch) groups.sort((a, b) => (b.s.lc - a.s.lc) || (b.s.n - a.s.n));
+  const shown = groups.flatMap(g => g.list), all = rcvSum(shown);
+  const multiDay = rg.from !== rg.to;
+  const cust = (x) => { const c = S.rcvMask ? maskName(x.contractor_name) : (x.contractor_name || '-'); const i = x.insured_name && x.insured_name !== x.contractor_name ? (S.rcvMask ? maskName(x.insured_name) : x.insured_name) : ''; return i ? `${c}/${i}` : c; };
+  const line = (x, i) => `${i + 1}) ${x._fc} / ${RCV_KIND[x.kind] || ''} ${x.insurer || '-'} / ${x.product || '-'} / ${cust(x)} / ${won(x.premium)}원${x.kind === 'life' ? ` / CANP ${won(x.canp)}` : ''}${x.status === '미결' ? ' / 미결' : ''}${multiDay ? ` / ${(x.receipt_date || '').slice(5).replace('-', '.')}` : ''}`;
+  const teamTxt = (g) => [`[${g.t.name}]${g.sm ? ' ' + g.sm.name + ' SM' : ''} · ${g.s.n}건`, g.s.n ? rcvSumTxt(g.s) : '', ...g.list.map(line)].filter(Boolean).join('\n');
+  const head = [`파워지점 ${branch ? '' : (teams[0] ? teams[0].name + ' ' : '')}접수 보고`, `${rg.label} · ${S.rcvKind === 'all' ? '생보·손보' : RCV_KIND[S.rcvKind]} · 정상+미결 · 접수일 기준`];
+  const fullTxt = [...head, '', ...(branch ? [`[지점 합계] ${all.n}건`, rcvSumTxt(all), ''] : []), ...groups.map(teamTxt).flatMap(t => [t, ''])].join('\n').trim();
+  const ago = ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음';
+  const isToday = S.rcvDay === iso(new Date());
+  const rowHtml = (x) => `<div class="exp-item" style="display:block"><div class="row-b"><span class="t1">${esc(x._fc)} <span class="sub">${esc(RCV_KIND[x.kind] || '')} · ${esc(x.insurer || '-')}</span></span><b style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(x.premium)}원</b></div>
+    <div class="t2">${esc(x.product || '-')}</div>
+    <div class="t2">${esc(x.contractor_name || '-')}${x.insured_name && x.insured_name !== x.contractor_name ? ' / ' + esc(x.insured_name) : ''}${x.kind === 'life' ? ` · CANP ${won(x.canp)}` : ''}${multiDay ? ` · 접수 ${esc((x.receipt_date || '').slice(5).replace('-', '.'))}` : ''}${x.status === '미결' ? ' · <span class="tag t-warn">미결</span>' : ''}</div></div>`;
+  const teamCard = (g, gi) => `<div class="card"><div class="card-h"><h2>${esc(g.t.name)}</h2><span class="sub">${g.sm ? esc(g.sm.name) + ' SM · ' : ''}${g.s.n}건</span></div>
+    ${g.s.n ? `<div class="kpi"><div><b>${won(g.s.lc)}</b><span>생보 CANP (${g.s.ln}건)</span></div><div><b>${won(g.s.lp)}</b><span>생보 보험료</span></div><div><b>${won(g.s.dp)}</b><span>손보 보험료 (${g.s.dn}건)</span></div></div>
+      ${g.list.map(rowHtml).join('')}` : '<div class="empty">이 기간 접수가 없어요.</div>'}
+    ${branch ? `<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn small ghost" data-rcp="${gi}">${esc(g.t.name)}만 복사</button></div>` : ''}</div>`;
+  h.innerHTML = `<div class="card">
+      <div class="seg" style="margin:0 0 8px">${[['day', '하루'], ['week', '주(화~월)'], ['month', '월']].map(([k, l]) => `<button data-rper="${k}" class="${S.rcvPer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="row" style="gap:6px;align-items:center"><button class="btn small ghost" data-rmv="-1">이전</button><input type="date" id="rcvDay" value="${esc(S.rcvDay)}" style="flex:1;min-width:0" /><button class="btn small ghost" data-rmv="1">다음</button>${isToday ? '' : '<button class="btn small ghost" id="rcvToday">오늘</button>'}</div>
+      <div class="seg" style="margin:8px 0 0">${[['all', '생보·손보'], ['life', '생보만'], ['damage', '손보만']].map(([k, l]) => `<button data-rk="${k}" class="${S.rcvKind === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="card"><div class="card-h"><h2>${branch ? '지점 접수' : '우리 팀 접수'}</h2><span class="sub">${esc(rg.label)} · ${all.n}건</span></div>
+      <div class="kpi"><div><b>${won(all.lc)}</b><span>생보 CANP (${all.ln}건)</span></div><div><b>${won(all.lp)}</b><span>생보 보험료</span></div><div><b>${won(all.dp)}</b><span>손보 보험료 (${all.dn}건)</span></div></div>
+      ${branch ? `<div style="margin-top:8px">${groups.map(g => `<div class="row-b" style="padding:5px 0;border-bottom:1px solid var(--line);font-size:14px"><span>${esc(g.t.name)} <span class="muted" style="font-size:12px">${g.sm ? esc(g.sm.name) + ' SM' : ''}</span></span><span style="font-variant-numeric:tabular-nums">${g.s.n ? `${g.s.n}건 · CANP ${won(g.s.lc)}` : '<span class="muted">접수 없음</span>'}</span></div>`).join('')}</div>` : ''}
+      <label class="switch-row" style="margin-top:10px"><span>복사할 때 고객 이름 가리기 (김*수)</span><input type="checkbox" id="rcvMask" ${S.rcvMask ? 'checked' : ''} /><i></i></label>
+      <div class="row" style="gap:6px;margin-top:8px"><button class="btn block" id="rcvCopy">${branch ? '지점 전체 보고 복사' : '우리 팀 보고 복사'}</button><button class="btn ghost" id="rcvPrev">미리보기</button></div>
+      <pre id="rcvText" class="hidden" style="white-space:pre-wrap;font-size:12px;background:var(--soft);border-radius:8px;padding:10px;margin-top:8px;max-height:50vh;overflow:auto">${esc(fullTxt)}</pre></div>
+    ${groups.map(teamCard).join('')}
+    <div class="note">에즈 동기화 기준이에요 (생보·손보, 정상+미결, 접수일 기준). 마지막 동기화 <b>${esc(ago)}</b>. 방금 접수한 건은 다음 동기화 뒤에 보여요.${branch ? '' : ' 우리 팀 보고는 지점장님 화면의 지점 접수 보고에 자동으로 모여요.'}</div>`;
+  h.querySelectorAll('[data-rper]').forEach(b => b.onclick = () => { S.rcvPer = b.dataset.rper; hubRecv(); });
+  h.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => { S.rcvKind = b.dataset.rk; hubRecv(); });
+  h.querySelectorAll('[data-rmv]').forEach(b => b.onclick = () => { const d = new Date(S.rcvDay + 'T00:00:00'), n = +b.dataset.rmv;
+    if (S.rcvPer === 'week') d.setDate(d.getDate() + 7 * n); else if (S.rcvPer === 'month'){ d.setDate(1); d.setMonth(d.getMonth() + n); } else d.setDate(d.getDate() + n);
+    S.rcvDay = iso(d); hubRecv(); });
+  $('rcvDay').onchange = (e) => { if (e.target.value){ S.rcvDay = e.target.value; hubRecv(); } };
+  if ($('rcvToday')) $('rcvToday').onclick = () => { S.rcvDay = iso(new Date()); hubRecv(); };
+  $('rcvMask').onchange = (e) => { S.rcvMask = e.target.checked; hubRecv(); };
+  $('rcvPrev').onclick = () => $('rcvText').classList.toggle('hidden');
+  $('rcvCopy').onclick = () => copyText(fullTxt, `${branch ? '지점' : '우리 팀'} 접수 보고를 복사했어요. 카톡에 붙여넣어 주세요`);
+  h.querySelectorAll('[data-rcp]').forEach(b => b.onclick = () => { const g = groups[+b.dataset.rcp]; copyText([...head, '', teamTxt(g)].join('\n'), `${g.t.name} 접수 보고를 복사했어요`); });
 }
 async function hubFunnel(){
   const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';

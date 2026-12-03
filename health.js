@@ -373,5 +373,48 @@
       return { rows: rowsFromScan(all), pagesFound: found };
     } finally { await kor.terminate(); await eng.terminate(); }
   }
-  root.HEALTH = { parse, analyze, readPdf, kcd, readScanned, gridOf, scanPage, rowsFromScan, generalList, simpleCheck, planAdvice, catOf, COVS };
+  // ── 설계 매니저에게 보낼 병력고지 문구 ──
+  const ym = (d) => d ? String(d).slice(0, 7).replace('-', '.') : '';
+  const ymd = (d) => d ? String(d).slice(0, 10).replace(/-/g, '.') : '';
+  // 분석 결과(일반심사 고지 질병) → 편집할 병력 칸
+  function senderItems(a) {
+    return generalList(a).map(({ g, why }) => {
+      const inp = g.visits.filter(v => /입원/.test(v.type));
+      const inpDays = inp.reduce((s, v) => s + (v.days || 1), 0);
+      const outDays = new Set(g.visits.filter(v => !v.pharmacy && !/입원/.test(v.type)).map(v => v.date)).size;
+      return {
+        name: g.name || '', code: g.codes.join(', '), first: ymd(g.first), last: ymd(g.last),
+        treat: [outDays ? `통원 ${outDays}회` : '', inp.length ? `입원 ${inpDays}일` : '', g.pharmCount ? `약국 ${g.pharmCount}회` : ''].filter(Boolean).join(', '),
+        surgery: g.bigCost5y ? '확인 필요' : '', surgeryName: '', status: '', memo: '', why: why.join(', '),
+      };
+    });
+  }
+  // f: { cust, age, sex, want, base, product, items:[...], simple, extra, sender }
+  function managerText(f) {
+    const L = ['[병력고지 설계 요청]'];
+    const who = [f.cust, f.age, f.sex].map(x => String(x || '').trim()).filter(Boolean).join(' / ');
+    if (who) L.push(`고객: ${who}`);
+    if (f.want) L.push(`가입 희망: ${f.want}`);
+    if (f.product) L.push(`심사 방식: ${f.product}`);
+    if (f.base) L.push(`청약 예정일: ${ymd(f.base)}`);
+    const items = (f.items || []).filter(i => String(i.name || i.code || '').trim());
+    L.push('');
+    if (!items.length) L.push('고지할 병력: 없음');
+    items.forEach((i, n) => {
+      if (n) L.push('');
+      L.push(`${n + 1}. ${String(i.name || '').trim() || '병명 미상'}${i.code ? ` (${i.code})` : ''}`);
+      const when = [i.first ? `최초 ${i.first}` : '', i.last ? `마지막 진료 ${i.last}` : ''].filter(Boolean).join(' / ');
+      if (when) L.push(`- 진료: ${when}`);
+      if (i.treat) L.push(`- 치료: ${i.treat}`);
+      if (i.surgery) L.push(`- 수술: ${i.surgery}${i.surgery === '있음' && i.surgeryName ? ` (${i.surgeryName})` : ''}`);
+      if (i.status) L.push(`- 현재: ${i.status}`);
+      if (i.why) L.push(`- 고지 사유: ${i.why}`);
+      if (i.memo) L.push(`- 메모: ${i.memo}`);
+    });
+    if (f.simple) { L.push(''); L.push(`간편심사 참고: ${f.simple}`); }
+    if (f.extra) { L.push(''); L.push(`문의: ${f.extra}`); }
+    if (f.sender) { L.push(''); L.push(`보낸 사람: ${f.sender}`); }
+    return L.join('\n');
+  }
+  root.HEALTH = { parse, analyze, readPdf, kcd, readScanned, gridOf, scanPage, rowsFromScan, generalList, simpleCheck, planAdvice, catOf, COVS, senderItems, managerText };
 })(typeof window !== 'undefined' ? window : globalThis);
