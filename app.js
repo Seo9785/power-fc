@@ -517,21 +517,36 @@ async function renderMonthPols(rg){
     .eq('recruiter_id', who().id).gte('receipt_date', rg.from).lte('receipt_date', rg.to).order('receipt_date').order('id').limit(500);
   if (!$('monthPols')) return;
   if (error){ box.innerHTML = `<div class="card"><div class="empty">계약 현황을 불러오지 못했어요: ${esc(error.message)}</div></div>`; return; }
-  const L = data || [];
+  const ALL = data || [];
   const kindL = { life: '생보', damage: '손보', auto: '자동차', general: '일반' };
   const ok = (x) => ['정상', '미결'].includes(x.status);
-  const prem = L.filter(ok).reduce((a, x) => a + Number(x.premium || 0), 0);
-  const canp = L.filter(x => ok(x) && x.kind === 'life').reduce((a, x) => a + Number(x.canp || 0), 0);
+  const kinds = [['all', '전체'], ['life', '생보'], ['damage', '손보'], ...(ALL.some(x => !['life', 'damage'].includes(x.kind)) ? [['etc', '기타']] : [])];
+  S.mpKind = kinds.some(([k]) => k === S.mpKind) ? S.mpKind : 'all';
+  S.mpBy = S.mpBy || 'week';
+  const L = ALL.filter(x => S.mpKind === 'all' || (S.mpKind === 'etc' ? !['life', 'damage'].includes(x.kind) : x.kind === S.mpKind));
+  const sum = (list) => ({ n: list.filter(ok).length, prem: list.filter(ok).reduce((a, x) => a + Number(x.premium || 0), 0), canp: list.filter(x => ok(x) && x.kind === 'life').reduce((a, x) => a + Number(x.canp || 0), 0) });
+  const T = sum(L); const showCanp = S.mpKind !== 'damage' && S.mpKind !== 'etc';
   const open = S.monthPolsOpen ?? true;
-  box.innerHTML = `<div class="card" data-nofold><div class="card-h"><h2>${rg.label} 계약 현황 <span class="sub">${L.length}건</span></h2>${L.length ? `<button class="fold-btn" id="mpToggle" type="button">${open ? '접기' : '펼치기'}</button>` : ''}</div>
-    ${L.length ? `<div class="kpi"><div><b>${L.filter(ok).length}</b><span>정상·미결</span></div><div><b>${won(prem)}</b><span>보험료 합계</span></div><div><b>${won(canp)}</b><span>CANP (생보)</span></div></div>
-    <div class="mp-list${open ? '' : ' hidden'}">${L.map(x => { const term = payTerm(x);
-      return `<div class="mp-item${ok(x) ? '' : ' off'}"><div class="row-b"><b>${esc(x.contractor_name || '-')}${x.insured_name && x.insured_name !== x.contractor_name ? ` <span class="muted" style="font-weight:500">/ ${esc(x.insured_name)}</span>` : ''}</b><b style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(x.premium)}원</b></div>
-        <div class="mp-prod">${esc(x.product || '-')}</div>
-        <div class="muted" style="font-size:12px">계약 ${esc((x.contract_date || x.receipt_date || '').slice(2).replace(/-/g, '.'))} · ${esc(kindL[x.kind] || '')} ${esc(x.insurer || '')}${term ? ' · ' + esc(term) : ''}${x.kind === 'life' ? ` · CANP <b style="color:var(--ink)">${won(x.canp)}</b>` : ''}${ok(x) ? '' : ` · <b style="color:var(--bad)">${esc(x.status)}</b>`}</div></div>`; }).join('')}</div>
-    <div class="foot">접수일 기준 · 내가 모집한 계약이에요. 합계는 정상·미결만 셌어요. 납기는 에즈에 없어서 CANP 계산에 쓴 납기(또는 상품명)로 보여 줘요.</div>`
+  const row = (x) => { const term = payTerm(x);
+    return `<div class="mp-item${ok(x) ? '' : ' off'}"><div class="row-b"><b>${esc(x.contractor_name || '-')}${x.insured_name && x.insured_name !== x.contractor_name ? ` <span class="muted" style="font-weight:500">/ ${esc(x.insured_name)}</span>` : ''}</b><b style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(x.premium)}원</b></div>
+      <div class="mp-prod">${esc(x.product || '-')}</div>
+      <div class="muted" style="font-size:12px">계약 ${esc((x.contract_date || x.receipt_date || '').slice(2).replace(/-/g, '.'))} · ${esc(kindL[x.kind] || '')} ${esc(x.insurer || '')}${term ? ' · ' + esc(term) : ''}${x.kind === 'life' ? ` · CANP <b style="color:var(--ink)">${won(x.canp)}</b>` : ''}${ok(x) ? '' : ` · <b style="color:var(--bad)">${esc(x.status)}</b>`}</div></div>`; };
+  let list;
+  if (S.mpBy === 'week'){   // 주차(화~월) 단위로 묶음 — 접수일 기준
+    const W = new Map(); L.forEach(x => { const ws = iso(weekStart(new Date((x.receipt_date || x.contract_date) + 'T00:00:00'))); if (!W.has(ws)) W.set(ws, []); W.get(ws).push(x); });
+    list = [...W.entries()].map(([ws, xs]) => { const st = new Date(ws + 'T00:00:00'), en = addD(st, 6), t = sum(xs);
+      return `<div class="mp-week"><div class="row-b"><b>${esc(weekLabel(st))} <span class="sub">${iso(st).slice(5).replace('-', '.')}–${iso(en).slice(5).replace('-', '.')}</span></b><span class="muted" style="white-space:nowrap">${t.n}건 · ${won(t.prem)}원${showCanp && t.canp ? ' · CANP ' + won(t.canp) : ''}</span></div></div>${xs.map(row).join('')}`; }).join('');
+  } else list = L.map(row).join('');
+  box.innerHTML = `<div class="card" data-nofold><div class="card-h"><h2>${rg.label} 계약 현황 <span class="sub">${L.length}건</span></h2>${ALL.length ? `<button class="fold-btn" id="mpToggle" type="button">${open ? '접기' : '펼치기'}</button>` : ''}</div>
+    ${ALL.length ? `<div class="seg" style="margin-bottom:8px">${kinds.map(([k, l]) => `<button data-mpk="${k}" class="${S.mpKind === k ? 'on' : ''}">${l} ${ALL.filter(x => k === 'all' || (k === 'etc' ? !['life', 'damage'].includes(x.kind) : x.kind === k)).length}</button>`).join('')}</div>
+    <div class="kpi"><div><b>${T.n}</b><span>정상·미결</span></div><div><b>${won(T.prem)}</b><span>보험료 합계</span></div><div><b>${showCanp ? won(T.canp) : '-'}</b><span>CANP (생보)</span></div></div>
+    <div class="${open ? '' : 'hidden'}"><div class="row" style="justify-content:flex-end;margin-top:10px"><div class="seg seg-pill">${[['week', '주차별'], ['day', '날짜순']].map(([k, l]) => `<button data-mpb="${k}" class="${S.mpBy === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="mp-list">${list || '<div class="empty">해당 계약이 없어요.</div>'}</div></div>
+    <div class="foot">접수일 기준 · 내가 모집한 계약이에요. 주차는 화~월이에요. 합계는 정상·미결만 셌어요. 납기는 에즈에 없어서 CANP 계산에 쓴 납기(또는 상품명)로 보여 줘요.</div>`
     : '<div class="empty">이 달 접수된 계약이 없어요.</div>'}</div>`;
   const t = $('mpToggle'); if (t) t.onclick = () => { S.monthPolsOpen = !open; renderMonthPols(rg); };
+  box.querySelectorAll('[data-mpk]').forEach(b => b.onclick = () => { S.mpKind = b.dataset.mpk; renderMonthPols(rg); });
+  box.querySelectorAll('[data-mpb]').forEach(b => b.onclick = () => { S.mpBy = b.dataset.mpb; renderMonthPols(rg); });
 }
 
 /* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
