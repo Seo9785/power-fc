@@ -2967,7 +2967,8 @@ function parseHcRows(grid){
   const norm = (v) => String(v == null ? '' : v).replace(/\s/g, '');
   const hi = grid.findIndex(r => r.some(c => norm(c).includes('증권번호'))); if (hi < 0) return { rows: [], error: "'증권번호' 머리글 줄을 못 찾았어요. 머리글까지 같이 복사해 주세요" };
   const H = grid[hi].map(norm); const col = (f) => H.findIndex(f);
-  const C = { fc: col(h => /FC|모집/.test(h)), app_no: col(h => h.includes('청약서')), policy_no: col(h => h.includes('증권번호')), contract_date: col(h => h.includes('계약일')),
+  const fcExact = col(h => ['모집FC', '모집인', 'FC명', '모집FC명', '설계사명', '모집자'].includes(h));
+  const C = { fc: fcExact >= 0 ? fcExact : col(h => /FC|모집|설계사/.test(h) && !/코드|번호|사번/.test(h)), app_no: col(h => h.includes('청약서')), policy_no: col(h => h.includes('증권번호')), contract_date: col(h => h.includes('계약일')),
     contractor: col(h => h === '계약자' || h === '계약자명'), insured: col(h => h === '피보험자' || h === '피보험자명'),
     c_result: col(h => h.startsWith('계약자') && /모니터링|결과/.test(h)), i_result: col(h => h.startsWith('피보험자') && /모니터링|결과/.test(h)), product: col(h => h.includes('상품')) };
   const g = (r, k) => C[k] >= 0 ? String(r[C[k]] == null ? '' : r[C[k]]).trim() : '';
