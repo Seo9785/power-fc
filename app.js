@@ -3293,7 +3293,7 @@ const parseTiers2 = (txt) => String(txt || '').split(/[\n,]+/).map(l => l.trim()
 const tiersText = (t) => (t || []).map(x => `${x.min / 10000}=${x.pay / 10000}`).join(', ');
 const capsText = (c) => (c || []).map(x => `${x.kw || '기본'}=${x.cap / 10000}`).join(', ');
 const parseCaps = (txt) => String(txt || '').split(/[\n,]+/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.+?)\s*=\s*([\d.]+)$/); return m ? { kw: m[1] === '기본' ? '' : m[1], cap: Number(m[2]) * 10000 } : null; }).filter(Boolean);
-/* 에즈 '제휴사시책공지' 시책표 — 동기화 PC가 새 첨부를 올리면 서버가 읽어 자동 등록 (db/037) */
+/* 에즈 '제휴사시책공지' 시책표 — 동기화 PC가 새 첨부를 올리면 서버가 읽어 자동 등록 (db/039) */
 const EZD_TAG = { parsed: ['자동 등록', 't-ok'], new: ['읽는 중', 't-warn'], manual: ['직접 등록 필요', 't-bad'], error: ['읽기 실패', 't-bad'], skip: ['건너뜀', 't-sub'] };
 function ezDocsCard(docs){
   if (!docs) return '';
@@ -3336,7 +3336,7 @@ async function viewIncAdmin(box){
     Promise.resolve(sb.from('ez_incentive_docs').select('id,category,post_title,posted_at,file_name,file_at,month,storage_path,mime,pages,status,n_items,note').order('file_at', { ascending: false }).limit(60)).catch(() => ({ data: null })),
   ]);
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
-  const ezDocs = ezq && !ezq.error ? (ezq.data || []) : null;   // 037 적용 전이면 카드 안 보임
+  const ezDocs = ezq && !ezq.error ? (ezq.data || []) : null;   // 039 적용 전이면 카드 안 보임
   const ed = S.incEdit || null;
   const c = (ed && ed.config) || {};
   const std = [10, 20, 30, 50, 70, 100];

@@ -1,4 +1,4 @@
--- 037: 에즈 '제휴사시책공지' 시책표(시상안) 자동 수집
+-- 039: 에즈 '제휴사시책공지' 시책표(시상안) 자동 수집
 --  동기화 PC(az.py)가 에즈 게시판의 새 첨부(PDF·그림)를 받아 Storage 'ez-docs' 에 올리고 여기 한 줄씩 남김.
 --  서버 함수(daily-notify, action incentive_parse)가 Claude로 표를 읽어 incentives 에 '자동 등록'(config.auto=true, config.src_doc=이 id).
 --  같은 보험사·종류·기간에 사람이 직접 등록한 시책이 있으면 자동 등록은 넣지 않음(사람이 넣은 것이 우선).
