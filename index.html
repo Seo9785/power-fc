@@ -208,14 +208,15 @@
   .mp-item.off{opacity:.55}
   .mp-week{background:var(--soft);border-radius:10px;padding:8px 10px;margin:10px 0 2px;font-size:13px}
   .mp-prod{font-size:13px;color:var(--text);margin:2px 0 1px}
-  header.top .brand{padding-right:112px;white-space:nowrap}
-  @media (max-width:370px){header.top .brand{letter-spacing:.08em;font-size:9.5px;padding-right:100px}}
-  header.top .top-acts{position:absolute;right:12px;top:12px;z-index:2;display:flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-  header.top .top-acts button{border:0;font-family:inherit;font-size:12.5px;font-weight:700;letter-spacing:-.01em;line-height:1;padding:7px 13px;border-radius:999px;cursor:pointer;transition:background-color .12s,transform .08s,opacity .12s}
-  header.top .ta-menu{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(0,0,0,.18)}
-  header.top .ta-fb{background:transparent;color:rgba(255,255,255,.88)}
-  header.top .top-acts button:active{transform:scale(.95)}
-  header.top .ta-fb:active{background:rgba(255,255,255,.14)}
+  header.top .brand{padding-right:100px;white-space:nowrap}
+  @media (max-width:370px){header.top .brand{letter-spacing:.08em;font-size:9.5px;padding-right:92px}}
+  header.top .top-acts{position:absolute;right:12px;top:12px;z-index:2;display:flex;gap:8px}
+  header.top .ta-btn{border:0;background:none;padding:0;font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;color:#fff}
+  header.top .ta-ic{width:40px;height:40px;border-radius:13px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.24);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:transform .08s,background-color .12s}
+  header.top .ta-menu .ta-ic{background:#fff;border-color:#fff;color:var(--navy);box-shadow:0 2px 8px rgba(0,0,0,.22)}
+  header.top .ta-l{font-size:10px;font-weight:700;letter-spacing:.02em;opacity:.85;line-height:1}
+  header.top .ta-btn:active .ta-ic{transform:scale(.93)}
+  header.top .ta-fb:active .ta-ic{background:rgba(255,255,255,.22)}
   .menu-it small{margin-left:8px;font-size:11px;font-weight:600;color:var(--faint)}
   .menu-h.row-b{display:flex;justify-content:space-between;align-items:center}
   .fav-edit{border:0;background:none;color:var(--navy);font-family:inherit;font-size:12px;font-weight:700;padding:2px 4px;cursor:pointer;letter-spacing:0}
