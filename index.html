@@ -158,6 +158,23 @@
   .mp-item{padding:10px 0;border-bottom:1px solid var(--line2)}
   .mp-item.off{opacity:.55}
   .mp-prod{font-size:13px;color:var(--text);margin:2px 0 1px}
+  header.top .menu-top-btn{right:72px}
+  .fold-btn{border:1px solid var(--line);background:#fff;color:var(--sub);border-radius:999px;font-size:11.5px;font-weight:600;padding:4px 10px;font-family:inherit;cursor:pointer;margin-left:auto;flex:none}
+  .card.fold-abs{position:relative}.card.fold-abs > h2{padding-right:64px}.card.fold-abs > .fold-btn{position:absolute;right:14px;top:14px}
+  .card.folded > :not(.card-h):not(h2):not(.fold-btn){display:none!important}
+  .card.folded > .card-h{margin-bottom:0}.card.folded > h2{margin-bottom:0}
+  .menu-wrap{position:fixed;inset:0;z-index:90;background:rgba(10,18,40,0);transition:background .2s}
+  .menu-wrap.open{background:rgba(10,18,40,.45)}
+  .menu-panel{position:absolute;top:0;bottom:0;left:0;width:min(300px,84vw);background:#fff;overflow:auto;padding:16px 14px calc(24px + env(safe-area-inset-bottom));transform:translateX(-100%);transition:transform .2s ease;box-shadow:8px 0 30px rgba(0,0,0,.15)}
+  .menu-wrap.open .menu-panel{transform:none}
+  .menu-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:16px}
+  .menu-sec{padding:10px 0;border-top:1px solid var(--line2)}
+  .menu-sec:first-of-type{border-top:0}
+  .menu-h{font-size:11.5px;font-weight:700;color:var(--faint);letter-spacing:.04em;margin:0 6px 4px}
+  .menu-it{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 8px;border-radius:10px;font-size:14.5px;font-weight:600;color:var(--ink);font-family:inherit;cursor:pointer}
+  .menu-it:active,.menu-it:hover{background:var(--soft)}
+  .menu-it.on{background:#eef3fd;color:var(--navy)}
+  .menu-copy{margin-top:14px;font-size:11px;color:var(--faint);text-align:center}
   footer.copy{max-width:720px;margin:-76px auto 0;padding:0 14px calc(100px + env(safe-area-inset-bottom));text-align:center;font-size:11px;line-height:1.6;color:var(--sub);opacity:.8}
 </style>
 </head>
