@@ -135,7 +135,8 @@ function mzcClose(force){
 }
 async function mzcPcKey(){
   if (window.PF_DEMO) return '{"demo":1}';
-  const { data } = await sb.from('pc_keys').select('pubkey,updated_at').eq('name', 'meritz').maybeSingle();
+  const { data, error } = await sb.from('pc_keys').select('pubkey,updated_at').eq('name', 'meritz').maybeSingle();
+  if (error) throw new Error(error.message);
   return data?.pubkey || null;
 }
 function mzcDraw(){
@@ -157,7 +158,7 @@ function mzcDraw(){
         <div class="row-b" style="padding:8px 0"><b>내 사번 ${code ? esc(code) : ''}</b>${code ? '<span class="tag t-sub">내 영업지원용</span>' : '<span class="tag red">사번 없음</span>'}</div>
         ${code ? '' : '<div class="muted" style="font-size:12px;color:var(--bad)">내 정보에서 메리츠 사번(9자리)을 먼저 넣어 주세요. 동의서 취급자 코드로 들어가요.</div>'}</div>
       <div class="card muted" style="font-size:13px">다음 화면부터는 고객 화면이에요. 폰을 고객에게 건네면 고객이 동의 항목 10개를 직접 체크하고 서명해요. 끝나면 PC가 동의서를 만들어 이 폰으로 보내요.</div>${copy}</div>`
-      + foot('고객에게 체크·서명 받기', !!code);
+      + foot('고객에게 체크·서명 받기', true);
   } else if (M.step === 'check'){
     h = `<div class="mzc-hero"><button class="mzc-back light" id="mzcBack">이전</button><div class="mzc-brand">POWER BRANCH</div><div class="mzc-h1">${esc(M.name)} 님, 보험 설계 동의</div><div class="mzc-h2">메리츠화재 · 담당 ${esc(S.me?.name || '')} FC</div><span class="mzc-pill light">고객님이 직접 체크하고 서명해 주세요</span></div>
       <div class="mzc-body">
@@ -203,8 +204,12 @@ function mzcBind(d){
       M.name = M.name.trim();
       if (!M.name) return toast('고객 이름을 넣어 주세요');
       if (M.rrn1.length !== 6 || M.rrn2.length !== 7) return toast('주민등록번호 13자리를 넣어 주세요');
-      next.disabled = true; const key = await mzcPcKey(); next.disabled = false;
-      if (!key) return toast('동의서를 만들 PC가 아직 연결 안 됐어요. 총무님께 알려 주세요');
+      if (!S.me?.meritz_no) return toast('내 정보에서 메리츠 사번(9자리)을 먼저 넣어 주세요');
+      next.disabled = true; next.textContent = '확인 중…';
+      let key = null;
+      try { key = await mzcPcKey(); } catch (e) { toast('확인하지 못했어요: ' + (e.message || e)); }
+      next.disabled = false; next.textContent = '고객에게 체크·서명 받기';
+      if (!key) return toast('동의서를 만들 PC가 아직 연결 안 됐어요. PC에서 요청 처리 프로그램을 켜 주세요');
       M.pcKey = key; M.step = 'check'; mzcDraw();
     };
   } else if (M.step === 'check'){
