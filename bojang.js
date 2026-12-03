@@ -289,6 +289,105 @@
   }
 
 
+  // ── 가입제안서 PDF → 신규 계약 1건 (보험사마다 양식이 달라서, 줄마다 '담보 이름 + 가입금액'을 찾아 9가지 칸에 맞춤) ──
+  function proposalLines(pages) {
+    const out = [];
+    pages.forEach((items, pi) => {
+      const rows = {};
+      items.forEach(t => { const k = Math.round(t.y / 3); (rows[k] = rows[k] || []).push(t); });
+      Object.keys(rows).map(Number).sort((a, b) => a - b).forEach(k => {
+        const segs = []; let cur = null;
+        rows[k].sort((a, b) => a.x - b.x).forEach(t => {
+          const w = t.w || String(t.str).length * 7;
+          if (cur && t.x - cur.end < 6) { cur.s += t.str; cur.end = t.x + w; } else { cur = { x: t.x, s: String(t.str), end: t.x + w }; segs.push(cur); }
+        });
+        segs.forEach(sg => { sg.s = sg.s.replace(/\s+/g, ' ').trim(); });
+        out.push({ page: pi, segs: segs.filter(sg => sg.s) });
+      });
+    });
+    return out;
+  }
+  const AMT_RE = /^[\d,.]+[억천만원\d,.\s]*$/;
+  function amtMan(t, unitMan) {   // '1,000만원' '1억원' '1만2천원' '2,000'(만원 표) → 만원
+    const s = String(t).replace(/\s/g, ''); if (!/\d/.test(s) || !AMT_RE.test(s) || /^\d{8}$/.test(s)) return null;
+    if (/억|만|천/.test(s)) {
+      let v = 0; const e = s.match(/([\d,.]+)억/), c = s.match(/([\d,.]+)천(?!원)/), m = s.match(/([\d,.]+)만/), ch = s.match(/만([\d,.]+)천원/);
+      const n = (x) => Number(String(x).replace(/,/g, ''));
+      if (e) v += n(e[1]) * 10000; if (m) v += n(m[1]); if (c && !m && /천만/.test(s)) v += n(c[1]) * 1000; if (ch) v += n(ch[1]) / 10;
+      if (!v && /^[\d,]+천원$/.test(s)) v = n(s.replace(/천원/, '')) / 10;
+      return v || null;
+    }
+    const v = Number(s.replace(/[,원]/g, '')); if (!isFinite(v)) return null;
+    return unitMan ? v : v / 10000;
+  }
+  function covOfProposal(name) {   // 담보 이름 → [칸, 'a'|'b'] (없으면 null)
+    const n = String(name).replace(/\s/g, '').replace(/\[[^\]]*\]/g, '').replace(/\(유사암제외\)|\(소액암제외\)/g, '');
+    if (/납입면제|납입지원|보험료|배상책임|대물|대인/.test(n)) return null;
+    if (/유사암|소액암|기타피부|갑상선암진단|제자리암/.test(n) && /진단/.test(n)) return ['note', '유사암'];
+    if (/표적항암/.test(n)) return ['cancerSurg', 'b'];
+    if (/암/.test(n) && /수술/.test(n) && !/유사암/.test(n)) return ['cancerSurg', 'a'];
+    if (/암/.test(n) && /입원/.test(n) && !/요양병원암|4일|특정유사암|유사암\)|중환자|상급|종합병원/.test(n)) return ['cancerHosp', 'a'];
+    if (/암/.test(n) && /통원/.test(n) && !/상급|대형|종합병원/.test(n)) return ['cancerHosp', 'b'];
+    if (/암/.test(n) && /진단/.test(n) && !/재진단|고액|특정암|생활|중증|주요/.test(n)) return ['cancer', 'a'];
+    if (/뇌혈관질환/.test(n) && /진단/.test(n)) return ['brain', 'a'];
+    if (/허혈성심장질환/.test(n) && /진단/.test(n)) return ['heart', 'a'];
+    if (/실손|의료비/.test(n)) return ['silbi', 'a'];
+    if (/1-5종수술|1~5종수술|종수술/.test(n)) { const k = (n.match(/\((\d)종\)/) || [])[1]; return k === '1' ? ['surg', 'a'] : k === '5' ? ['surg', 'b'] : null; }
+    if (/^(질병)?입원(특약|일당)|질병입원일당|입원특약\(1일이상/.test(n) && !/상해|재해|중환자|상급|종합병원|4일|간병/.test(n)) return ['hosp', 'a'];
+    if (/교통사고처리|벌금|변호사/.test(n)) return ['driver', /벌금/.test(n) ? '벌금' : /변호사/.test(n) ? '변호사' : '처리지원금'];
+    if (/(일반|질병)사망/.test(n) && !/상해|재해/.test(n)) return ['death', 'a'];
+    return null;
+  }
+  function parseProposal(pages, today) {
+    const L = proposalLines(pages), all = L.map(l => l.segs.map(s => s.s).join(' ')).join('\n');
+    const insM = all.match(/([가-힣A-Za-z]+(?:생명|화재해상|화재|손해)보험)\s*\(주\)|([가-힣A-Za-z]+(?:생명|화재해상|화재|손해)보험)주식회사/) || all.match(/([가-힣A-Za-z]+(?:생명|화재|손해))/);
+    const insRaw = insM ? (insM[1] || insM[2] || insM[0]) : '';
+    const ins = insName(insRaw), kind = /생명|라이프/.test(insRaw) ? 'life' : 'damage';
+    const prodLine = all.split('\n').find(t => /보험/.test(t) && /무배당|\(무\)|무\)/.test(t) && t.length < 90 && !/특약|담보|납입면제/.test(t));
+    const prodM = all.match(/보험상품명\s+(.+)/);
+    const full = (prodLine || (prodM ? prodM[1] : '')).replace(/^.*?와함께하는/, '').replace(/\s+/g, ' ').trim();
+    const nameM = all.match(/(?:주피보험자|피보험자|계약자)\s*:?\s*([가-힣]{2,4})\s*[(（]/) || all.match(/([가-힣]{2,4})\s*님을\s*위한/);
+    const unitMan = /\(만원\)/.test(all);
+    const premM = all.match(/(?:보장보험료\s*합계|합계)\s*([\d,]+)\s*원?/) || all.match(/1회\s*보험료\s*([\d,]+)원/) || all.match(/보험료\s*([\d,]+)원\s*\(매월\)/);
+    const termM = all.match(/(\d+)년납/) || all.match(/최초계약\s*(\d+)년/) || all.match(/납입기간\s*(\d+)년/);
+    const cov = {}, notes = [], seen = new Set(), rows = [];
+    let pending = null, done = false;
+    L.forEach(l => {   // 첫 번째 담보 표만 (합계 줄에서 끝. 뒤쪽 보장 설명·환급금 표는 안 읽음)
+      if (done) return;
+      if (rows.length && l.segs.some(sg => /^(보장)?보험료\s*합계$|^합계$/.test(sg.s))) { done = true; return; }
+      const segs = l.segs.filter(s => !(s.x < 46 && /^\d+$/.test(s.s)));   // 맨 앞 순번 빼기
+      const nameSeg = segs.find(s => s.x < 300 && /[가-힣]/.test(s.s));
+      const nums = segs.filter(s => s.x >= 300 && amtMan(s.s, unitMan) != null);
+      if (nameSeg && !nums.length) { pending = /특약|담보|진단|수술|입원|통원|사망|치료|\]/.test(nameSeg.s) ? nameSeg.s : null; return; }
+      const nm = nameSeg ? nameSeg.s : pending; pending = null;
+      if (!nm || !nums.length) return;
+      if (/합계|보험료|가입금액|보험가입금액/.test(nm) && !/특약|담보|\]/.test(nm)) return;
+      const key = nm.replace(/\s/g, '');
+      if (seen.has(key)) return; seen.add(key);
+      rows.push({ name: nm, amt: amtMan(nums[0].s, unitMan), premium: nums[1] ? Number(String(nums[1].s).replace(/[^\d]/g, '')) : null });
+    });
+    const add = (k, s, v) => { cov[k] = cov[k] || {}; cov[k][s] = String((Number(cov[k][s]) || 0) + v); };
+    const drv = {};
+    rows.forEach(r => {
+      const m = covOfProposal(r.name); if (!m || !r.amt) return;
+      const [k, s] = m;
+      if (k === 'note') { notes.push(`유사암 ${fmt(r.amt)}`); return; }
+      if (['death', 'surg', 'hosp'].includes(k) && kind !== 'life') return;   // 일반사망·수술·입원은 생보만
+      if (k === 'silbi') { cov.silbi = { a: silbiGen(today) }; return; }
+      if (k === 'driver') { drv[s] = (drv[s] || 0) + r.amt; return; }
+      add(k, s, r.amt);
+    });
+    if (Object.keys(drv).length) cov.driver = { a: Object.entries(drv).map(([k, v]) => `${k} ${fmt(v)}`).join(', ') };
+    const used = rows.filter(r => covOfProposal(r.name));
+    const extra = rows.filter(r => !covOfProposal(r.name) && r.amt && !/납입면제|납입지원/.test(r.name)).sort((a, b) => b.amt - a.amt).slice(0, 2)
+      .map(r => `${r.name.replace(/\[[^\]]*\]|\(갱신형\)|무배당|최초계약|특약/g, '').trim()} ${fmt(r.amt)}`);
+    if (!Object.keys(cov).length && extra.length) notes.push(...extra);
+    const renew = /갱신형/.test(full), partRenew = !renew && rows.some(r => /갱신/.test(r.name));
+    return { name: nameM ? nameM[1] : '', rows, used: used.length,
+      contract: { side: 'new', keep: true, ins, kind, product: productType(full) , full, start: today || '', renew, paidUp: false, cov,
+        premium: premM ? premM[1].replace(/,/g, '') : '', term: termM ? termM[1] + '년납' : '', note: [...notes, renew ? '갱신형' : partRenew ? '일부 특약 갱신형' : ''].filter(Boolean).join(', ') } };
+  }
+
   // 메리츠 보장분석(공용 PC가 읽은 결과)을 앱 계약 형식으로. cov 값이 '3000'처럼 문자열이면 {a}로, 운전자 '10000만'은 '1억'으로
   function fromMeritz(j) {
     const cu = j['고객'] || j.customer || {}, list = j['계약'] || j.contracts || [];
@@ -314,5 +413,5 @@
   const colTitle = (c) => [c.ins || '', c.product || ''].filter(Boolean).join('\n');
   const signed = (n) => (n > 0 ? '+ ' : n < 0 ? '- ' : '') + won(Math.abs(n));
 
-  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, parseReport, insName, silbiGen, diagnose, BENCH, fromMeritz };
+  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, parseReport, insName, silbiGen, diagnose, BENCH, fromMeritz, parseProposal, amtMan };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2136,11 +2136,11 @@ function renderBojang(){
   else if (B.tab === 'diag') body = olds.length ? `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjDiagImg" style="flex:1">이미지로 저장·공유</button></div><div id="bjDiag">${bjDiagHtml(cu)}</div>` : '<div class="empty">기존 계약을 먼저 넣어 주세요 (리포트 PDF로 채우면 바로 돼요)</div>';
   else {
     const list = B.tab === 'old' ? olds : news;
-    body = (B.tab === 'old' ? bjImportHtml() : '') + (B.tab === 'new' ? `<div class="exp-note" style="margin:0 0 10px">기존 계약 중 <b>유지</b>로 고른 ${olds.filter(c => c.keep !== false).length}건은 신규 보장분석표에 자동으로 들어가요. 여기에는 새로 제안할 계약만 넣어 주세요.</div>` : '')
+    body = (B.tab === 'old' ? bjImportHtml() : '') + (B.tab === 'new' ? bjKeepHtml(olds) + bjPropHtml() + (news.length ? `<div style="font-weight:700;font-size:14px;margin:14px 0 8px">새로 제안하는 계약 ${news.length}건</div>` : '') : '')
       + (list.map((c, i) => bjContractHtml(c, i)).join('') || `<div class="empty">${B.tab === 'old' ? '고객이 지금 가진 계약을 추가해 주세요' : '제안할 계약을 추가해 주세요'}</div>`)
       + `<button class="btn ghost block" id="bjAdd">${B.tab === 'old' ? '기존 계약 추가' : '신규 계약 추가'}</button>`;
   }
-  box.innerHTML = `<div class="card"><div class="row-b" style="margin-bottom:10px"><h2 style="margin:0">보장분석 · ${esc(cu.name)} 님</h2><button class="btn small ghost" id="bjBack">목록</button></div>
+  box.innerHTML = `<div class="card"><div class="row-b" style="margin-bottom:10px"><h2 style="margin:0">보장분석 · ${esc(cu.name)} 님</h2><div style="display:flex;gap:6px">${cu.contracts.length ? '<button class="btn small ghost" id="bjXlsTop">엑셀로 받기</button>' : ''}<button class="btn small ghost" id="bjBack">목록</button></div></div>
     <div class="seg" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button data-bjtab="${k}" class="${B.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div id="bjBody">${body}</div></div>`;
   $('bjBack').onclick = () => { B.cur = null; renderBojang(); };
@@ -2199,7 +2199,10 @@ function bjBind(box, cu){
   const imp = $('bjRepGo'); if (imp) { imp.onclick = () => bjImportReport(cu); $('bjRepFile').onchange = () => bjImportReport(cu); }
   const img = $('bjImg'); if (img) img.onclick = () => bjExportImage(cu);
   const dimg = $('bjDiagImg'); if (dimg) dimg.onclick = () => bjSnap(bjDiagHtml(cu, true), `보장진단_${cu.name}_${iso(new Date())}.png`, dimg, 720);
-  const xl = $('bjXls'); if (xl) xl.onclick = () => bjExportExcel(cu);
+  const xl = $('bjXls'); if (xl) xl.onclick = () => bjExportExcel(cu, xl);
+  const xt = $('bjXlsTop'); if (xt) xt.onclick = () => bjExportExcel(cu, xt);
+  box.querySelectorAll('[data-bjkeepall]').forEach(el => el.onclick = () => { cu.contracts.forEach(c => { if (c.side === 'old') c.keep = el.dataset.bjkeepall === '1'; }); bjSave(); renderBojang(); });
+  const pg = $('bjPropGo'); if (pg) { pg.onclick = () => bjImportProposal(cu); $('bjPropFile').onchange = () => bjImportProposal(cu); }
   box.querySelectorAll('[data-bjtab2]').forEach(b => b.onclick = () => { B.tab = b.dataset.bjtab2; renderBojang(); });
 }
 function bjImportHtml(){
@@ -2210,19 +2213,62 @@ function bjImportHtml(){
     <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">PDF 암호 (걸려 있으면)</label><input id="bjRepPw" type="password" autocomplete="off" /></div><button class="btn" id="bjRepGo" style="margin-bottom:2px">읽기</button></div>
     <div id="bjRepOut" class="muted" style="font-size:12px;margin-top:6px"></div></div>`;
 }
+function bjKeepHtml(olds){   // 신규 설계: 기존 계약 중 유지/해지 고르기
+  if (!olds.length) return '<div class="exp-note" style="margin:0 0 10px">기존 계약이 없어요. 기존 계약 탭에서 먼저 넣으면 여기서 유지·해지를 고를 수 있어요.</div>';
+  const keep = olds.filter(c => c.keep !== false);
+  return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px">
+    <div class="row-b" style="margin-bottom:6px"><b style="font-size:14px">기존 계약 정리</b><span class="muted" style="font-size:12px">유지 ${keep.length} · 해지 ${olds.length - keep.length} · 유지 보험료 월 ${won(keep.reduce((s, c) => s + BOJANG.premOf(c), 0))}원</span></div>
+    <div style="display:flex;gap:6px;margin-bottom:6px"><button class="btn small ghost" data-bjkeepall="1">모두 유지</button><button class="btn small ghost" data-bjkeepall="0">모두 해지</button></div>
+    ${olds.map(c => { const sum = BOJANG.ITEMS.map(x => { const t = (x.life && c.kind !== 'life') ? '' : BOJANG.cellText(x, (c.cov || {})[x.k]); return t ? `${x.short || x.label} ${t}` : ''; }).filter(Boolean).slice(0, 3).join(' · ');
+      return `<div class="row-b" style="padding:8px 0;border-top:1px solid var(--line2);gap:8px;${c.keep === false ? 'opacity:.55' : ''}"><div style="min-width:0"><b style="font-size:13.5px">${esc(c.ins || '')}</b> <span class="muted" style="font-size:12.5px">${esc(c.product || '')}</span>
+        <div class="muted" style="font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.paidUp ? '납입 끝남' : '월 ' + won(BOJANG.premOf(c)) + '원'}${sum ? ' · ' + esc(sum) : ''}</div></div>
+        <div class="seg" style="flex:none;margin:0"><button data-bjkeep="${c.id}" data-v="1" class="${c.keep !== false ? 'on' : ''}">유지</button><button data-bjkeep="${c.id}" data-v="0" class="${c.keep === false ? 'on' : ''}">해지</button></div></div>`; }).join('')}
+  </div>`;
+}
+function bjPropHtml(){
+  return `<div style="background:var(--soft);border-radius:12px;padding:12px;margin-bottom:12px">
+    <b style="font-size:14px">가입제안서 PDF로 신규 계약 넣기</b>
+    <div class="muted" style="font-size:12px;margin-top:4px">새로 설계한 <b>가입제안서</b> PDF를 올리면 보험사 · 보험료 · 담보가 보장분석표 칸에 맞춰 들어가고, 전후 비교에 바로 반영돼요. 여러 개를 한 번에 골라도 돼요. 파일은 이 기기 안에서만 읽어요.</div>
+    <label style="margin:8px 0 4px">가입제안서 PDF</label><input id="bjPropFile" type="file" accept="application/pdf" multiple />
+    <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">PDF 암호 (걸려 있으면)</label><input id="bjPropPw" type="password" autocomplete="off" /></div><button class="btn" id="bjPropGo" style="margin-bottom:2px">읽기</button></div>
+    <div id="bjPropOut" class="muted" style="font-size:12px;margin-top:6px"></div></div>`;
+}
+async function bjImportProposal(cu){
+  const files = [...($('bjPropFile').files || [])], out = $('bjPropOut'); if (!files.length) return toast('가입제안서 PDF를 골라 주세요');
+  out.textContent = '읽는 중… (처음엔 몇 초 걸려요)';
+  const msgs = [], today = iso(new Date());
+  for (const f of files) {
+    try {
+      const pages = await bjReadPdf(f, $('bjPropPw').value);
+      const r = BOJANG.parseProposal(pages, today), c = r.contract;
+      if (!r.rows.length) { msgs.push(`${esc(f.name)}: 담보 표를 찾지 못했어요. 신규 계약 추가로 직접 넣어 주세요.`); continue; }
+      const same = cu.contracts.find(x => x.side === 'new' && x.full && x.full === c.full && x.premium === c.premium);
+      if (same) { msgs.push(`${esc(c.ins)} ${esc(c.product)}: 이미 넣은 제안서예요`); continue; }
+      cu.contracts.push({ id: bjId(), ...c });
+      const filled = BOJANG.ITEMS.filter(x => BOJANG.cellText(x, (c.cov || {})[x.k]) && !(x.life && c.kind !== 'life')).map(x => x.short || x.label);
+      msgs.push(`<b>${esc(c.ins)} ${esc(c.product)}</b> 월 ${won(c.premium)}원 · 담보 ${r.rows.length}개 중 주요보장 ${filled.length ? esc(filled.join(', ')) : '없음'}`
+        + (r.name && r.name !== cu.name ? ` <span style="color:var(--warn)">(제안서 피보험자: ${esc(r.name)})</span>` : ''));
+    } catch (e) { msgs.push(`${esc(f.name)}: ${e.code === 'NEED_PW' ? '암호가 걸려 있어요. 암호를 넣고 다시 읽어 주세요.' : e.code === 'BAD_PW' ? '암호가 맞지 않아요.' : '읽기 실패 ' + esc(e.message)}`); }
+  }
+  bjSave(); renderBojang();
+  const o = $('bjPropOut'); if (o) o.innerHTML = msgs.join('<br>') + '<br>금액이 다르면 아래 계약을 눌러 고쳐 주세요. <b>전후 비교</b> 탭에서 바로 확인할 수 있어요.';
+}
+async function bjReadPdf(f, pw){   // PDF 글자 읽기 — 폰(브라우저) 안에서만
+  if (!window.pdfjsLib){ await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
+  if (!window.PDFLibDec) {   // 암호 풀 수 있는 pdf-lib(포크) — 글자 깨짐 보정용
+    const prev = window.PDFLib; try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; }
+    try { await loadScript('https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.min.js'); window.PDFLibDec = window.PDFLib; } catch (_) {}
+    if (prev) window.PDFLib = prev; else { try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; } }
+  }
+  const buf = new Uint8Array(await f.arrayBuffer());
+  return HEALTH.readPdf(buf, pdfjsLib, null, window.PDFLibDec, pw || '');
+}
 async function bjImportReport(cu){
   const f = ($('bjRepFile').files || [])[0], out = $('bjRepOut'); if (!f) return toast('리포트 PDF를 골라 주세요');
   const pw = $('bjRepPw').value || '';
   out.textContent = '읽는 중… (처음엔 몇 초 걸려요)';
   try {
-    if (!window.pdfjsLib){ await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
-    if (!window.PDFLibDec) {   // 암호 풀 수 있는 pdf-lib(포크) — 글자 깨짐 보정용
-      const prev = window.PDFLib; try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; }
-      try { await loadScript('https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.min.js'); window.PDFLibDec = window.PDFLib; } catch (_) {}
-      if (prev) window.PDFLib = prev; else { try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; } }
-    }
-    const buf = new Uint8Array(await f.arrayBuffer());
-    const pages = await HEALTH.readPdf(buf, pdfjsLib, null, window.PDFLibDec, pw);
+    const pages = await bjReadPdf(f, pw);
     const r = BOJANG.parseReport(pages);
     if (!r.cols) { out.textContent = '보험 분석 리포트 형식이 아니에요. "상품별 주요 정상 보장" 표가 있는 리포트인지 확인해 주세요.'; return; }
     const olds = cu.contracts.filter(c => c.side === 'old');
@@ -2392,8 +2438,8 @@ async function bjExportImage(cu){
   } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
   b.disabled = false; b.textContent = '이미지로 저장·공유';
 }
-async function bjExportExcel(cu){
-  const b = $('bjXls'); b.disabled = true; b.textContent = '만드는 중…';
+async function bjExportExcel(cu, b){
+  b = b || $('bjXls'); const label = b.textContent; b.disabled = true; b.textContent = '만드는 중…';
   try {
     if (!window.ExcelJS) await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
     const r = BOJANG.build(cu), wb = new ExcelJS.Workbook();
@@ -2425,7 +2471,7 @@ async function bjExportExcel(cu){
     const buf = await wb.xlsx.writeBuffer();
     await bjDeliver(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `보장분석_${cu.name}_${iso(new Date())}.xlsx`);
   } catch (e) { toast('엑셀 만들기 실패: ' + e.message); }
-  b.disabled = false; b.textContent = '엑셀로 받기';
+  b.disabled = false; b.textContent = label;
 }
 
 /* 보험금 청구 접수 관리 */
