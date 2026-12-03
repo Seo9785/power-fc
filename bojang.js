@@ -293,6 +293,10 @@
   function fromMeritz(j) {
     const cu = j['고객'] || j.customer || {}, list = j['계약'] || j.contracts || [];
     const wonText = (t) => String(t || '').replace(/(\d+(?:\.\d+)?)만/g, (_, n) => fmt(Number(n))).replace(/\s*·\s*/g, ', ');
+    const tidy = (n) => String(n || '').replace(/^\s*\/\s*/, '').split(/\s+\/\s+/).map(x => x.trim()
+      .replace(/종수술 등록금액 질병 (\S+)·재해 \S+\(1종\/5종 구분 정보 없음[^)]*\)/, '종수술 $1(1종/5종 구분 없음)')
+      .replace(/암입원은 4일 이상 일당이 섞일 수 있음\(메리츠 기준\)/, '암입원 4일 이상 일당 포함될 수 있음')
+      .replace(/\(질병사망 없음\)/, '')).filter(Boolean).join(', ');
     const contracts = list.map(c => {
       const cov = {};
       Object.entries(c.cov || {}).forEach(([k, v]) => { const o = (v && typeof v === 'object') ? { ...v } : { a: String(v) }; if (k === 'driver') o.a = wonText(o.a); cov[k] = o; });
@@ -300,7 +304,7 @@
       const renew = !!c.renew || /갱신/.test(c.full || '');
       const base = productType(c.full || c.product) !== '보험' ? productType(c.full || c.product) : (c.product ? c.product + '보험' : '보험');
       return { side: 'old', keep: true, ins: insName(c.ins), kind: c.kind, product: base.replace(/\(갱신\)$/, '') + (renew ? '(갱신)' : ''), full: c.full || '', start: c.start || '', end: c.end || '', renew, paidUp: !!c.paidUp, cov,
-        premium: String(c.premium == null ? '' : c.premium), term: c.term || '', note: [c.note, renew ? '갱신형' : ''].filter(Boolean).join(', ') };
+        premium: String(c.premium == null ? '' : c.premium), term: c.term || '', note: [tidy(c.note), renew ? '갱신형' : ''].filter(Boolean).join(', ') };
     });
     return { name: cu.name || '', birth: cu.birth || '', gender: cu.gender || '', contracts, source: 'meritz' };
   }
