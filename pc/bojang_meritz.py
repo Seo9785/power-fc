@@ -75,7 +75,8 @@ SRCH_JS = """() => { try {
   let v = s.cusSrchRslInfCoVoLst, list = null;
   if (Array.isArray(v)) list = v;
   else if (v && typeof v === 'object') {
-    if ('cusNm' in v) list = [v];
+    if (!Object.keys(v).length) list = [];   // 빈 상자 = 검색 결과 0명 (공용코드 동의 없음)
+    else if ('cusNm' in v) list = [v];
     else {
       const inner = Object.values(v).find(x => Array.isArray(x));
       if (inner) list = inner;
