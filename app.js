@@ -2139,7 +2139,7 @@ function renderBojang(){
   else if (B.tab === 'diag') body = olds.length ? `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjDiagImg" style="flex:1">이미지로 저장·공유</button></div><div id="bjDiag">${bjDiagHtml(cu)}</div>` : '<div class="empty">기존 계약을 먼저 넣어 주세요</div>';
   else {
     const list = B.tab === 'old' ? olds : news;
-    body = (B.tab === 'new' ? bjKeepHtml(olds) + bjPropHtml() + (news.length ? `<div style="font-weight:700;font-size:14px;margin:14px 0 8px">새로 제안하는 계약 ${news.length}건</div>` : '') : '')
+    body = (B.tab === 'old' ? bjMzHtml(cu) : '') + (B.tab === 'new' ? bjKeepHtml(olds) + bjPropHtml() + (news.length ? `<div style="font-weight:700;font-size:14px;margin:14px 0 8px">새로 제안하는 계약 ${news.length}건</div>` : '') : '')
       + (list.map((c, i) => bjContractHtml(c, i)).join('') || `<div class="empty">${B.tab === 'old' ? '고객이 지금 가진 계약을 추가해 주세요' : '제안할 계약을 추가해 주세요'}</div>`)
       + `<button class="btn ghost block" id="bjAdd">${B.tab === 'old' ? '기존 계약 추가' : '신규 계약 추가'}</button>`;
   }
@@ -2187,6 +2187,7 @@ function bjContractHtml(c, i){
     <datalist id="bjProd">${BJ_PRODUCTS.map(p => `<option value="${p}">`).join('')}</datalist></div>`;
 }
 function bjBind(box, cu){
+  bjMzBind(box, cu);
   const B = bjLoad(); const find = (id) => cu.contracts.find(c => c.id === id);
   const set = (el) => {
     const c = find(el.dataset.bjc); if (!c) return; const path = el.dataset.bjf.split('.');
@@ -2258,6 +2259,96 @@ async function bjReadPdf(f, pw){   // PDF 글자 읽기 — 폰(브라우저) �
   }
   const buf = new Uint8Array(await f.arrayBuffer());
   return HEALTH.readPdf(buf, pdfjsLib, null, window.PDFLibDec, pw || '');
+}
+/* 메리츠 보장분석으로 기존 계약 채우기 — 메리츠 공용 코드로 로그인된 PC가 읽어 이 폰으로만 열리게 잠가 보냄 (db/041)
+   이름·생년월일은 PC 공개키로 잠가 보내고, 결과는 이 폰에서 풀어 바로 넣음. 서버에는 남지 않음 */
+const BJMZ_IN = 'powerfc-bojang-q-v1', BJMZ_OUT = 'powerfc-bojang-v1';
+function bjMzHtml(cu){
+  const p = cu.mz, st = (S.bjMzSt || {})[p?.id] || {};
+  const busy = p && !['fail', 'no_consent', 'gone'].includes(st.status);
+  const until = cu.mzUntil ? `<div class="muted" style="font-size:12px;margin-top:6px">메리츠 동의 <b style="color:var(--text)">${esc(cu.mzUntil.replace(/-/g, '.'))}</b>까지 · ${esc(String(cu.mzAt || '').slice(5, 16).replace('T', ' ').replace('-', '.'))} 읽음</div>` : '';
+  const msg = !p ? '' : st.status === 'no_consent' ? '메리츠 동의가 없거나 끝났어요. 도구 탭 \'메리츠 동의서\'로 먼저 동의를 받아 주세요.'
+    : st.status === 'fail' ? '못 읽었어요: ' + esc(st.msg || '알 수 없음') : st.status === 'gone' ? '시간이 지나 요청이 사라졌어요. 다시 눌러 주세요.'
+    : st.status === 'working' ? '메리츠 보장분석을 읽는 중이에요 (보통 1~2분)' : `PC에 요청했어요${st.ahead ? ' · 앞에 ' + st.ahead + '건' : ''}. 이 화면을 열어 두면 자동으로 채워져요.`;
+  return `<div style="background:var(--soft);border-radius:12px;padding:12px;margin-bottom:12px">
+    <b style="font-size:14px">메리츠 보장분석으로 채우기</b>
+    <div class="muted" style="font-size:12px;margin-top:4px">메리츠 동의가 들어간 고객이면, 지점 PC가 메리츠 보장분석을 읽어 계약별 보장을 자동으로 넣어요. 고객 정보는 암호화해서 PC로만 가고 서버에는 남지 않아요.</div>
+    <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">생년월일 6자리</label><input id="bjMzBirth" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="예: 900101" value="${esc(cu.birth6 || '')}"${busy ? ' disabled' : ''} /></div><button class="btn" id="bjMzGo" style="margin-bottom:2px"${busy ? ' disabled' : ''}>${busy ? '읽는 중' : cu.mzUntil ? '다시 불러오기' : '불러오기'}</button></div>
+    ${msg ? `<div id="bjMzSt" style="font-size:12.5px;margin-top:8px;color:${['fail', 'no_consent'].includes(st.status) ? 'var(--bad)' : 'var(--accent)'};font-weight:600">${msg}</div>` : ''}${until}</div>`;
+}
+function bjMzBind(box, cu){
+  const go = $('bjMzGo'); if (go) go.onclick = () => bjMzRequest(cu, go);
+  if (cu.mz) bjMzPoll(cu);
+}
+async function bjMzRequest(cu, btn){
+  const birth = ($('bjMzBirth').value || '').replace(/\D/g, '');
+  if (birth.length !== 6) return toast('생년월일 6자리를 넣어 주세요 (예: 900101)');
+  if (!SEAL.ok()) return toast('이 브라우저는 암호화를 지원하지 않아요. 크롬·사파리 최신 버전으로 열어 주세요');
+  btn.disabled = true;
+  try {
+    const pc = await mzcPcKey();
+    if (!pc) throw new Error('메리츠 PC가 아직 연결 안 됐어요. 총무님께 알려 주세요');
+    const id = crypto.randomUUID(), mine = await SEAL.newKey();
+    if (!window.PF_DEMO){
+      const sealed = await SEAL.seal(pc, id, { name: cu.name, birth, fcCode: S.me?.meritz_no || '', fcName: S.me?.name || '' }, BJMZ_IN);
+      const { error } = await sb.from('bojang_requests').insert({ id, sealed, pubkey: mine.pub });
+      if (error) throw new Error(error.message);
+    }
+    await SEAL.idb('keys').set(id, mine.priv);
+    cu.birth6 = birth; cu.mz = { id, at: new Date().toISOString() }; (S.bjMzSt = S.bjMzSt || {})[id] = { status: 'wait' };
+    bjSave(); renderBojang();
+  } catch (e) { btn.disabled = false; toast(e.message || String(e)); }
+}
+async function bjMzPoll(cu){
+  clearTimeout(S.bjMzT);
+  const p = cu.mz; if (!p) return;
+  const st = (S.bjMzSt = S.bjMzSt || {})[p.id] || {};
+  if (['fail', 'no_consent', 'gone'].includes(st.status)) return;
+  const still = () => bjCur() === cu && bjLoad().tab === 'old' && $('bjMzGo');
+  let changed = false, result = null;
+  try {
+    if (window.PF_DEMO){
+      const age = Date.now() - new Date(p.at).getTime();
+      if (age > 6000) result = bjMzDemo(cu); else if (age > 2500 && st.status !== 'working'){ S.bjMzSt[p.id] = { status: 'working' }; changed = true; }
+    } else {
+      const { data, error } = await sb.from('bojang_requests').select('status,msg').eq('id', p.id).maybeSingle();
+      if (!error){
+        if (!data){ S.bjMzSt[p.id] = { status: 'gone' }; changed = true; }
+        else if (data.status === 'done'){
+          const r = await sb.from('bojang_requests').select('payload').eq('id', p.id).single();
+          const priv = await SEAL.idb('keys').get(p.id);
+          if (!priv) { S.bjMzSt[p.id] = { status: 'fail', msg: '이 폰의 열쇠가 없어요. 다시 눌러 주세요' }; changed = true; }
+          else { result = JSON.parse(new TextDecoder().decode(await SEAL.open(priv, p.id, r.data.payload, BJMZ_OUT))); await sb.from('bojang_requests').delete().eq('id', p.id); }
+        } else {
+          let ahead = st.ahead; if (data.status === 'wait'){ const a = await sb.rpc('bojang_ahead', { p_id: p.id }); ahead = a.data || 0; }
+          if (st.status !== data.status || st.ahead !== ahead){ S.bjMzSt[p.id] = { status: data.status, msg: data.msg, ahead }; changed = true; }
+          if (['fail', 'no_consent'].includes(data.status)) sb.from('bojang_requests').delete().eq('id', p.id).then(() => {});
+        }
+      }
+    }
+  } catch (e) { S.bjMzSt[p.id] = { status: 'fail', msg: '결과를 열지 못했어요' }; changed = true; }
+  if (result){
+    const m = BOJANG.fromMeritz(result);
+    const olds = cu.contracts.filter(c => c.side === 'old');
+    if (olds.length && !confirm(`${cu.name} 님 기존 계약 ${olds.length}건을 메리츠 보장분석 ${m.contracts.length}건으로 바꿀까요?\n취소를 누르면 지금 계약 뒤에 추가해요.`)) {}
+    else cu.contracts = cu.contracts.filter(c => c.side !== 'old');
+    m.contracts.forEach(c => cu.contracts.push({ id: bjId(), ...c }));
+    if (m.birth) cu.birth = m.birth; if (m.gender) cu.gender = m.gender;
+    cu.mzUntil = String(result['동의만료'] || '').slice(0, 10); cu.mzAt = new Date().toISOString();
+    try { await SEAL.idb('keys').del(p.id); } catch (_) {}
+    cu.mz = null; bjSave(); toast(`메리츠 보장분석에서 계약 ${m.contracts.length}건을 넣었어요`);
+    if (bjCur() === cu) renderBojang(); return;
+  }
+  if (changed && still()) return renderBojang();
+  if (still()) S.bjMzT = setTimeout(() => bjMzPoll(cu), 4000);
+}
+/* 체험 모드: 지어낸 계약 3건 */
+function bjMzDemo(cu){
+  const d = new Date(); d.setDate(d.getDate() + 80);
+  return { '고객': { name: cu.name, birth: '1990.01.01', gender: '남' }, '동의만료': iso(d), '계약': [
+    { ins: '삼성생명', kind: 'life', product: '종신', full: '(무)체험 종신보험', start: '2016.05.10', end: '2090.05.10', renew: false, paidUp: false, premium: 98000, term: '20년납', cov: { death: '10000', surg: { b: '20' }, hosp: '2' }, note: '' },
+    { ins: '현대해상', kind: 'damage', product: '실비', full: '무배당 체험 실손의료비보험', start: '2018.03.02', end: '2033.03.02', renew: true, paidUp: false, premium: 21000, term: '15년납', cov: { silbi: { a: '3세대' } }, note: '' },
+    { ins: '메리츠화재', kind: 'damage', product: '건강', full: '(무) 체험 건강보험', start: '2021.11.20', end: '2101.11.20', renew: false, paidUp: false, premium: 53000, term: '20년납', cov: { cancer: '3000', cancerSurg: { a: '500', b: '2000' }, brain: '1000', heart: '1000' }, note: '' }] };
 }
 /* 보장 진단 — 상담 자리에서 고객에게 보여 주는 화면 */
 function bjDiagHtml(cu, forImage){
