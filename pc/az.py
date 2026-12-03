@@ -22,6 +22,7 @@
   python az.py 유지        # (스케줄러가 실행) 에즈 화면을 한 번 열어 30분 자동 로그아웃을 막음
   python az.py 자동        # (스케줄러가 실행) 묻지 않고 동기화. 로그인이 풀렸으면 운영자·총무 폰으로 알림만 보내고 끝
   python az.py 상태        # 로그인 상태와 최근 자동 실행 기록 보기
+  python az.py 해피콜      # '해피콜' 폴더에 넣은 미완료 리스트만 지금 올리기 (동기화 때도 자동으로 올라감)
 
 지키는 것: 읽기만 한다(저장·전송·삭제 단추는 누르지 않음) / 아이디·비밀번호는 환경변수에서만 읽고
 어디에도 출력하지 않음(길이만 확인) / 결과는 out/ 폴더에만 저장(.gitignore) / 화면 출력은 가린 이름만.
@@ -1152,6 +1153,7 @@ def cmd_sync(save, ask=False, add_new=False):
     log(f"동기화 {'완료' if ok_push else '실패'}: 에즈 {len(rows)}줄")
     if ok_push is False:
         notify("error", "앱으로 보내기 실패 — out\\pf_error.txt 확인")
+    run_happycall()
     try:   # '환산율표' 폴더에 새 PDF 가 있으면 같이 올림
         import canp_rates
         if hasattr(canp_rates, "auto_upload"):
@@ -1175,6 +1177,22 @@ def cmd_sync(save, ask=False, add_new=False):
         say("✋ " + str(e))
 
 
+
+
+def run_happycall():
+    """'해피콜' 폴더에 넣은 미완료 리스트 → 앱 (동기화 때 같이)"""
+    def both(m):
+        say(m); log(m)
+    try:
+        try:
+            import openpyxl  # noqa
+        except ImportError:
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "openpyxl"], capture_output=True)
+        import powerfc_sync
+        if hasattr(powerfc_sync, "happycall_folder"):
+            powerfc_sync.happycall_folder(OUT, both)
+    except Exception as e:
+        both(f"⚠️ 해피콜 파일 올리기 실패: {str(e)[:200]}")
 
 
 def push_powerfc(headers, rows):
@@ -1404,6 +1422,8 @@ def main():
         cmd_schedule(False)
     elif cmd == "상태":
         cmd_status()
+    elif cmd == "해피콜":   # '해피콜' 폴더 파일만 지금 올리기 (에즈 로그인 불필요)
+        run_happycall()
     elif cmd == "끄기":
         kill_chrome(); say("크롬을 껐어요.")
     else:

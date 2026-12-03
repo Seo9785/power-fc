@@ -203,3 +203,130 @@ def push(headers, rows, products=None, match_product=None):
         top = sorted(unknown.items(), key=lambda x: -x[1])[:15]
         say("   앱에 가입 안 했거나 이름이 달라 연결 못 한 모집인: " + ", ".join(f"{k}({v})" for k, v in top))
         say("   → 그 FC가 가입하면 다음 동기화 때 자동으로 연결돼요. 이름이 다르면 팀원 관리에서 '에즈 이름'을 맞춰 주세요.")
+
+
+# ---------------------------------------------------------------- 해피콜·모니터링 미완료 리스트 (폴더에 넣으면 동기화 때 같이 올림)
+HC_DIR = HERE / "해피콜"
+INSURER_NAMES = ["미래에셋생명", "신한라이프", "흥국생명", "삼성생명", "한화생명", "교보생명", "KB라이프", "iM라이프", "메트라이프", "DB생명",
+                 "ABL생명", "동양생명", "라이나생명", "NH농협생명", "처브라이프", "BNP파리바카디프", "푸본현대생명", "하나생명", "KDB생명", "AIA생명",
+                 "IBK연금보험", "메리츠화재", "KB손해보험", "한화손해보험", "DB손해보험", "현대해상", "흥국화재", "삼성화재", "라이나손보", "NH농협손보",
+                 "하나손해보험", "롯데손해보험", "MG손해보험", "AIG손해보험"]
+INSURER_ALIAS = {"미래에셋": "미래에셋생명", "메리츠": "메리츠화재", "KB손보": "KB손해보험", "한화손보": "한화손해보험", "DB손보": "DB손해보험",
+                 "푸본현대": "푸본현대생명", "현대해상": "현대해상", "흥국화재": "흥국화재", "삼성화재": "삼성화재", "라이나": "라이나생명", "농협생명": "NH농협생명", "신한": "신한라이프"}
+HC_DEADLINE_DAYS = int(os.environ.get("AZ_HC_DAYS", "7"))      # 마감 기본값: 올린 날 + 7일 18시 (파일에 보완기한이 있으면 그 날 18시)
+
+
+def insurer_from_name(fname):
+    n = re.sub(r"\s", "", fname)
+    for name in sorted(INSURER_NAMES, key=len, reverse=True):
+        if name in n:
+            return name
+    for k, v in INSURER_ALIAS.items():
+        if k in n:
+            return v
+    return None
+
+
+def read_grid(path):
+    """엑셀(xlsx)·CSV → 칸 목록. xls(옛 형식)는 엑셀에서 xlsx 로 다시 저장해야 읽힘"""
+    suf = path.suffix.lower()
+    if suf in (".csv", ".txt", ".tsv"):
+        raw = path.read_bytes()
+        for enc in ("utf-8-sig", "cp949"):
+            try:
+                t = raw.decode(enc); break
+            except UnicodeDecodeError:
+                continue
+        return [l.split("\t" if "\t" in l else ",") for l in t.splitlines()]
+    if suf == ".xlsx":
+        import warnings
+        from openpyxl import load_workbook
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            wb = load_workbook(path, data_only=True)   # read_only 는 크기 정보 없는 파일(보험사 전산 다운로드)을 빈 표로 읽음
+        ws = wb.worksheets[0]
+        out = []
+        for r in ws.iter_rows(values_only=True):
+            out.append(["" if c is None else (c.strftime("%Y-%m-%d") if hasattr(c, "strftime") else str(c)) for c in r])
+        return out
+    raise RuntimeError(f"{suf} 파일은 못 읽어요 — 엑셀에서 '다른 이름으로 저장 → Excel 통합 문서(.xlsx)'로 저장해 주세요")
+
+
+def parse_hc(grid):
+    """앱(parseHcRows)과 같은 규칙 + 'FC코드' 칸은 이름 칸으로 안 봄 + 보완기한"""
+    norm = lambda v: re.sub(r"\s", "", "" if v is None else str(v))
+    hi = next((i for i, r in enumerate(grid) if any("증권번호" in norm(c) for c in r)), -1)
+    if hi < 0:
+        raise RuntimeError("'증권번호' 머리글 줄을 못 찾았어요")
+    H = [norm(h) for h in grid[hi]]
+    def col(f):
+        return next((i for i, h in enumerate(H) if f(h)), -1)
+    fc = col(lambda h: h in ("모집FC", "모집인", "FC명", "모집FC명", "설계사명", "모집자"))
+    if fc < 0:
+        fc = col(lambda h: re.search(r"FC|모집|설계사", h) and not re.search(r"코드|번호|사번", h))
+    C = {"fc_name": fc, "app_no": col(lambda h: "청약서" in h), "policy_no": col(lambda h: "증권번호" in h),
+         "contract_date": col(lambda h: "계약일" in h), "contractor": col(lambda h: h in ("계약자", "계약자명")),
+         "insured": col(lambda h: h in ("피보험자", "피보험자명")),
+         "c_result": col(lambda h: h.startswith("계약자") and re.search(r"모니터링|결과", h)),
+         "i_result": col(lambda h: h.startswith("피보험자") and re.search(r"모니터링|결과", h)),
+         "product": col(lambda h: "상품명" in h) if col(lambda h: "상품명" in h) >= 0 else col(lambda h: "상품" in h and "코드" not in h),
+         "due": col(lambda h: "보완기한" in h or "마감" in h)}
+    def g(r, k):
+        i = C[k]
+        return str(r[i]).strip() if 0 <= i < len(r) and r[i] is not None else ""
+    def d(v):
+        m = re.search(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})", v)
+        return f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}" if m else ""
+    rows, dues = [], []
+    for r in grid[hi + 1:]:
+        pno = re.sub(r"\s", "", g(r, "policy_no"))
+        if not pno:
+            continue
+        rows.append({"fc_name": g(r, "fc_name"), "app_no": g(r, "app_no"), "policy_no": pno, "contract_date": d(g(r, "contract_date")),
+                     "contractor": g(r, "contractor"), "insured": g(r, "insured"), "c_result": g(r, "c_result"),
+                     "i_result": g(r, "i_result"), "product": g(r, "product")})
+        if d(g(r, "due")):
+            dues.append(d(g(r, "due")))
+    return rows, (min(dues) if dues else None)
+
+
+def happycall_folder(out_dir=OUT, log=say, push=True):
+    """'해피콜' 폴더의 새 파일 → 앱에 올리고(지난 리스트에서 빠진 건 '확인 끝') FC·SM 폰 알림 → '올림\\날짜' 로 옮김"""
+    HC_DIR.mkdir(exist_ok=True)
+    files = sorted([f for f in HC_DIR.iterdir() if f.is_file() and f.suffix.lower() in (".xlsx", ".xls", ".csv", ".txt", ".tsv")
+                    and not f.name.startswith("~$")])
+    if not files:
+        return 0
+    token = login()
+    done_dir = HC_DIR / "올림" / datetime.date.today().isoformat()
+    n_ok = 0
+    for f in files:
+        try:
+            ins = insurer_from_name(f.stem)
+            if not ins:
+                log(f"✋ [해피콜] {f.name}: 파일 이름에 보험사 이름을 넣어 주세요 (예: 미래에셋생명_1203.xlsx) — 건너뜀"); continue
+            rows, due = parse_hc(read_grid(f))
+            if not rows:
+                log(f"✋ [해피콜] {f.name}: 증권번호가 있는 줄이 없어요 — 건너뜀"); continue
+            day = datetime.date.fromisoformat(due) if due else datetime.date.today() + datetime.timedelta(days=HC_DEADLINE_DAYS)
+            deadline = f"{day.isoformat()}T18:00:00+09:00"
+            r = http("POST", "/rest/v1/rpc/happycall_upload", {"p_insurer": ins, "p_deadline": deadline, "p_memo": None, "p_rows": rows}, token=token)
+            msg = f"✅ [해피콜] {ins} {r['rows']}건 올림 · 새로 {r['new']} · 계속 {r['kept']} · 확인 끝 {r['cleared']} · 마감 {day:%m/%d} 18시"
+            if r.get("unmatched"):
+                msg += f" · FC 못 찾음 {len(r['unmatched'])}건"
+            if push:
+                try:
+                    p = http("POST", "/functions/v1/daily-notify", {"action": "push_happycall", "insurer": ins}, token=token)
+                    msg += f" · 알림 FC {p.get('fc', 0)}명·SM {p.get('sm', 0)}명"
+                except Exception as e:
+                    msg += f" · 알림 실패 {str(e)[:80]}"
+            log(msg)
+            done_dir.mkdir(parents=True, exist_ok=True)
+            target = done_dir / f.name
+            if target.exists():
+                target = done_dir / f"{f.stem}_{datetime.datetime.now():%H%M%S}{f.suffix}"
+            f.replace(target)
+            n_ok += 1
+        except Exception as e:
+            log(f"❌ [해피콜] {f.name}: {str(e)[:200]}")
+    return n_ok

@@ -15,7 +15,7 @@ if errorlevel 1 (
 echo.
 echo [1/4] 필요한 프로그램 설치 중... (1~2분)
 python -m pip install --upgrade pip >nul 2>nul
-python -m pip install playwright pdfplumber
+python -m pip install playwright pdfplumber openpyxl
 echo.
 echo [2/4] 에즈 아이디와 '모집인' 칸 이름 입력 (한 번만)
 python az.py 설정
