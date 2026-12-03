@@ -103,9 +103,11 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
                 if not M.close_windows(page, lambda w, k=key: k in w, key):
                     raise RuntimeError("이전 동의 창을 못 닫음")
             M.find(page, "#mf_wfmQuickBar_icn01").first.click()
+            # 취급자 줄 칸은 id에 wq_uuid_NNNN이 붙는다. 같은 창의 연락처 칸(…divContent_Edit00, 비활성)과
+            # 고객명 칸(…Tab00_…_Edit01)도 _Edit00/_Edit01로 끝나므로 wq_uuid로 가려낸다.
             # 예전에 닫힌 동의 창 조각이 숨은 채 남아 있을 수 있어, id 조각이 아니라
             # 보이는 취급자 칸이 실제로 생겼는지로 창이 열렸는지 판단한다.
-            code = _wait(lambda: M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible"), 30)
+            code = _wait(lambda: M.find(page, f"[id*='{AG}'][id*='wq_uuid'][id$='_Edit00']:visible"), 30)
             if not code:
                 raise RuntimeError("동의 창이 안 열림(취급자 칸 없음)")
             time.sleep(1.5)
@@ -113,32 +115,32 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
             # 클릭이 안 들어가므로 짧게 여러 번 시도하고, 끝내 안 되면 focus로 넣는다.
             for _ in range(6):
                 try:
-                    M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible").first.click(timeout=3000)
+                    M.find(page, f"[id*='{AG}'][id*='wq_uuid'][id$='_Edit00']:visible").first.click(timeout=3000)
                     break
                 except Exception:
                     time.sleep(1)
             else:
                 try:
-                    M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible").first.focus(timeout=3000)
+                    M.find(page, f"[id*='{AG}'][id*='wq_uuid'][id$='_Edit00']:visible").first.focus(timeout=3000)
                 except Exception:
                     raise RuntimeError("취급자 칸을 누를 수 없음")
             if not str(fc_code or "").strip():
                 raise RuntimeError("요청에 FC 메리츠 사번이 비어 있음")
             page.keyboard.press("Control+a")
             page.keyboard.type(str(fc_code), delay=30)
-            ed0 = M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible")
+            ed0 = M.find(page, f"[id*='{AG}'][id*='wq_uuid'][id$='_Edit00']:visible")
             if ed0 and _norm(ed0.first.input_value()) != _norm(fc_code):
                 # 키 입력이 다른 곳으로 갔으면 칸에 직접 넣는다.
-                ed0.first.fill(str(fc_code))
+                ed0.first.fill(str(fc_code), timeout=3000)
             page.keyboard.press("Tab")
             # 숨은 예전 창 조각의 빈 이름 칸을 읽지 않도록 보이는 칸만 본다.
             def fc_name_now():
-                e = M.find(page, f"[id*='{AG}'][id$='_Edit01']:visible")
+                e = M.find(page, f"[id*='{AG}'][id*='wq_uuid'][id$='_Edit01']:visible")
                 return _norm(e.first.input_value()) if e else None
             got = _wait(fc_name_now, 6)
             if not got:
                 # Tab으로 조회가 안 되는 창이면 코드 칸에서 Enter로 조회한다.
-                ed0 = M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible")
+                ed0 = M.find(page, f"[id*='{AG}'][id*='wq_uuid'][id$='_Edit00']:visible")
                 if ed0:
                     ed0.first.focus(); page.keyboard.press("Enter")
                 got = _wait(fc_name_now, 10)
@@ -147,8 +149,8 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
                     page.screenshot(path=os.path.join(HERE, "out", "fail_chuigeupja.png"))
                 except Exception:
                     pass
-                e0 = M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible")
-                e1 = M.find(page, f"[id*='{AG}'][id$='_Edit01']:visible")
+                e0 = M.find(page, f"[id*='{AG}'][id*='wq_uuid'][id$='_Edit00']:visible")
+                e1 = M.find(page, f"[id*='{AG}'][id*='wq_uuid'][id$='_Edit01']:visible")
                 diag = "코드칸 %d개 값'%s' / 이름칸 %d개" % (
                     e0.count() if e0 else 0, e0.first.input_value() if e0 else "",
                     e1.count() if e1 else 0)
