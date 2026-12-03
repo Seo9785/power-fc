@@ -240,8 +240,9 @@ function renderShell(){
   $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
-  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><button class="fb-top" id="fbTop" type="button">의견</button></header><div id="view"></div>`;
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><button class="fb-top menu-top-btn" id="menuTop" type="button">메뉴</button><button class="fb-top" id="fbTop" type="button">의견</button></header><div id="view"></div>`;
   $('fbTop').onclick = () => fbSheet(screenLabel());
+  $('menuTop').onclick = openMenu;
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
   if (S.tab === 'canp' && !isBranch() && S.me.can_sync && S.me.grade !== 'SM') return viewHub();   // 총무
   if (['manage', 'canp', 'team', 'branch'].includes(S.tab) && !(S.tab === 'canp' && !isBranch())){   // 예전 주소(?tab=manage)·알림 링크도 새 탭으로
@@ -264,6 +265,71 @@ function renderShell(){
     mo = new MutationObserver(done); mo.observe(v, { childList: true, subtree: true }); done();
     tm = setTimeout(() => release(v), 4000);
   }, true);
+})();
+
+/* 상단 '메뉴' — 탭별 목차를 한눈에 보고 바로 들어가기. 항목: [이름, 바꿀 화면 상태, 값, 찾아갈 곳] */
+function menuItems(){
+  const T = (tab, label, items) => ({ tab, label, items });
+  const hv = (l, v, a) => [l, 'homeView', v, a], wv = (l, v, a) => [l, 'workView', v, a], rv = (l, v) => [l, 'rankView', v];
+  const out = [
+    T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
+    T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
+    T('tools', '도구', [['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
+    T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('ASM', 'asm'), rv('진급경쟁전', 'promo'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]),
+  ];
+  const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
+  if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
+  out.push(T('more', '내 정보', [['내 정보', null, null]]));
+  return out;
+}
+function openMenu(){
+  if ($('menuWrap')) return;
+  const G = menuItems();
+  const isOn = (g, it) => g.tab === S.tab && it[1] && !it[3] && S[it[1]] === it[2];
+  const d = document.createElement('div'); d.id = 'menuWrap'; d.className = 'menu-wrap';
+  d.innerHTML = `<nav class="menu-panel" role="dialog" aria-label="전체 메뉴"><div class="menu-top"><b>전체 메뉴</b><button class="btn small ghost" id="menuX">닫기</button></div>
+    ${G.map(g => `<div class="menu-sec"><div class="menu-h">${esc(g.label)}</div>${g.items.map((it, i) => `<button class="menu-it${isOn(g, it) ? ' on' : ''}" data-mt="${g.tab}" data-mi="${i}">${esc(it[0])}</button>`).join('')}</div>`).join('')}
+    <div class="menu-copy">© 2026 서정원. All rights reserved.</div></nav>`;
+  document.body.appendChild(d); document.documentElement.style.overflow = 'hidden';
+  requestAnimationFrame(() => d.classList.add('open'));
+  const close = () => { d.classList.remove('open'); document.documentElement.style.overflow = ''; setTimeout(() => d.remove(), 200); };
+  d.onclick = (e) => { if (e.target === d) close(); };
+  $('menuX').onclick = close;
+  d.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => {
+    const g = G.find(x => x.tab === b.dataset.mt), it = g.items[+b.dataset.mi];
+    close(); if (it[1]) S[it[1]] = it[2];
+    if (g.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel();
+    S.tab = g.tab; renderShell(); scrollTo(0, 0);
+    if (it[3]){ const t0 = Date.now(); const seek = () => { const el = document.querySelector(it[3]);
+      if (el && (el.offsetHeight || el.tagName === 'INPUT')){ const c = el.closest('.card') || el; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); if (el.tagName === 'INPUT') setTimeout(() => el.focus({ preventScroll: true }), 300); }
+      else if (Date.now() - t0 < 5000) setTimeout(seek, 120); }; setTimeout(seek, 60); }
+  });
+}
+
+/* 긴 카드 접기·펼치기 — 제목이 있는 카드에 '접기' 버튼. 접은 상태는 이 폰에 기억 */
+const FOLD_KEY = 'pf_folds';
+const foldGet = () => { try { return JSON.parse(lsGet(FOLD_KEY) || '{}'); } catch (_) { return {}; } };
+function foldKeyOf(card){ const h = card.querySelector(':scope > .card-h h2, :scope > h2'); if (!h) return null; const t = (h.childNodes[0]?.textContent || h.textContent).replace(/[\d,.%·()/\-–:]+/g, '').replace(/\s+/g, ' ').trim(); return t ? S.tab + '|' + t : null; }
+function enhanceFolds(root){
+  const F = foldGet();
+  root.querySelectorAll('.card').forEach(card => {
+    if (card.dataset.fold || card.dataset.nofold != null) return;
+    const head = card.querySelector(':scope > .card-h') || card.querySelector(':scope > h2'); if (!head) return;
+    const key = foldKeyOf(card); if (!key) return;
+    const folded = !!F[key];
+    if (!folded && card.offsetHeight < 280) return;   // 짧은 카드는 그대로
+    card.dataset.fold = '1';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'fold-btn'; b.textContent = folded ? '펼치기' : '접기';
+    if (head.classList.contains('card-h')) head.appendChild(b); else { card.classList.add('fold-abs'); card.appendChild(b); }
+    if (folded) card.classList.add('folded');
+    b.onclick = (e) => { e.stopPropagation(); const on = !card.classList.contains('folded'); card.classList.toggle('folded', on); b.textContent = on ? '펼치기' : '접기';
+      const f = foldGet(); if (on) f[key] = 1; else delete f[key]; lsSet(FOLD_KEY, JSON.stringify(f)); };
+  });
+}
+(function(){
+  let pend = false;
+  new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; const v = $('view'); if (v) enhanceFolds(v); }); })
+    .observe(document.getElementById('app'), { childList: true, subtree: true });
 })();
 
 /* 동기화가 멈추면 총무·지점장·운영자에게 경고 (에즈는 매일 인증번호가 필요해서 완전 자동이 안 됨) */
@@ -397,6 +463,7 @@ async function viewHome(){
       ${kpi([[mine[i].cnt, '건수'], [won(mine[i].cmip), 'CMIP'], [won(mine[i].canp), 'CANP']])}${exNote(i)}
       ${i === 1 ? tgtLine : ''}
       <div class="foot">지점 CANP 순위 <b>${rankOf(rows[i])}</b>${S.withExp ? ' <span class="sub">(실제 계약 기준)</span>' : ''}</div></div>`).join('') + `
+    <div id="monthPols"></div>
 
     <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2>${pnav('conv')}</div><div class="sub" style="margin:-6px 0 6px">두 달 CANP 1,550만 달성</div>
       ${kpi([[pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)], [won(conv.cmip), 'CMIP (참고)'],
@@ -420,10 +487,39 @@ async function viewHome(){
     <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2>${pnav('year')}</div>
       ${kpi([[mine[3].cnt, '건수'], [won(mine[3].cmip), 'CMIP'], [won(mine[3].canp), 'CANP']])}${exNote(3)}</div>
     <div class="note">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일). 예상 계약은 나만 보이고 랭킹·시상 집계에는 들어가지 않아요.<br>마지막 동기화 <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt(); renderConvYear(+ranges[2].from.slice(0, 4));
+  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt(); renderConvYear(+ranges[2].from.slice(0, 4)); renderMonthPols(ranges[1]);
   v.querySelectorAll('[data-pn]').forEach(b => b.onclick = () => { const k = b.dataset.pn; O[k] = Math.min(0, (O[k] || 0) + Number(b.dataset.d)); viewHome(); });
   v.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { O[b.dataset.pr] = 0; viewHome(); });
   const pm = $('pnMonth'); if (pm) pm.onchange = () => { if (!pm.value) return; const [y, m] = pm.value.split('-').map(Number), n = new Date(); O.month = Math.min(0, (y - n.getFullYear()) * 12 + (m - 1 - n.getMonth())); viewHome(); };
+}
+
+/* 실적 › 그달 계약 현황 (접수일 기준, 내가 모집한 계약) — 계약일 · 계약자/피보험자 · 상품명 · 납기 · 보험료 · CANP(생보) */
+function payTerm(x){
+  const pick = (t) => { const m = String(t || '').match(/(\d+\s*년\s*납(?:이상|이하|미만)?|\d+\s*세\s*납|전기납|일시납|종신납)/); return m ? m[1].replace(/\s/g, '') : ''; };
+  const fromNote = (x.canp_note || '').split(' · ').map(pick).find(Boolean);
+  return fromNote || pick(x.product) || '';
+}
+async function renderMonthPols(rg){
+  const box = $('monthPols'); if (!box) return;
+  const { data, error } = await sb.from('policies').select('id,kind,insurer,product,premium,canp,canp_note,contract_date,receipt_date,status,contractor_name,insured_name')
+    .eq('recruiter_id', who().id).gte('receipt_date', rg.from).lte('receipt_date', rg.to).order('receipt_date').order('id').limit(500);
+  if (!$('monthPols')) return;
+  if (error){ box.innerHTML = `<div class="card"><div class="empty">계약 현황을 불러오지 못했어요: ${esc(error.message)}</div></div>`; return; }
+  const L = data || [];
+  const kindL = { life: '생보', damage: '손보', auto: '자동차', general: '일반' };
+  const ok = (x) => ['정상', '미결'].includes(x.status);
+  const prem = L.filter(ok).reduce((a, x) => a + Number(x.premium || 0), 0);
+  const canp = L.filter(x => ok(x) && x.kind === 'life').reduce((a, x) => a + Number(x.canp || 0), 0);
+  const open = S.monthPolsOpen ?? true;
+  box.innerHTML = `<div class="card" data-nofold><div class="card-h"><h2>${rg.label} 계약 현황 <span class="sub">${L.length}건</span></h2>${L.length ? `<button class="fold-btn" id="mpToggle" type="button">${open ? '접기' : '펼치기'}</button>` : ''}</div>
+    ${L.length ? `<div class="kpi"><div><b>${L.filter(ok).length}</b><span>정상·미결</span></div><div><b>${won(prem)}</b><span>보험료 합계</span></div><div><b>${won(canp)}</b><span>CANP (생보)</span></div></div>
+    <div class="mp-list${open ? '' : ' hidden'}">${L.map(x => { const term = payTerm(x);
+      return `<div class="mp-item${ok(x) ? '' : ' off'}"><div class="row-b"><b>${esc(x.contractor_name || '-')}${x.insured_name && x.insured_name !== x.contractor_name ? ` <span class="muted" style="font-weight:500">/ ${esc(x.insured_name)}</span>` : ''}</b><b style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(x.premium)}원</b></div>
+        <div class="mp-prod">${esc(x.product || '-')}</div>
+        <div class="muted" style="font-size:12px">계약 ${esc((x.contract_date || x.receipt_date || '').slice(2).replace(/-/g, '.'))} · ${esc(kindL[x.kind] || '')} ${esc(x.insurer || '')}${term ? ' · ' + esc(term) : ''}${x.kind === 'life' ? ` · CANP <b style="color:var(--ink)">${won(x.canp)}</b>` : ''}${ok(x) ? '' : ` · <b style="color:var(--bad)">${esc(x.status)}</b>`}</div></div>`; }).join('')}</div>
+    <div class="foot">접수일 기준 · 내가 모집한 계약이에요. 합계는 정상·미결만 셌어요. 납기는 에즈에 없어서 CANP 계산에 쓴 납기(또는 상품명)로 보여 줘요.</div>`
+    : '<div class="empty">이 달 접수된 계약이 없어요.</div>'}</div>`;
+  const t = $('mpToggle'); if (t) t.onclick = () => { S.monthPolsOpen = !open; renderMonthPols(rg); };
 }
 
 /* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
