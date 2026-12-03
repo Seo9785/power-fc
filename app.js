@@ -1998,7 +1998,8 @@ function renderHealth(res){
     <div style="display:flex;gap:8px;align-items:end;margin-top:8px"><div style="flex:1"><label>기준일 (청약 예정일)</label><input id="hbBase" type="date" value="${base}" /></div></div>
     <label>건강e음 PDF (캠스캐너 스캔본·캡처 사진도 돼요)</label><input id="hbFile" type="file" accept="application/pdf,image/*" />
     <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label>PDF 암호 — 고객 생년월일 8자리 (예: 19850421)</label><input id="hbPw" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="원본 PDF면 입력" /></div><button class="btn" id="hbGo" style="margin-bottom:2px">읽기</button></div>
-    <div id="hbOut">${res ? healthHtml(res) : ''}</div></div>`;
+    <div id="hbOut">${res ? healthHtml(res) : ''}</div></div>
+    <div class="card" id="hbSend"></div>`;
   $('hbBase').onchange = (e) => { S.healthBase = e.target.value; if (S.healthRows) renderHealth(HEALTH.analyze(S.healthRows, S.healthBase)); };
   const go = async () => {
     const f = $('hbFile').files[0]; if (!f) return toast('PDF 파일을 먼저 골라 주세요');
@@ -2055,6 +2056,74 @@ function renderHealth(res){
   $('hbPw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   const pb = $('hbPrint'); if (pb) pb.onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('팝업을 허용해 주세요'); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>고지사항 정리</title><style>body{font-family:-apple-system,'Malgun Gothic',sans-serif;padding:24px;font-size:13px} table{border-collapse:collapse;width:100%;margin:6px 0 14px} td,th{border:1px solid #bbb;padding:5px;text-align:left} th{background:#f1f3f6} .noprint{margin-bottom:12px} @media print{.noprint{display:none}}</style></head><body><button class="noprint" onclick="print()">PDF로 저장 / 인쇄</button>${S.healthRes ? healthHtml(S.healthRes, true) : ''}</body></html>`); w.document.close(); };
   document.querySelectorAll('[data-hbtab]').forEach(b => b.onclick = () => { S.hbTab = b.dataset.hbtab; renderHealth(S.healthRes); });
+  renderHbSend();
+}
+/* 설계 매니저에게 병력고지 보내기 — 입력은 이 화면에서만 쓰고 저장하지 않음 (새로고침하면 사라짐) */
+const HB_STATUS = ['', '완치', '치료 중', '투약 중', '경과 관찰'];
+const HB_SURG = ['', '없음', '있음', '확인 필요'];
+const HB_PRODUCT = ['', '일반심사', '간편심사', '일반·간편 둘 다 비교'];
+function hbSendState(){
+  if (!S.hbSend) S.hbSend = { cust: '', age: '', sex: '', want: '', product: '', items: [], simple: '', extra: '', withSimple: true, fromRes: null };
+  return S.hbSend;
+}
+function hbSenderName(){ if (!S.me) return ''; const team = (S.teams || []).find(t => t.id === S.me.team_id)?.name || ''; return `${S.me.name} ${S.me.grade || ''}${team ? ' (' + team + ')' : ''}`.trim(); }
+function hbSendForm(){
+  const F = hbSendState(), a = S.healthRes;
+  let simple = '';
+  if (a && F.withSimple) {
+    const sc = HEALTH.simpleCheck(a), ok = sc.types.find(t => t.status === 'ok'), ck = sc.types.find(t => t.status === 'check');
+    simple = ok ? `${ok.label} 가입 가능 (건강e음 기준)` : ck ? `${ck.label} 확인 필요 (수술·추가검사 소견 확인)` : '3·N·5 모두 어려움 (건강e음 기준)';
+  }
+  return { ...F, base: (a && a.base) || S.healthBase || '', simple, sender: hbSenderName() };
+}
+function hbItemHtml(i, n){
+  const opt = (list, v) => list.map(x => `<option value="${esc(x)}"${x === v ? ' selected' : ''}>${x || '선택'}</option>`).join('');
+  return `<div class="hb-item" style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px">
+    <div class="row-b"><b>병력 ${n + 1}</b><button class="btn small ghost" data-hbdel="${n}" type="button">삭제</button></div>
+    ${i.why ? `<div class="muted" style="font-size:12px;margin-top:2px">고지 사유: ${esc(i.why)}</div>` : ''}
+    <div style="display:flex;gap:8px"><div style="flex:2"><label>병명</label><input data-hbf="name" data-n="${n}" value="${esc(i.name)}" placeholder="예: 고혈압" /></div><div style="flex:1"><label>질병코드</label><input data-hbf="code" data-n="${n}" value="${esc(i.code)}" placeholder="예: I10" /></div></div>
+    <div style="display:flex;gap:8px"><div style="flex:1"><label>최초 진료</label><input data-hbf="first" data-n="${n}" value="${esc(i.first)}" placeholder="예: 2021.03" /></div><div style="flex:1"><label>마지막 진료</label><input data-hbf="last" data-n="${n}" value="${esc(i.last)}" placeholder="예: 2026.11" /></div></div>
+    <label>치료 내용</label><input data-hbf="treat" data-n="${n}" value="${esc(i.treat)}" placeholder="예: 통원 5회, 입원 3일, 약 30일 처방" />
+    <div style="display:flex;gap:8px"><div style="flex:1"><label>수술</label><select data-hbf="surgery" data-n="${n}">${opt(HB_SURG, i.surgery)}</select></div><div style="flex:1"><label>현재 상태</label><select data-hbf="status" data-n="${n}">${opt(HB_STATUS, i.status)}</select></div></div>
+    <div data-hbsn="${n}" style="${i.surgery === '있음' ? '' : 'display:none'}"><label>수술명</label><input data-hbf="surgeryName" data-n="${n}" value="${esc(i.surgeryName)}" placeholder="예: 갑상선 절제술" /></div>
+    <label>메모</label><input data-hbf="memo" data-n="${n}" value="${esc(i.memo)}" placeholder="예: 혈압약 복용 중, 수치 정상" />
+  </div>`;
+}
+function renderHbSend(){
+  const box = $('hbSend'); if (!box) return;
+  const F = hbSendState(), a = S.healthRes;
+  if (a && F.fromRes !== a && !F.items.length) { F.items = HEALTH.senderItems(a); F.fromRes = a; }   // 분석 결과가 새로 나오면 처음 한 번 자동으로 채움
+  const opt = (list, v) => list.map(x => `<option value="${esc(x)}"${x === v ? ' selected' : ''}>${x || '선택'}</option>`).join('');
+  box.innerHTML = `<h2>설계 매니저에게 보내기 <span class="muted">병력고지 문구 복사</span></h2>
+    <div class="muted" style="font-size:12px">병력을 정리하면 설계 매니저에게 바로 붙여넣을 수 있는 문구로 만들어 드려요. 위에서 건강e음 PDF를 읽었으면 고지할 병력이 자동으로 채워지고, PDF 없이 직접 넣어도 돼요. 입력한 내용은 <b>저장하지 않아요</b>.</div>
+    <div style="display:flex;gap:8px"><div style="flex:2"><label>고객 (성함은 줄여도 돼요)</label><input id="hbsCust" value="${esc(F.cust)}" placeholder="예: 홍OO" autocomplete="off" /></div><div style="flex:1"><label>나이</label><input id="hbsAge" value="${esc(F.age)}" placeholder="예: 85년생" autocomplete="off" /></div><div style="flex:1"><label>성별</label><select id="hbsSex">${opt(['', '남', '여'], F.sex)}</select></div></div>
+    <div style="display:flex;gap:8px"><div style="flex:2"><label>가입 희망 담보·상품</label><input id="hbsWant" value="${esc(F.want)}" placeholder="예: 암·뇌·심 진단비, 실손" /></div><div style="flex:1"><label>심사 방식</label><select id="hbsProduct">${opt(HB_PRODUCT, F.product)}</select></div></div>
+    <div id="hbsItems">${F.items.map(hbItemHtml).join('') || '<div class="muted" style="margin-top:10px">아직 넣은 병력이 없어요. 고지할 병력이 없으면 그대로 보내도 돼요.</div>'}</div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" id="hbsAdd" type="button" style="flex:1">병력 추가</button>${a ? '<button class="btn ghost" id="hbsFill" type="button" style="flex:1">분석 결과로 다시 채우기</button>' : ''}</div>
+    ${a ? `<label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--text)"><input type="checkbox" id="hbsSimple" style="width:auto" ${F.withSimple ? 'checked' : ''} /> 간편심사(3·N·5) 결과도 같이 보내기</label>` : ''}
+    <label>매니저에게 물어볼 것</label><textarea id="hbsExtra" rows="2" placeholder="예: 부담보 없이 가능한지, 간편과 일반 보험료 비교 부탁드려요">${esc(F.extra)}</textarea>
+    <label>보낼 문구 미리보기</label><pre id="hbsPreview" style="white-space:pre-wrap;background:var(--bg, #f6f7f9);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.55;margin:0;font-family:inherit"></pre>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="hbsCopy" type="button" style="flex:1">문구 복사</button><button class="btn ghost" id="hbsShare" type="button" style="flex:1">카톡·문자로 보내기</button></div>
+    <button class="btn ghost block" id="hbsClear" type="button" style="margin-top:8px">입력 모두 지우기</button>`;
+  const upd = () => { $('hbsPreview').textContent = HEALTH.managerText(hbSendForm()); };
+  [['hbsCust', 'cust'], ['hbsAge', 'age'], ['hbsWant', 'want'], ['hbsExtra', 'extra']].forEach(([id, k]) => { $(id).oninput = (e) => { F[k] = e.target.value; upd(); }; });
+  [['hbsSex', 'sex'], ['hbsProduct', 'product']].forEach(([id, k]) => { $(id).onchange = (e) => { F[k] = e.target.value; upd(); }; });
+  if ($('hbsSimple')) $('hbsSimple').onchange = (e) => { F.withSimple = e.target.checked; upd(); };
+  box.querySelectorAll('[data-hbf]').forEach(el => {
+    const h = () => { const i = F.items[+el.dataset.n]; if (!i) return; i[el.dataset.hbf] = el.value; if (el.dataset.hbf === 'surgery') { const sn = box.querySelector(`[data-hbsn="${el.dataset.n}"]`); if (sn) sn.style.display = el.value === '있음' ? '' : 'none'; } upd(); };
+    el.oninput = h; el.onchange = h;
+  });
+  box.querySelectorAll('[data-hbdel]').forEach(b => b.onclick = () => { F.items.splice(+b.dataset.hbdel, 1); renderHbSend(); });
+  $('hbsAdd').onclick = () => { F.items.push({ name: '', code: '', first: '', last: '', treat: '', surgery: '', surgeryName: '', status: '', memo: '', why: '' }); renderHbSend(); const last = box.querySelectorAll('[data-hbf="name"]'); if (last.length) last[last.length - 1].focus(); };
+  if ($('hbsFill')) $('hbsFill').onclick = () => { if (F.items.length && !confirm('지금 넣은 병력 대신 분석 결과로 다시 채울까요?')) return; F.items = HEALTH.senderItems(a); F.fromRes = a; renderHbSend(); };
+  $('hbsClear').onclick = () => { if (!confirm('입력한 내용을 모두 지울까요?')) return; S.hbSend = null; renderHbSend(); };
+  $('hbsCopy').onclick = () => copyText(HEALTH.managerText(hbSendForm()), '복사했어요. 설계 매니저 카톡방에 붙여넣어 주세요');
+  $('hbsShare').onclick = async () => {
+    const text = HEALTH.managerText(hbSendForm());
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    copyText(text, '이 폰은 바로 보내기가 안 돼서 복사했어요. 카톡에 붙여넣어 주세요');
+  };
+  upd();
 }
 function healthHtml(a, all){
   const tag = (g) => [g.major ? `<span class="tag t-bad">${esc(g.major)}</span>` : '', g.inpatient5y ? '<span class="tag t-bad">입원</span>' : '', g.bigCost5y ? '<span class="tag t-warn">고액(수술 확인)</span>' : '', g.treat7 ? '<span class="tag t-warn">7일↑ 치료</span>' : '', g.oriental ? '<span class="tag t-sub">한방</span>' : ''].join(' ');
