@@ -2488,7 +2488,7 @@ async function bjMzPoll(cu){
     if (bjCur() === cu) renderBojang(); return;
   }
   if (changed && still()) return renderBojang();
-  if (still()) S.bjMzT = setTimeout(() => bjMzPoll(cu), 4000);
+  if (still()) S.bjMzT = setTimeout(() => bjMzPoll(cu), 2000);
 }
 /* 체험 모드: 지어낸 계약 3건 */
 function bjMzDemo(cu){
