@@ -367,10 +367,11 @@ function openMenu(opt = {}){
   return { set, end: (dx, v) => settle(dx > W() * .3 || v > .5), close };
 }
 /* 갤럭시 사이드바처럼 화면을 오른쪽으로 밀면 메뉴가 손을 따라 열림.
-   화면 맨 왼쪽 끝(약 28px)은 갤럭시 '뒤로가기' 제스처 자리라 건드리지 않고, 그보다 안쪽에서 민 것만 받음.
+   맨 왼쪽 끝에서 밀어도 열림 (2026-12-04 서정원 요청). 갤럭시 제스처 내비게이션이면 맨 끝 몇 mm는 폰이 '뒤로가기'로 먼저 가져가니, 살짝 안쪽부터 밀면 확실함.
+   본문은 touch-action:pan-y라 옆으로 미는 동작을 브라우저가 가로채지 않음(가로 스크롤 표는 그대로 넘어감).
    서명 칸·입력칸·옆으로 넘기는 표·열린 창 위에서는 안 열림 */
 (function(){
-  const EDGE = 28, SLOP = 14;
+  const EDGE = 0, SLOP = 12;
   let st = null, ctl = null;
   const blocked = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement){
     if (n.matches && n.matches('input,textarea,select,canvas,[contenteditable="true"],.no-swipe')) return true;
