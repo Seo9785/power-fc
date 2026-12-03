@@ -3726,9 +3726,9 @@ async function hubHC(){
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
-  if (isBranch()) return [['status', '지점 현황'], ['recv', '접수 보고'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
+  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사'], ['feedback', '의견']] : [])];
-  return [['lead', '리딩'], ['recv', '접수 보고'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
@@ -3749,7 +3749,6 @@ async function viewHub(){
   if (sec === 'recruit') return hubRecruit();
   if (sec === 'rookie') return hubRookie();
   if (sec === 'feedback') return hubFeedback();
-  if (sec === 'recv') return hubRecv();
   return hubStatus();
 }
 function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
@@ -3797,85 +3796,6 @@ async function hubStatus(){
         <div class="t2">${s.cnt}건 · 어제 기록 ${s.logged}/${s.n} · 마무리 ${s.closed}/${s.n} · 3W ${s.w3}명${s.lapse ? ` · <span style="color:var(--bad)">실효예정 ${s.lapse}</span>` : ''}</div></summary>
         <div style="margin-top:6px;padding-left:8px;border-left:3px solid var(--line2)">${by[t.id].slice().sort((a, b) => b.month_canp - a.month_canp).map(memberLine).join('')}</div></details>`).join('') || '<div class="empty">팀이 없어요.</div>'}</div>
     <div class="note">생보 · 정상+미결 · 접수일 기준. 기록·마무리는 '오늘' 화면의 하루 루틴이에요.</div>`;
-}
-/* 접수 보고 — 에즈 동기화된 계약을 접수일 기준으로 팀별 자동 취합. SM은 우리 팀, 지점장·운영자는 지점 전체. 카톡에 붙여넣을 글로 복사 */
-const RCV_KIND = { life: '생보', damage: '손보' };
-const WD = ['일', '월', '화', '수', '목', '금', '토'];
-const mdw = (s) => { const d = new Date(s + 'T00:00:00'); return `${d.getMonth() + 1}월 ${d.getDate()}일(${WD[d.getDay()]})`; };
-const maskName = (n) => { n = String(n || '').trim(); if (n.length < 2) return n || '-'; if (n.length === 2) return n[0] + '*'; return n[0] + '*'.repeat(n.length - 2) + n[n.length - 1]; };
-function rcvRange(){
-  const d = new Date((S.rcvDay || iso(new Date())) + 'T00:00:00');
-  if (S.rcvPer === 'week'){ const s = weekStart(d); return { from: iso(s), to: iso(addD(s, 6)), label: `${mdw(iso(s))} ~ ${mdw(iso(addD(s, 6)))}` }; }
-  if (S.rcvPer === 'month'){ const s = new Date(d.getFullYear(), d.getMonth(), 1), e = new Date(d.getFullYear(), d.getMonth() + 1, 0); return { from: iso(s), to: iso(e), label: `${d.getFullYear()}년 ${d.getMonth() + 1}월` }; }
-  return { from: iso(d), to: iso(d), label: mdw(iso(d)) };
-}
-function rcvSum(list){
-  const L = list.filter(x => x.kind === 'life'), D = list.filter(x => x.kind === 'damage'), s = (l, k) => l.reduce((a, x) => a + Number(x[k] || 0), 0);
-  return { n: list.length, ln: L.length, lp: s(L, 'premium'), lc: s(L, 'canp'), dn: D.length, dp: s(D, 'premium') };
-}
-const rcvSumTxt = (t) => [t.ln ? `생보 ${t.ln}건 · 보험료 ${won(t.lp)} · CANP ${won(t.lc)}` : '', t.dn ? `손보 ${t.dn}건 · 보험료 ${won(t.dp)}` : ''].filter(Boolean).join(' / ') || '접수 없음';
-async function hubRecv(){
-  const h = $('hub'); if (!h) return;
-  S.rcvDay = S.rcvDay || iso(new Date()); S.rcvPer = S.rcvPer || 'day'; S.rcvKind = S.rcvKind || 'all'; if (S.rcvMask == null) S.rcvMask = true;
-  h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
-  const rg = rcvRange(), kinds = S.rcvKind === 'all' ? ['life', 'damage'] : [S.rcvKind];
-  const [pr, pp, ls] = await Promise.all([
-    (async () => { const all = []; for (let i = 0; i < 10; i++){ const r = await sb.from('policies').select('id,kind,insurer,product,premium,canp,receipt_date,contract_date,status,contractor_name,insured_name,recruiter_id,az_recruiter')
-      .gte('receipt_date', rg.from).lte('receipt_date', rg.to).in('status', ['정상', '미결']).in('kind', kinds).order('id').range(i * 1000, i * 1000 + 999); if (r.error) return r; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all }; })(),
-    sb.from('profiles').select('id,name,grade,team_id'),
-    sb.rpc('last_sync').then(r => r.data).catch(() => null),
-  ]);
-  if (!$('hub') || S.hubSec !== 'recv') return;
-  if (pr.error) return (h.innerHTML = `<div class="card err">${esc(pr.error.message)}</div>`);
-  const ppl = Object.fromEntries((pp.data || []).map(p => [p.id, p]));
-  const branch = isBranch();
-  const teams = branch ? S.teams.slice() : S.teams.filter(t => t.id === S.me.team_id);
-  const by = {}; const rows = (pr.data || []).map(x => { const p = ppl[x.recruiter_id]; return { ...x, _fc: p ? p.name : (x.az_recruiter || '모집인 미연결'), _grade: p ? p.grade : '', _team: p && p.team_id ? p.team_id : 'none' }; });
-  rows.forEach(x => (by[x._team] = by[x._team] || []).push(x));
-  Object.values(by).forEach(l => l.sort((a, b) => a._fc.localeCompare(b._fc, 'ko') || (a.receipt_date || '').localeCompare(b.receipt_date || '') || (b.premium - a.premium)));
-  if (by.none && (branch || !teams.length)) teams.push({ id: 'none', name: '팀 없음' });
-  const smOf = (tid) => (pp.data || []).find(p => p.team_id === tid && p.grade === 'SM');
-  const groups = teams.map(t => ({ t, sm: smOf(t.id), list: by[t.id] || [] })).map(g => ({ ...g, s: rcvSum(g.list) }));
-  if (branch) groups.sort((a, b) => (b.s.lc - a.s.lc) || (b.s.n - a.s.n));
-  const shown = groups.flatMap(g => g.list), all = rcvSum(shown);
-  const multiDay = rg.from !== rg.to;
-  const cust = (x) => { const c = S.rcvMask ? maskName(x.contractor_name) : (x.contractor_name || '-'); const i = x.insured_name && x.insured_name !== x.contractor_name ? (S.rcvMask ? maskName(x.insured_name) : x.insured_name) : ''; return i ? `${c}/${i}` : c; };
-  const line = (x, i) => `${i + 1}) ${x._fc} / ${RCV_KIND[x.kind] || ''} ${x.insurer || '-'} / ${x.product || '-'} / ${cust(x)} / ${won(x.premium)}원${x.kind === 'life' ? ` / CANP ${won(x.canp)}` : ''}${x.status === '미결' ? ' / 미결' : ''}${multiDay ? ` / ${(x.receipt_date || '').slice(5).replace('-', '.')}` : ''}`;
-  const teamTxt = (g) => [`[${g.t.name}]${g.sm ? ' ' + g.sm.name + ' SM' : ''} · ${g.s.n}건`, g.s.n ? rcvSumTxt(g.s) : '', ...g.list.map(line)].filter(Boolean).join('\n');
-  const head = [`파워지점 ${branch ? '' : (teams[0] ? teams[0].name + ' ' : '')}접수 보고`, `${rg.label} · ${S.rcvKind === 'all' ? '생보·손보' : RCV_KIND[S.rcvKind]} · 정상+미결 · 접수일 기준`];
-  const fullTxt = [...head, '', ...(branch ? [`[지점 합계] ${all.n}건`, rcvSumTxt(all), ''] : []), ...groups.map(teamTxt).flatMap(t => [t, ''])].join('\n').trim();
-  const ago = ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음';
-  const isToday = S.rcvDay === iso(new Date());
-  const rowHtml = (x) => `<div class="exp-item" style="display:block"><div class="row-b"><span class="t1">${esc(x._fc)} <span class="sub">${esc(RCV_KIND[x.kind] || '')} · ${esc(x.insurer || '-')}</span></span><b style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(x.premium)}원</b></div>
-    <div class="t2">${esc(x.product || '-')}</div>
-    <div class="t2">${esc(x.contractor_name || '-')}${x.insured_name && x.insured_name !== x.contractor_name ? ' / ' + esc(x.insured_name) : ''}${x.kind === 'life' ? ` · CANP ${won(x.canp)}` : ''}${multiDay ? ` · 접수 ${esc((x.receipt_date || '').slice(5).replace('-', '.'))}` : ''}${x.status === '미결' ? ' · <span class="tag t-warn">미결</span>' : ''}</div></div>`;
-  const teamCard = (g, gi) => `<div class="card"><div class="card-h"><h2>${esc(g.t.name)}</h2><span class="sub">${g.sm ? esc(g.sm.name) + ' SM · ' : ''}${g.s.n}건</span></div>
-    ${g.s.n ? `<div class="kpi"><div><b>${won(g.s.lc)}</b><span>생보 CANP (${g.s.ln}건)</span></div><div><b>${won(g.s.lp)}</b><span>생보 보험료</span></div><div><b>${won(g.s.dp)}</b><span>손보 보험료 (${g.s.dn}건)</span></div></div>
-      ${g.list.map(rowHtml).join('')}` : '<div class="empty">이 기간 접수가 없어요.</div>'}
-    ${branch ? `<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn small ghost" data-rcp="${gi}">${esc(g.t.name)}만 복사</button></div>` : ''}</div>`;
-  h.innerHTML = `<div class="card">
-      <div class="seg" style="margin:0 0 8px">${[['day', '하루'], ['week', '주(화~월)'], ['month', '월']].map(([k, l]) => `<button data-rper="${k}" class="${S.rcvPer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="row" style="gap:6px;align-items:center"><button class="btn small ghost" data-rmv="-1">이전</button><input type="date" id="rcvDay" value="${esc(S.rcvDay)}" style="flex:1;min-width:0" /><button class="btn small ghost" data-rmv="1">다음</button>${isToday ? '' : '<button class="btn small ghost" id="rcvToday">오늘</button>'}</div>
-      <div class="seg" style="margin:8px 0 0">${[['all', '생보·손보'], ['life', '생보만'], ['damage', '손보만']].map(([k, l]) => `<button data-rk="${k}" class="${S.rcvKind === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-    <div class="card"><div class="card-h"><h2>${branch ? '지점 접수' : '우리 팀 접수'}</h2><span class="sub">${esc(rg.label)} · ${all.n}건</span></div>
-      <div class="kpi"><div><b>${won(all.lc)}</b><span>생보 CANP (${all.ln}건)</span></div><div><b>${won(all.lp)}</b><span>생보 보험료</span></div><div><b>${won(all.dp)}</b><span>손보 보험료 (${all.dn}건)</span></div></div>
-      ${branch ? `<div style="margin-top:8px">${groups.map(g => `<div class="row-b" style="padding:5px 0;border-bottom:1px solid var(--line);font-size:14px"><span>${esc(g.t.name)} <span class="muted" style="font-size:12px">${g.sm ? esc(g.sm.name) + ' SM' : ''}</span></span><span style="font-variant-numeric:tabular-nums">${g.s.n ? `${g.s.n}건 · CANP ${won(g.s.lc)}` : '<span class="muted">접수 없음</span>'}</span></div>`).join('')}</div>` : ''}
-      <label class="switch-row" style="margin-top:10px"><span>복사할 때 고객 이름 가리기 (김*수)</span><input type="checkbox" id="rcvMask" ${S.rcvMask ? 'checked' : ''} /><i></i></label>
-      <div class="row" style="gap:6px;margin-top:8px"><button class="btn block" id="rcvCopy">${branch ? '지점 전체 보고 복사' : '우리 팀 보고 복사'}</button><button class="btn ghost" id="rcvPrev">미리보기</button></div>
-      <pre id="rcvText" class="hidden" style="white-space:pre-wrap;font-size:12px;background:var(--soft);border-radius:8px;padding:10px;margin-top:8px;max-height:50vh;overflow:auto">${esc(fullTxt)}</pre></div>
-    ${groups.map(teamCard).join('')}
-    <div class="note">에즈 동기화 기준이에요 (생보·손보, 정상+미결, 접수일 기준). 마지막 동기화 <b>${esc(ago)}</b>. 방금 접수한 건은 다음 동기화 뒤에 보여요.${branch ? '' : ' 우리 팀 보고는 지점장님 화면의 지점 접수 보고에 자동으로 모여요.'}</div>`;
-  h.querySelectorAll('[data-rper]').forEach(b => b.onclick = () => { S.rcvPer = b.dataset.rper; hubRecv(); });
-  h.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => { S.rcvKind = b.dataset.rk; hubRecv(); });
-  h.querySelectorAll('[data-rmv]').forEach(b => b.onclick = () => { const d = new Date(S.rcvDay + 'T00:00:00'), n = +b.dataset.rmv;
-    if (S.rcvPer === 'week') d.setDate(d.getDate() + 7 * n); else if (S.rcvPer === 'month'){ d.setDate(1); d.setMonth(d.getMonth() + n); } else d.setDate(d.getDate() + n);
-    S.rcvDay = iso(d); hubRecv(); });
-  $('rcvDay').onchange = (e) => { if (e.target.value){ S.rcvDay = e.target.value; hubRecv(); } };
-  if ($('rcvToday')) $('rcvToday').onclick = () => { S.rcvDay = iso(new Date()); hubRecv(); };
-  $('rcvMask').onchange = (e) => { S.rcvMask = e.target.checked; hubRecv(); };
-  $('rcvPrev').onclick = () => $('rcvText').classList.toggle('hidden');
-  $('rcvCopy').onclick = () => copyText(fullTxt, `${branch ? '지점' : '우리 팀'} 접수 보고를 복사했어요. 카톡에 붙여넣어 주세요`);
-  h.querySelectorAll('[data-rcp]').forEach(b => b.onclick = () => { const g = groups[+b.dataset.rcp]; copyText([...head, '', teamTxt(g)].join('\n'), `${g.t.name} 접수 보고를 복사했어요`); });
 }
 async function hubFunnel(){
   const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
