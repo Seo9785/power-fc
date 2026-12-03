@@ -162,7 +162,7 @@ def run():
                     else:
                         raise
                 idle += 1
-                time.sleep(3 if idle < 20 else 6)
+                time.sleep(1.5 if idle < 40 else 3)
                 continue
             idle = 0
             r = rows[0]
