@@ -3272,7 +3272,10 @@ function bindCopy(){ const b = $('copyMvp'); if (b) b.onclick = async () => { tr
 /* ---------------- 공지·업데이트 ----------------
    패치노트(kind patch)는 새 버전을 처음 열 때 한 번 팝업 · 내 정보 › 공지·업데이트에 모두 모임
    운영자·지점장: 공지 쓰기 (대상: 전원 / SM·관리자 / 팀) + 폰 알림 */
-const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.7';
+function appVerShow(){   // 폰이 실제로 받은 화면 버전(서비스워커 캐시 이름) 보여 주기
+  try { caches.keys().then(ks => { const k = ks.filter(x => /^powerfc-v/.test(x)).sort().pop(); const el = $('appVer'); if (k && el) el.textContent = '파워지점 ' + k.replace('powerfc-', ''); }).catch(() => {}); } catch (_) {}
+}
+const SEEN_KEY = 'pf_seen_patch', APP_VER = 'v5.9';   // 패치노트·의견에 붙는 큰 버전. 화면 아래 표시는 실제 받은 화면 파일 버전(sw.js VERSION)으로
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 function noticeBody(n){
@@ -4045,7 +4048,8 @@ function viewMore(){
     <div id="pushCard"></div>
     ${seasonAdminHtml()}
     ${installHint()}
-    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
+    <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" id="appVer" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
+  appVerShow();
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
   mzHint($('mMz'), $('mMzHint'));
   $('saveMe').onclick = async () => { const mz = $('mMz').value.replace(/\s/g, ''); if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return toast('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요');
