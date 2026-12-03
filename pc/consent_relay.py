@@ -136,6 +136,24 @@ def keep_meritz(state):
     return st
 
 
+# 감시: 메리츠 창이나 인터넷이 멈춰 한 작업이 너무 오래 서 있으면 프로그램을 끝내고
+# 켜기 파일(11_…bat)이 다시 켠다. 처리 중이던 요청은 서버가 10분 뒤 다시 줄 세운다.
+STUCK_SEC = int(os.environ.get("RELAY_STUCK_SEC", "300"))
+_beat = [time.time()]
+
+
+def _watchdog():
+    import threading
+
+    def loop():
+        while True:
+            time.sleep(15)
+            if time.time() - _beat[0] > STUCK_SEC:
+                say(f"한 작업이 {STUCK_SEC // 60}분 넘게 멈춰 있어 처리 프로그램을 다시 켭니다")
+                os._exit(75)
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def run():
     import powerfc_sync as P
     key = SB.load_or_make_key(KEY)
@@ -144,7 +162,9 @@ def run():
     say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
     last_keep, mz_state = time.time(), "ok"
+    _watchdog()
     while True:
+        _beat[0] = time.time()
         try:
             if time.time() - last_keep > KEEP_EVERY:
                 mz_state, last_keep = keep_meritz(mz_state), time.time()
