@@ -17,7 +17,7 @@
   const names = []; while (names.length < 48){ const n = pick(SUR) + pick(GIV); if (!names.includes(n)) names.push(n); }
 
   const me = { id: ME, name: MODE_SM ? '김체험' : '이체험', grade: MODE_SM ? 'SM' : 'FC', team_id: T1, active: true, is_owner: false, can_sync: false,
-    emp_no: '00000000', phone: '01000000000', car_link: 'https://azm.kr/DEMO', appointed_at: day(-40), rookie: !MODE_SM, approved_at: day(-40), created_at: day(-40) };
+    emp_no: '00000000', meritz_no: '412345678', phone: '01000000000', car_link: 'https://azm.kr/DEMO', appointed_at: day(-40), rookie: !MODE_SM, approved_at: day(-40), created_at: day(-40) };
   const mates = [['김하늘', 'FC'], ['이바다', 'FC'], ['박구름', 'FC'], ['최별', 'ASM'], ['정나무', 'FC']].map(([n, g], i) => ({ id: 'demo-m' + i, name: n, grade: g, team_id: i < 3 ? T1 : T2, active: true, appointed_at: day(-400 - i * 90), created_at: day(-400) }));
   mates[0].appointed_at = day(-25); mates[0].rookie = true;   // SM 화면에서 신입 트랙 보이게
   if (!MODE_SM) mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) });
