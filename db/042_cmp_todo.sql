@@ -54,8 +54,8 @@ begin
       where replace(p.policy_no, ' ', '') = pno
       order by (p.insurer ilike '%' || left(coalesce(r->>'insurer', ''), 2) || '%') desc limit 1;
     if mid is null and coalesce(r->>'fc_name', '') <> '' then
-      select id into mid from public.profiles where active and name = trim(r->>'fc_name')
-        and (select count(*) from public.profiles x where x.active and x.name = trim(r->>'fc_name')) = 1;
+      select id into mid from public.profiles where active and trim(r->>'fc_name') in (name, az_name)
+        and (select count(*) from public.profiles x where x.active and trim(r->>'fc_name') in (x.name, x.az_name)) = 1;
     end if;
     if mid is null then unmatched := unmatched || jsonb_build_object('policy_no', right(pno, 4), 'fc_name', r->>'fc_name'); end if;
     select exists (select 1 from public.cmp_todo where policy_no = pno and state <> 'cleared') into was;
@@ -149,7 +149,7 @@ grant execute on function public.cmp_ahead(uuid) to authenticated;
 
 -- PC: 다음 요청 하나 (먼저 온 순서). 10분 넘게 '보내는 중'인 줄은 다시 대기로 — 단, 에즈에 이미 보냈을 수 있으니
 --  PC는 다시 잡은 줄(retry = true)이면 보내기 전에 간편확인서 관리에서 그 증권번호를 먼저 확인함
-create or replace function public.cmp_next() returns table (id uuid, sealed text, pubkey text, retry boolean, todo jsonb, requester_name text, waiting int)
+create or replace function public.cmp_next() returns table (id uuid, sealed text, pubkey text, retry boolean, todo jsonb, requester_name text, requester_emp text, waiting int)
 language plpgsql security definer set search_path = public as $$
 declare r public.cmp_requests; again boolean := false;
 begin
@@ -162,7 +162,7 @@ begin
   return query select r.id, r.sealed, r.pubkey, again,
     (select jsonb_build_object('policy_no', t.policy_no, 'insurer', t.insurer, 'product', t.product, 'contract_date', t.contract_date,
             'contractor', t.contractor, 'insured', t.insured, 'fc_name', t.fc_name) from public.cmp_todo t where t.id = r.todo_id),
-    pr.name, (select count(*)::int from public.cmp_requests w where w.status = 'wait')
+    coalesce(nullif(pr.az_name, ''), pr.name), pr.emp_no, (select count(*)::int from public.cmp_requests w where w.status = 'wait')
     from public.profiles pr where pr.id = r.requester_id;
 end $$;
 revoke execute on function public.cmp_next() from public, anon;

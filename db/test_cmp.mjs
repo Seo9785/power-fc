@@ -7,6 +7,7 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated; grant usage on schema public to anon, authenticated;
 create schema cron; create function cron.schedule(a text, b text, c text) returns int language sql as $$ select 1 $$;`);
 for (const f of ['001_schema.sql', '002_awards.sql', '003_seed.sql', '042_cmp_todo.sql']) await db.exec(fs.readFileSync('db/' + f, 'utf8'));
+await db.exec(`alter table profiles add column if not exists az_name text`);   // 023 에서 생기는 칸
 const id = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const U = { owner: id(1), fc: id(2), other: id(3), sync: id(4) };
 for (const v of Object.values(U)) await q('insert into auth.users values ($1)', [v]);
@@ -43,7 +44,7 @@ ok((await err(as(U.fc, () => q(`insert into cmp_requests(id,todo_id,sealed,pubke
 ok((await as(U.fc, () => q(`select cmp_ahead($1) n`, [id(903)]))).rows[0].n === 0, '내 앞 대기 0');
 ok(await err(as(U.fc, () => q(`select * from cmp_next()`))), 'FC는 cmp_next 못 부름');
 let nx = (await as(U.sync, () => q(`select * from cmp_next()`))).rows[0];
-ok(nx.id === id(903) && nx.todo.policy_no === 'A111' && nx.todo.insured === '손가나' && nx.retry === false && nx.requester_name === '김FC', 'PC가 요청 1건 + 계약 정보 받음');
+ok(nx.id === id(903) && nx.todo.policy_no === 'A111' && nx.todo.insured === '손가나' && nx.retry === false && nx.requester_name === '김FC' && nx.requester_emp === null, 'PC가 요청 1건 + 계약 정보 받음');
 ok((await as(U.sync, () => q(`select * from cmp_next()`))).rows.length === 0, '다음은 없음');
 await q(`update cmp_requests set picked_at = now() - interval '11 minutes' where id=$1`, [id(903)]);
 nx = (await as(U.sync, () => q(`select * from cmp_next()`))).rows[0];
