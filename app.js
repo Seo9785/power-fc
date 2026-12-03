@@ -2200,6 +2200,7 @@ function bjBind(box, cu){
   const img = $('bjImg'); if (img) img.onclick = () => bjExportImage(cu);
   const dimg = $('bjDiagImg'); if (dimg) dimg.onclick = () => bjSnap(bjDiagHtml(cu, true), `보장진단_${cu.name}_${iso(new Date())}.png`, dimg, 720);
   const xl = $('bjXls'); if (xl) xl.onclick = () => bjExportExcel(cu, xl);
+  box.querySelectorAll('[data-bjfold]').forEach(el => el.ontoggle = () => { B.fold = B.fold || {}; B.fold[el.dataset.bjfold] = el.open; });
   const xt = $('bjXlsTop'); if (xt) xt.onclick = () => bjExportExcel(cu, xt);
   box.querySelectorAll('[data-bjkeepall]').forEach(el => el.onclick = () => { cu.contracts.forEach(c => { if (c.side === 'old') c.keep = el.dataset.bjkeepall === '1'; }); bjSave(); renderBojang(); });
   const pg = $('bjPropGo'); if (pg) { pg.onclick = () => bjImportProposal(cu); $('bjPropFile').onchange = () => bjImportProposal(cu); }
@@ -2219,11 +2220,12 @@ function bjKeepHtml(olds){   // 신규 설계: 기존 계약 중 유지/해지 �
   return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px">
     <div class="row-b" style="margin-bottom:6px"><b style="font-size:14px">기존 계약 정리</b><span class="muted" style="font-size:12px">유지 ${keep.length} · 해지 ${olds.length - keep.length} · 유지 보험료 월 ${won(keep.reduce((s, c) => s + BOJANG.premOf(c), 0))}원</span></div>
     <div style="display:flex;gap:6px;margin-bottom:6px"><button class="btn small ghost" data-bjkeepall="1">모두 유지</button><button class="btn small ghost" data-bjkeepall="0">모두 해지</button></div>
+    <details class="bj-fold"${(bjLoad().fold || {}).keep || olds.length <= 5 ? ' open' : ''} data-bjfold="keep"><summary>계약 ${olds.length}건 하나씩 고르기${olds.length - keep.length ? ` <span class="muted">해지: ${esc(olds.filter(c => c.keep === false).map(c => c.ins + ' ' + c.product).join(', '))}</span>` : ''}</summary>
     ${olds.map(c => { const sum = BOJANG.ITEMS.map(x => { const t = (x.life && c.kind !== 'life') ? '' : BOJANG.cellText(x, (c.cov || {})[x.k]); return t ? `${x.short || x.label} ${t}` : ''; }).filter(Boolean).slice(0, 3).join(' · ');
       return `<div class="row-b" style="padding:8px 0;border-top:1px solid var(--line2);gap:8px;${c.keep === false ? 'opacity:.55' : ''}"><div style="min-width:0"><b style="font-size:13.5px">${esc(c.ins || '')}</b> <span class="muted" style="font-size:12.5px">${esc(c.product || '')}</span>
         <div class="muted" style="font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.paidUp ? '납입 끝남' : '월 ' + won(BOJANG.premOf(c)) + '원'}${sum ? ' · ' + esc(sum) : ''}</div></div>
         <div class="seg" style="flex:none;margin:0"><button data-bjkeep="${c.id}" data-v="1" class="${c.keep !== false ? 'on' : ''}">유지</button><button data-bjkeep="${c.id}" data-v="0" class="${c.keep === false ? 'on' : ''}">해지</button></div></div>`; }).join('')}
-  </div>`;
+    </details></div>`;
 }
 function bjPropHtml(){
   return `<div style="background:var(--soft);border-radius:12px;padding:12px;margin-bottom:12px">
@@ -2393,8 +2395,15 @@ function bjCompareHtml(name, r){
     <tbody>${r.cmp.map(x => `<tr><td style="${cell}font-weight:700;white-space:nowrap;vertical-align:top">${bjLabel(x.item)}</td><td style="${cell}vertical-align:top;min-width:120px" colspan="1">${v(x.before)}</td><td style="${cell}vertical-align:top;min-width:150px">${v(x.after, true)}${bars(x)}</td><td style="${cell}text-align:right;vertical-align:top">${pill(x)}</td></tr>`).join('')}</tbody></table></div>
     <div style="padding:0 18px 14px;font-size:11px;color:${U.sub}">막대는 같은 보장끼리 지금과 바꾼 뒤의 크기를 비교한 거예요.</div></div>`;
 }
+function bjCompareList(r){   // 폰 화면용 전후 비교 (이미지·엑셀은 넓은 표 그대로)
+  const U = BJ_UI;
+  const pill = (x) => { const t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : ''); if (!t) return ''; const up = x.dir > 0, dn = x.dir < 0; return `<span style="flex:none;font-size:11.5px;font-weight:800;border-radius:999px;padding:3px 9px;white-space:nowrap;color:${up ? U.up : dn ? U.dn : U.warn};background:${up ? U.upbg : dn ? U.dnbg : U.warnbg}">${esc(t)}</span>`; };
+  return `<div style="border:1px solid var(--line);border-radius:12px;padding:2px 12px;margin-bottom:12px">${r.cmp.map(x => `<div style="padding:10px 0;border-bottom:1px solid var(--line2)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b style="font-size:13.5px">${bjLabel(x.item)}</b>${pill(x)}</div>
+      <div style="display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:13px;flex-wrap:wrap"><span class="muted">${esc(x.before || '없음')}</span><span class="muted">→</span><b style="color:${x.before !== x.after ? U.blue : U.navy}">${esc(x.after || '없음')}</b></div></div>`).join('')}</div>`;
+}
 function bjResultHtml(cu){
-  const r = BOJANG.build(cu);
+  const r = BOJANG.build(cu), B = bjLoad();
   if (!cu.contracts.length) return '<div class="empty">기존 계약이나 신규 설계를 먼저 넣어 주세요</div>';
   const warn = [];
   const bad = cu.contracts.filter(c => !c.ins); if (bad.length) warn.push(`보험사를 고르지 않은 계약이 ${bad.length}건 있어요`);
@@ -2405,8 +2414,10 @@ function bjResultHtml(cu){
     <div class="row-b" style="background:var(--soft);border-radius:12px;padding:10px 12px;margin-bottom:10px;align-items:center"><span class="muted">월 보험료 ${won(r.before.premTotal)} → <b style="color:var(--ink)">${won(r.after.premTotal)}</b></span><b style="font-size:16px;color:${r.premDiff > 0 ? 'var(--bad)' : r.premDiff < 0 ? 'var(--ok)' : 'inherit'}">${r.premDiff ? esc(BOJANG.signed(r.premDiff)) + '원' : '같음'}</b></div>
     ${warn.length ? `<div class="exp-note" style="margin-bottom:10px;color:var(--warn);background:var(--warnbg)">${warn.map(esc).join('<br>')}</div>` : ''}
     <div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjImg" style="flex:1">이미지로 저장·공유</button><button class="btn ghost" id="bjXls" style="flex:1">엑셀로 받기</button></div>
-    <div id="bjSheets">${bjCompareHtml(cu.name, r)}${bjTableHtml('보장분석 · 지금', cu.name, r.before)}${bjTableHtml('보장분석 · 바꾼 뒤', cu.name, r.after, true)}</div>
-    <div class="muted" style="font-size:12px">표는 입력값으로 자동 계산돼요. 숫자가 이상하면 '기존 계약'이나 '신규 설계'에서 고쳐 주세요.</div>`;
+    ${bjCompareList(r)}
+    <details class="bj-fold"${B.fold && B.fold.before ? ' open' : ''} data-bjfold="before"><summary>보장분석표 · 지금 <span class="muted">${r.before.cols.length}건 · 옆으로 밀어서 보기</span></summary><div class="scroll" style="margin-top:8px">${bjTableHtml('보장분석 · 지금', cu.name, r.before)}</div></details>
+    <details class="bj-fold"${B.fold && B.fold.after ? ' open' : ''} data-bjfold="after"><summary>보장분석표 · 바꾼 뒤 <span class="muted">${r.after.cols.length}건 · 옆으로 밀어서 보기</span></summary><div class="scroll" style="margin-top:8px">${bjTableHtml('보장분석 · 바꾼 뒤', cu.name, r.after, true)}</div></details>
+    <div class="muted" style="font-size:12px;margin-top:8px">고객에게 보낼 땐 <b>이미지로 저장·공유</b>나 <b>엑셀로 받기</b>를 쓰세요. 숫자가 이상하면 '기존 계약'이나 '신규 설계'에서 고쳐 주세요.</div>`;
 }
 async function bjDeliver(blob, filename){
   const file = (() => { try { return new File([blob], filename, { type: blob.type }); } catch (_) { return null; } })();
@@ -2438,35 +2449,100 @@ async function bjExportImage(cu){
   } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
   b.disabled = false; b.textContent = '이미지로 저장·공유';
 }
-async function bjExportExcel(cu, b){
+async function bjExportExcel(cu, b){   // 고객에게 바로 보낼 수 있는 엑셀 (전후 비교 · 지금 · 바꾼 뒤)
   b = b || $('bjXls'); const label = b.textContent; b.disabled = true; b.textContent = '만드는 중…';
   try {
     if (!window.ExcelJS) await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
-    const r = BOJANG.build(cu), wb = new ExcelJS.Workbook();
-    const thin = { style: 'thin', color: { argb: 'FF9AA3B2' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
-    const head = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EDF6' } }, dark = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF132651' } };
-    const style = (ws, r0, r1, c1) => { for (let i = r0; i <= r1; i++) for (let j = 2; j <= c1; j++){ const c = ws.getCell(i, j); c.border = border; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; if (i === r0){ c.fill = head; c.font = { bold: true, color: { argb: 'FF132651' } }; } if (j === 2) c.font = { bold: true }; } };
-    const titleRows = (ws, title, lastCol) => { ws.mergeCells(2, 2, 2, lastCol); ws.getCell(2, 2).value = title; ws.getCell(2, 2).font = { bold: true, size: 16 }; ws.getCell(2, 2).alignment = { horizontal: 'center' }; ws.getCell(4, 2).value = `고객명 : ${BOJANG.spaced(cu.name)} 님`; ws.getCell(4, 2).font = { bold: true }; };
-    // 비교분석
-    const wc = wb.addWorksheet('비교분석'); wc.columns = [{ width: 2 }, { width: 22 }, { width: 18 }, { width: 18 }, { width: 14 }];
-    titleRows(wc, '주요보장비교분석', 5);
-    wc.getRow(6).values = [null, '주요보장', '전', '후', '변화'];
-    r.cmp.forEach((x, i) => { wc.getRow(7 + i).values = [null, x.item.label, x.before, x.after, x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : '')]; });
-    const pr = 7 + r.cmp.length; wc.getRow(pr).values = [null, '보험료', r.before.premTotal, r.after.premTotal, r.premDiff];
-    [3, 4, 5].forEach(j => wc.getCell(pr, j).numFmt = '+#,##0;-#,##0;0'); wc.getCell(pr, 3).numFmt = wc.getCell(pr, 4).numFmt = '#,##0';
-    style(wc, 6, pr, 5); wc.getCell(6, 4).fill = dark; wc.getCell(6, 4).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    // 기존 · 신규
-    for (const [nm, title, t] of [['기존', '주요보장분석 (기존)', r.before], ['신규', '주요보장분석 (신규)', r.after]]){
-      const ws = wb.addWorksheet(nm), n = t.cols.length, last = 3 + n;
-      ws.columns = [{ width: 2 }, { width: 22 }, ...t.cols.map(() => ({ width: 16 })), { width: 16 }];
-      titleRows(ws, title, last);
-      ws.getRow(6).values = [null, '주요보장', ...t.cols.map(c => BOJANG.colTitle(c) + (nm === '신규' ? (c.side === 'new' ? '\n(신규)' : '\n(유지)') : '')), '합 계'];
-      t.rows.forEach((x, i) => { ws.getRow(7 + i).values = [null, x.item.label, ...x.cells.map(v => v || ''), x.total.text]; x.cells.forEach((v, j) => { if (v === null) ws.getCell(7 + i, 3 + j).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECEEF2' } }; }); });
-      const p = 7 + t.rows.length;
-      ws.getRow(p).values = [null, '보험료', ...t.premium, t.premTotal]; for (let j = 3; j <= last; j++) ws.getCell(p, j).numFmt = '#,##0';
-      ws.getRow(p + 1).values = [null, '납입기간', ...t.cols.map(c => c.term || ''), ''];
-      ws.getRow(p + 2).values = [null, '비고', ...t.cols.map(c => c.note || ''), ''];
-      ws.getRow(6).height = 32; style(ws, 6, p + 2, last); ws.getCell(6, last).fill = dark; ws.getCell(6, last).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    const r = BOJANG.build(cu), wb = new ExcelJS.Workbook(); wb.creator = '에즈 파워지점';
+    const U = BJ_UI, X = (h) => 'FF' + h.replace('#', '').toUpperCase(), F = 'Malgun Gothic';
+    const fill = (h) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: X(h) } });
+    const font = (o) => ({ name: F, size: 10, color: { argb: X(U.ink) }, ...o });
+    const hair = { style: 'thin', color: { argb: X('#dfe4ec') } };
+    const gcol = (it) => U.grp[it.grp === 'life' ? 'life' : it.grp === 'cancer' ? 'cancer' : it.grp === 'cv' ? 'cv' : 'etc'];
+    const today = iso(new Date()), fc = S.me?.name || '';
+    let logo = null;
+    try { const bl = await (await fetch('logo-white.png')).blob(); const b64 = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(bl); }); logo = wb.addImage({ base64: b64, extension: 'png' }); } catch (_) {}
+    const setup = (ws, lastCol, widths) => {
+      ws.properties.defaultRowHeight = 20; ws.views = [{ showGridLines: false }];
+      ws.columns = widths.map(w => ({ width: w }));
+      ws.pageSetup = { paperSize: 9, orientation: lastCol > 6 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, margins: { left: .3, right: .3, top: .4, bottom: .4, header: .2, footer: .2 } };
+    };
+    const banner = (ws, title, sub, lastCol) => {   // 1~4행: 남색 머리띠 + 로고 + 제목
+      for (let i = 1; i <= 4; i++) { ws.getRow(i).height = i === 1 || i === 4 ? 8 : 26; for (let j = 1; j <= lastCol; j++) ws.getCell(i, j).fill = fill(U.navy); }
+      if (logo != null) ws.addImage(logo, { tl: { col: 1.1, row: 1.05 }, ext: { width: 64, height: 46 } });
+      ws.mergeCells(2, 3, 2, lastCol - 1); ws.getCell(2, 3).value = 'INSURANCE REVIEW'; ws.getCell(2, 3).font = font({ size: 9, bold: true, color: { argb: 'FF9FB3D9' } }); ws.getCell(2, 3).alignment = { vertical: 'bottom' };
+      ws.mergeCells(3, 3, 3, lastCol - 1); ws.getCell(3, 3).value = title; ws.getCell(3, 3).font = font({ size: 17, bold: true, color: { argb: 'FFFFFFFF' } }); ws.getCell(3, 3).alignment = { vertical: 'middle' };
+      ws.getCell(3, lastCol).value = `${cu.name} 님`; ws.getCell(3, lastCol).font = font({ size: 13, bold: true, color: { argb: 'FFFFFFFF' } }); ws.getCell(3, lastCol).alignment = { horizontal: 'right', vertical: 'middle' };
+      ws.getCell(2, lastCol).value = sub; ws.getCell(2, lastCol).font = font({ size: 9, color: { argb: 'FFC9D4EA' } }); ws.getCell(2, lastCol).alignment = { horizontal: 'right', vertical: 'bottom' };
+    };
+    const foot = (ws, row, lastCol, text) => {
+      ws.mergeCells(row, 2, row, lastCol); const c = ws.getCell(row, 2); c.value = text; c.font = font({ size: 8.5, color: { argb: X(U.sub) } }); c.alignment = { wrapText: true, vertical: 'top' }; ws.getRow(row).height = 30;
+      ws.mergeCells(row + 1, 2, row + 1, lastCol); const d = ws.getCell(row + 1, 2); d.value = `${today} · 담당 ${fc} · 에즈 파워지점`; d.font = font({ size: 8.5, color: { argb: X(U.faint) } }); d.alignment = { horizontal: 'right' };
+    };
+    // ── 1. 전후 비교 ──
+    {
+      const ws = wb.addWorksheet('전후 비교'), L = 6; setup(ws, L, [2, 20, 26, 26, 14, 2]);
+      banner(ws, '주요보장 전후 비교', `유지 ${r.kept.length} · 해지 ${r.dropped.length} · 신규 ${r.added.length}`, 5);
+      ws.getRow(5).height = 10;
+      const pd = r.premDiff, kp = [['지금 월 보험료', r.before.premTotal, U.soft, U.sub, U.ink, 2, 2], ['바꾼 뒤 월 보험료', r.after.premTotal, U.tint, U.blue, U.navy, 3, 3], ['차액', pd, pd > 0 ? U.dnbg : pd < 0 ? U.upbg : U.soft, pd > 0 ? U.dn : pd < 0 ? U.up : U.sub, pd > 0 ? U.dn : pd < 0 ? U.up : U.ink, 4, 5]];
+      ws.getRow(6).height = 18; ws.getRow(7).height = 30;
+      kp.forEach(([t, v, bg, tc, vc, c0, c1]) => {
+        if (c1 > c0) { ws.mergeCells(6, c0, 6, c1); ws.mergeCells(7, c0, 7, c1); }
+        const h = ws.getCell(6, c0), n = ws.getCell(7, c0);
+        h.value = t; h.font = font({ size: 9, bold: true, color: { argb: X(tc) } }); h.alignment = { indent: 1, vertical: 'bottom' };
+        n.value = v; n.numFmt = t === '차액' ? '+#,##0"원";-#,##0"원";0"원"' : '#,##0"원"'; n.font = font({ size: 16, bold: true, color: { argb: X(vc) } }); n.alignment = { indent: 1, vertical: 'middle' };
+        for (let j = c0; j <= c1; j++) { ws.getCell(6, j).fill = fill(bg); ws.getCell(7, j).fill = fill(bg); }
+      });
+      ws.getRow(8).height = 12;
+      const hr = 9; ['주요보장', '지금', '바꾼 뒤', '변화'].forEach((t, i) => { const c = ws.getCell(hr, 2 + i); c.value = t; c.font = font({ size: 9.5, bold: true, color: { argb: i === 2 ? 'FFFFFFFF' : X(U.sub) } }); c.fill = fill(i === 2 ? U.navy : '#eef1f6'); c.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle', indent: i ? 0 : 1 }; });
+      ws.getRow(hr).height = 24;
+      r.cmp.forEach((x, i) => {
+        const row = hr + 1 + i, ch = x.before !== x.after; ws.getRow(row).height = Math.max(24, 15 * Math.ceil(Math.max(String(x.before).length, String(x.after).length) / 16));
+        const lab = ws.getCell(row, 2); lab.value = x.item.label.length > 9 ? (x.item.short || x.item.label) : x.item.label; lab.font = font({ bold: true }); lab.border = { left: { style: 'thick', color: { argb: X(gcol(x.item)) } }, bottom: hair }; lab.alignment = { indent: 1, vertical: 'middle' };
+        const bc = ws.getCell(row, 3); bc.value = x.before || '-'; bc.font = font({ color: { argb: X(U.sub) } });
+        const ac = ws.getCell(row, 4); ac.value = x.after || '-'; ac.font = font({ bold: true, color: { argb: X(ch ? U.blue : U.navy) } }); ac.fill = fill(U.tint);
+        const t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : '');
+        const dc = ws.getCell(row, 5); dc.value = t || '-'; dc.font = font({ bold: !!t, color: { argb: X(x.dir > 0 ? U.up : x.dir < 0 ? U.dn : t ? U.warn : U.faint) } });
+        [bc, ac, dc].forEach(c => { c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = { bottom: hair }; });
+      });
+      const pr = hr + 1 + r.cmp.length; ws.getRow(pr).height = 26;
+      [['월 보험료'], [r.before.premTotal], [r.after.premTotal], [pd]].forEach(([v], i) => { const c = ws.getCell(pr, 2 + i); c.value = v; c.font = font({ bold: true, size: 11, color: { argb: X(i === 3 ? (pd > 0 ? U.dn : pd < 0 ? U.up : U.ink) : U.ink) } }); c.border = { top: { style: 'medium', color: { argb: X(U.navy) } } }; c.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle', indent: i ? 0 : 1 }; if (i) c.numFmt = i === 3 ? '+#,##0"원";-#,##0"원";0"원"' : '#,##0"원"'; if (i === 2) c.fill = fill(U.tint); });
+      foot(ws, pr + 2, 5, '금액은 만원 단위예요. 일반사망·일반수술·일반입원은 생명보험 계약만 넣었어요. 실제 보상은 약관과 가입 조건에 따라 달라요.');
+    }
+    // ── 2·3. 보장분석표 (지금 / 바꾼 뒤) ──
+    for (const [nm, title, t, mark] of [['지금', '보장분석 · 지금', r.before, false], ['바꾼 뒤', '보장분석 · 바꾼 뒤', r.after, true]]) {
+      const n = t.cols.length, last = 3 + n, ws = wb.addWorksheet(nm);
+      setup(ws, last + 1, [2, 20, ...t.cols.map(() => 15), 22, 2]);
+      banner(ws, title, `계약 ${n}건 · 월 ${won(t.premTotal)}원`, last);
+      ws.getRow(5).height = 10;
+      const hr = 6; ws.getRow(hr).height = 42;
+      const h0 = ws.getCell(hr, 2); h0.value = '주요보장'; h0.font = font({ size: 9.5, bold: true, color: { argb: X(U.sub) } }); h0.fill = fill('#eef1f6'); h0.alignment = { indent: 1, vertical: 'middle' };
+      t.cols.forEach((c, j) => { const cell = ws.getCell(hr, 3 + j), isNew = c.side === 'new';
+        cell.value = { richText: [{ text: (c.ins || '') + '\n', font: font({ size: 9.5, bold: true, color: { argb: isNew ? 'FFFFFFFF' : X(U.ink) } }) }, { text: (c.product || '') + (mark ? (isNew ? ' · 신규' : ' · 유지') : ''), font: font({ size: 8.5, color: { argb: isNew ? 'FFDCE6F8' : X(U.sub) } }) }] };
+        cell.fill = fill(isNew ? U.blue : '#eef1f6'); cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+      const ht = ws.getCell(hr, last); ht.value = '합계'; ht.font = font({ bold: true, size: 10.5, color: { argb: 'FFFFFFFF' } }); ht.fill = fill(U.navy); ht.alignment = { horizontal: 'center', vertical: 'middle' };
+      t.rows.forEach((x, i) => {
+        const row = hr + 1 + i, zebra = i % 2 ? '#fafbfd' : '#ffffff'; ws.getRow(row).height = 24;
+        const lab = ws.getCell(row, 2); lab.value = x.item.label.length > 9 ? (x.item.short || x.item.label) : x.item.label; lab.font = font({ bold: true }); lab.border = { left: { style: 'thick', color: { argb: X(gcol(x.item)) } }, bottom: hair }; lab.alignment = { indent: 1, vertical: 'middle' }; lab.fill = fill(zebra);
+        ws.getRow(row).height = Math.max(24, 14 * Math.max(...x.cells.map(v => Math.ceil(String(v || '').length / 9)), Math.ceil(String(x.total.text || '').length / 12)) + 8);
+        x.cells.forEach((v, j) => { const c = ws.getCell(row, 3 + j); c.value = v === null ? '해당없음' : (v || '-');
+          c.font = v === null ? font({ size: 8, color: { argb: X(U.faint) } }) : font({ bold: !!v, color: { argb: X(v ? U.ink : U.faint) } });
+          c.fill = fill(v === null ? '#f1f3f7' : zebra); c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = { bottom: hair }; });
+        const tc = ws.getCell(row, last); tc.value = x.total.text || '-'; tc.font = font({ bold: true, color: { argb: X(U.navy) } }); tc.fill = fill(U.tint); tc.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; tc.border = { bottom: hair };
+      });
+      const p = hr + 1 + t.rows.length;
+      ws.getRow(p).height = 26;
+      const pl = ws.getCell(p, 2); pl.value = '월 보험료'; pl.font = font({ bold: true, size: 10.5 }); pl.alignment = { indent: 1, vertical: 'middle' };
+      t.cols.forEach((c, j) => { const cell = ws.getCell(p, 3 + j); cell.value = c.paidUp ? '납입 끝남' : (BOJANG.premOf(c) || '-'); cell.numFmt = '#,##0'; cell.font = font({ bold: true }); cell.alignment = { horizontal: 'center', vertical: 'middle' }; });
+      const pt = ws.getCell(p, last); pt.value = t.premTotal; pt.numFmt = '#,##0"원"'; pt.font = font({ bold: true, size: 12, color: { argb: 'FFFFFFFF' } }); pt.fill = fill(U.navy); pt.alignment = { horizontal: 'center', vertical: 'middle' };
+      for (let j = 2; j <= last; j++) ws.getCell(p, j).border = { top: { style: 'medium', color: { argb: X(U.navy) } } };
+      const tl = ws.getCell(p + 1, 2); tl.value = '납입기간'; tl.font = font({ color: { argb: X(U.sub) } }); tl.alignment = { indent: 1 };
+      t.cols.forEach((c, j) => { const cell = ws.getCell(p + 1, 3 + j); cell.value = c.term || ''; cell.font = font({ size: 9, color: { argb: X(U.sub) } }); cell.alignment = { horizontal: 'center' }; });
+      const nl = ws.getCell(p + 2, 2); nl.value = '비고'; nl.font = font({ color: { argb: X(U.sub) } }); nl.alignment = { indent: 1, vertical: 'top' };
+      let mx = 1; t.cols.forEach((c, j) => { const cell = ws.getCell(p + 2, 3 + j); cell.value = c.note || ''; cell.font = font({ size: 8.5, color: { argb: X(U.sub) } }); cell.alignment = { horizontal: 'center', vertical: 'top', wrapText: true }; mx = Math.max(mx, Math.ceil(String(c.note || '').length / 9)); });
+      ws.getRow(p + 2).height = Math.min(150, 13 * mx + 10); ws.getRow(p + 1).height = 20;
+      ws.views = [{ showGridLines: false, state: 'frozen', xSplit: 2, ySplit: hr }];
+      foot(ws, p + 4, last, '해당없음 = 손해보험 계약에는 생보 전용 보장(일반사망·일반수술·일반입원)을 넣지 않아요. 금액은 만원 단위, 보험료는 원이에요.');
     }
     const buf = await wb.xlsx.writeBuffer();
     await bjDeliver(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `보장분석_${cu.name}_${iso(new Date())}.xlsx`);
