@@ -68,6 +68,12 @@
   .switch-row i::after{content:'';position:absolute;left:2px;top:2px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .2s}
   .switch-row input:checked + i{background:var(--accent)}
   .switch-row input:checked + i::after{transform:translateX(15px)}
+  .bj-fold{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 8px}
+  .bj-fold>summary{cursor:pointer;font-weight:700;font-size:13.5px;list-style:none}
+  .bj-fold>summary::-webkit-details-marker{display:none}
+  .bj-fold>summary::after{content:'펼치기';float:right;font-size:12px;font-weight:600;color:var(--accent)}
+  .bj-fold[open]>summary::after{content:'접기'}
+  .bj-fold>summary .muted{font-weight:500;font-size:12px}
   .kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .kpi div{background:var(--soft);border-radius:12px;padding:12px 8px;text-align:center}
   .kpi b{display:block;font-size:17px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
@@ -191,6 +197,7 @@ document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><
 <script src="insurers.js"></script>
 <script src="forms.js"></script>
 <script src="health.js"></script>
+<script src="bojang.js"></script>
 <script src="salary.js"></script>
 <script src="app.js"></script>
 <script src="install.js"></script>
