@@ -4167,4 +4167,21 @@ function registerSW(){
   }).catch(() => {});
 }
 
+/* 안드로이드 뒤로가기: 바로 꺼지지 않게 — 열린 창 닫기 → 홈으로 → '한 번 더 누르면 종료' 안내 → 2초 안에 또 누르면 종료 */
+(function(){
+  if (!window.history || !history.pushState) return;
+  let armed = false, warned = 0, reTimer = null;
+  const arm = () => { if (armed) return; try { history.pushState({ pfBack: 1 }, ''); armed = true; } catch (_) {} };
+  ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, arm, { capture: true, passive: true }));   // 사용자가 화면을 만진 뒤에 걸어야 브라우저가 인정함
+  window.addEventListener('popstate', () => {
+    armed = false; clearTimeout(reTimer);
+    const ov = [...document.querySelectorAll('#menuWrap, .nt-wrap')].pop();
+    if (ov){ const x = ov.querySelector('[data-close], button[id$="X"]'); if (x) x.click(); else ov.remove(); document.documentElement.style.overflow = ''; arm(); return; }
+    if (S.me && S.me.active && S.tab !== 'home'){ S.tab = 'home'; renderShell(); scrollTo(0, 0); arm(); return; }
+    if (Date.now() - warned < 2000) return;   // 2초 안에 한 번 더 → 그대로 종료
+    warned = Date.now(); toast('뒤로가기를 한 번 더 누르면 앱이 종료돼요');
+    reTimer = setTimeout(arm, 2000);
+  });
+})();
+
 boot();
