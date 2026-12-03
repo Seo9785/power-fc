@@ -122,17 +122,39 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
                     M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible").first.focus(timeout=3000)
                 except Exception:
                     raise RuntimeError("취급자 칸을 누를 수 없음")
+            if not str(fc_code or "").strip():
+                raise RuntimeError("요청에 FC 메리츠 사번이 비어 있음")
             page.keyboard.press("Control+a")
-            page.keyboard.type(str(fc_code), delay=30); page.keyboard.press("Tab")
+            page.keyboard.type(str(fc_code), delay=30)
+            ed0 = M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible")
+            if ed0 and _norm(ed0.first.input_value()) != _norm(fc_code):
+                # 키 입력이 다른 곳으로 갔으면 칸에 직접 넣는다.
+                ed0.first.fill(str(fc_code))
+            page.keyboard.press("Tab")
             # 숨은 예전 창 조각의 빈 이름 칸을 읽지 않도록 보이는 칸만 본다.
             def fc_name_now():
                 e = M.find(page, f"[id*='{AG}'][id$='_Edit01']:visible")
                 return _norm(e.first.input_value()) if e else None
-            got = _wait(fc_name_now, 15)
+            got = _wait(fc_name_now, 6)
             if not got:
+                # Tab으로 조회가 안 되는 창이면 코드 칸에서 Enter로 조회한다.
+                ed0 = M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible")
+                if ed0:
+                    ed0.first.focus(); page.keyboard.press("Enter")
+                got = _wait(fc_name_now, 10)
+            if not got:
+                try:  # 이 단계는 주민번호 입력 전이라 화면에 고객 정보가 없다.
+                    page.screenshot(path=os.path.join(HERE, "out", "fail_chuigeupja.png"))
+                except Exception:
+                    pass
+                e0 = M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible")
+                e1 = M.find(page, f"[id*='{AG}'][id$='_Edit01']:visible")
+                diag = "코드칸 %d개 값'%s' / 이름칸 %d개" % (
+                    e0.count() if e0 else 0, e0.first.input_value() if e0 else "",
+                    e1.count() if e1 else 0)
                 if M.find(page, "[id*='FNGCMCC0002']:visible"):
-                    raise RuntimeError("취급자 코드 확인 안 됨(직원조회 창이 뜸: 사번 확인 필요)")
-                raise RuntimeError("취급자 코드 확인 안 됨(15초 안에 이름이 안 채워짐)")
+                    raise RuntimeError("취급자 코드 확인 안 됨(직원조회 창이 뜸: 사번 확인 필요) " + diag)
+                raise RuntimeError("취급자 코드 확인 안 됨(Tab·Enter 뒤에도 이름이 안 채워짐) " + diag)
             if fc_name and _norm(fc_name) != got:
                 raise RuntimeError("취급자 이름이 요청 FC와 다름")
             # 출력 탭 → 빈 줄
