@@ -34,7 +34,7 @@ Line (Test-Path "$Root\sync\az.py") "에즈 동기화 (sync)" "$Root\sync"
 Line (Test-Path "$Root\ezmeritz\mz_consent.py") "메리츠 동의서 (ezmeritz)" "$Root\ezmeritz"
 
 Write-Host "== 환경 변수 (글자 수만)" -ForegroundColor Cyan
-$want = @{ "AZ_ID" = $true; "AZ_PW" = $true; "MZ_ID" = $true; "MZ_PW" = $true; "AZ_NAME" = $null; "MZ_PIN" = $null; "MZ_BIRTH" = $null }
+$want = @{ "AZ_ID" = $true; "AZ_PW" = $null; "MZ_ID" = $true; "MZ_PW" = $true; "AZ_NAME" = $null; "MZ_PIN" = $null; "MZ_BIRTH" = $null }
 foreach ($n in @("AZ_ID", "AZ_PW", "AZ_NAME", "MZ_ID", "MZ_PW", "MZ_PIN", "MZ_BIRTH")) {
     $v = [Environment]::GetEnvironmentVariable($n, "User")
     if ($v) { Line $true $n "$($v.Length)자리" } elseif ($want[$n]) { Line $false $n "2_아이디비번_넣기.bat" } else { Line $null $n "비어 있음 (필요할 때만)" }
