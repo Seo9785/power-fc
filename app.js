@@ -2102,6 +2102,7 @@ const BJ_KEY = 'pf_bojang_v1', BJ_KEEP_DAYS = 90;
 const BJ_PRODUCTS = ['종합보험', '통합보험', '건강보험', '암보험', '실비', '전환실손', '종신보험', '어린이보험', '운전자보험', '치아보험'];
 function bjLoad(){
   if (S.bj) return S.bj;
+  try { localStorage.removeItem('pf_bomap_card'); } catch (_) {}   // 예전 보맵 카드 링크 정리
   let list = []; try { list = JSON.parse(localStorage.getItem(BJ_KEY) || '[]'); } catch (_) {}
   const cut = Date.now() - BJ_KEEP_DAYS * 864e5;
   list = (Array.isArray(list) ? list : []).filter(c => new Date(c.updatedAt || 0).getTime() > cut);   // 90일 지난 고객은 자동 삭제
@@ -2123,24 +2124,10 @@ function renderBojang(){
   if (!cu){
     box.innerHTML = `<div class="card"><h2>보장분석 <span class="muted">기존 · 신규 · 전후 비교</span></h2>
       <div class="muted" style="font-size:12px">계약별로 주요보장을 <b>한 번만</b> 넣고 유지할지 바꿀지 고르면, 기존 보장분석표 · 신규 보장분석표 · 전후 비교표와 합계 · 보험료 차액이 자동으로 만들어져요. 입력한 내용은 <b>이 폰에만</b> 저장되고 서버로 보내지 않아요 (${BJ_KEEP_DAYS}일 지나면 자동 삭제).</div>
-      <div style="background:var(--soft);border-radius:12px;padding:12px;margin-top:10px">
-        <b style="font-size:13.5px">1. 고객에게 보맵 카드 보내기</b>
-        <div class="muted" style="font-size:12px;margin-top:2px">고객이 카드에서 등록하면 '보험 분석 리포트' PDF를 받을 수 있어요. 내 카드 링크는 이 폰에 저장돼요.</div>
-        <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">내 보맵 카드 링크</label><input id="bjCard" value="${esc(lsGet('pf_bomap_card') || '')}" placeholder="https://card.bomapp.co.kr/..." autocomplete="off" inputmode="url" /></div><button class="btn small" id="bjCardSend" style="margin-bottom:4px">고객에게 보내기</button></div>
-        <b style="font-size:13.5px;display:block;margin-top:12px">2. 리포트 받으면 고객 만들고 PDF 올리기</b>
-      </div>
       <div style="display:flex;gap:8px;align-items:end;margin-top:6px"><div style="flex:1"><label>고객 이름</label><input id="bjNew" autocomplete="off" placeholder="예: 홍길동" /></div><button class="btn" id="bjNewGo" style="margin-bottom:2px">새로 시작</button></div>
       ${B.list.length ? `<label>이 폰에 저장된 고객</label>${B.list.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).map(c => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line2)"><a href="#" data-bjopen="${c.id}" style="font-weight:700;color:var(--text);text-decoration:none">${esc(c.name)} <span class="muted" style="font-size:12px">계약 ${(c.contracts || []).length}건 · ${esc(String(c.updatedAt || '').slice(5, 10).replace('-', '.'))}</span></a><button class="icon-btn" data-bjdel="${c.id}" title="삭제">${ic('x', 16)}</button></div>`).join('')}` : ''}</div>`;
     const go = () => { const n = $('bjNew').value.trim(); if (!n) return toast('고객 이름을 넣어 주세요'); const c = { id: bjId(), name: n, contracts: [], updatedAt: new Date().toISOString() }; B.list.push(c); B.cur = c.id; B.tab = 'old'; B.open = null; bjSave(); renderBojang(); };
     $('bjNewGo').onclick = go; $('bjNew').onkeydown = (e) => { if (e.key === 'Enter') go(); };
-    $('bjCard').onchange = (e) => lsSet('pf_bomap_card', e.target.value.trim());
-    $('bjCardSend').onclick = async () => {
-      const url = $('bjCard').value.trim(); if (!/^https:\/\/card\.bomapp\.co\.kr\//.test(url)) return toast('보맵 카드 링크(https://card.bomapp.co.kr/...)를 넣어 주세요');
-      lsSet('pf_bomap_card', url);
-      const text = `안녕하세요, ${S.me?.name || ''} 설계사예요. 아래 카드에서 등록해 주시면 지금 가입하신 보험을 한눈에 정리해 드릴게요.`;
-      if (navigator.share) { try { await navigator.share({ text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
-      try { await navigator.clipboard.writeText(text + '\n' + url); toast('문구와 링크를 복사했어요. 카톡에 붙여 넣어 주세요'); } catch (_) { toast('복사가 안 돼요. 링크를 길게 눌러 복사해 주세요'); }
-    };
     box.querySelectorAll('[data-bjopen]').forEach(a => a.onclick = (e) => { e.preventDefault(); B.cur = a.dataset.bjopen; B.tab = 'old'; B.open = null; renderBojang(); });
     box.querySelectorAll('[data-bjdel]').forEach(b => b.onclick = () => { const c = B.list.find(x => x.id === b.dataset.bjdel); if (!c || !confirm(`${c.name} 고객의 보장분석을 이 폰에서 지울까요?`)) return; B.list = B.list.filter(x => x !== c); bjSave(); renderBojang(); });
     return;
@@ -2149,10 +2136,10 @@ function renderBojang(){
   const tabs = [['old', `기존 계약 ${olds.length}`], ['diag', '보장 진단'], ['new', `신규 설계 ${news.length}`], ['res', '전후 비교']];
   let body = '';
   if (B.tab === 'res') body = bjResultHtml(cu);
-  else if (B.tab === 'diag') body = olds.length ? `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjDiagImg" style="flex:1">이미지로 저장·공유</button></div><div id="bjDiag">${bjDiagHtml(cu)}</div>` : '<div class="empty">기존 계약을 먼저 넣어 주세요 (리포트 PDF로 채우면 바로 돼요)</div>';
+  else if (B.tab === 'diag') body = olds.length ? `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjDiagImg" style="flex:1">이미지로 저장·공유</button></div><div id="bjDiag">${bjDiagHtml(cu)}</div>` : '<div class="empty">기존 계약을 먼저 넣어 주세요</div>';
   else {
     const list = B.tab === 'old' ? olds : news;
-    body = (B.tab === 'old' ? bjImportHtml() : '') + (B.tab === 'new' ? bjKeepHtml(olds) + bjPropHtml() + (news.length ? `<div style="font-weight:700;font-size:14px;margin:14px 0 8px">새로 제안하는 계약 ${news.length}건</div>` : '') : '')
+    body = (B.tab === 'new' ? bjKeepHtml(olds) + bjPropHtml() + (news.length ? `<div style="font-weight:700;font-size:14px;margin:14px 0 8px">새로 제안하는 계약 ${news.length}건</div>` : '') : '')
       + (list.map((c, i) => bjContractHtml(c, i)).join('') || `<div class="empty">${B.tab === 'old' ? '고객이 지금 가진 계약을 추가해 주세요' : '제안할 계약을 추가해 주세요'}</div>`)
       + `<button class="btn ghost block" id="bjAdd">${B.tab === 'old' ? '기존 계약 추가' : '신규 계약 추가'}</button>`;
   }
@@ -2212,7 +2199,6 @@ function bjBind(box, cu){
   box.querySelectorAll('[data-bjtoggle]').forEach(el => el.onclick = () => { B.open = B.open === el.dataset.bjtoggle ? null : el.dataset.bjtoggle; renderBojang(); });
   box.querySelectorAll('[data-bjkeep]').forEach(el => el.onclick = () => { const c = find(el.dataset.bjkeep); c.keep = el.dataset.v === '1'; bjSave(); renderBojang(); });
   box.querySelectorAll('[data-bjdelc]').forEach(el => el.onclick = () => { if (!confirm('이 계약을 지울까요?')) return; cu.contracts = cu.contracts.filter(c => c.id !== el.dataset.bjdelc); bjSave(); renderBojang(); });
-  const imp = $('bjRepGo'); if (imp) { imp.onclick = () => bjImportReport(cu); $('bjRepFile').onchange = () => bjImportReport(cu); }
   const img = $('bjImg'); if (img) img.onclick = () => bjExportImage(cu);
   const dimg = $('bjDiagImg'); if (dimg) dimg.onclick = () => bjSnap(bjDiagHtml(cu, true), `보장진단_${cu.name}_${iso(new Date())}.png`, dimg, 720);
   const xl = $('bjXls'); if (xl) xl.onclick = () => bjExportExcel(cu, xl);
@@ -2221,14 +2207,6 @@ function bjBind(box, cu){
   box.querySelectorAll('[data-bjkeepall]').forEach(el => el.onclick = () => { cu.contracts.forEach(c => { if (c.side === 'old') c.keep = el.dataset.bjkeepall === '1'; }); bjSave(); renderBojang(); });
   const pg = $('bjPropGo'); if (pg) { pg.onclick = () => bjImportProposal(cu); $('bjPropFile').onchange = () => bjImportProposal(cu); }
   box.querySelectorAll('[data-bjtab2]').forEach(b => b.onclick = () => { B.tab = b.dataset.bjtab2; renderBojang(); });
-}
-function bjImportHtml(){
-  return `<div style="background:var(--soft);border-radius:12px;padding:12px;margin-bottom:12px">
-    <b style="font-size:14px">보험 분석 리포트 PDF로 채우기</b>
-    <div class="muted" style="font-size:12px;margin-top:4px">고객이 보맵 등에서 받은 <b>보험 분석 리포트</b> PDF를 올리면 계약별 보험사 · 보험료 · 주요보장이 자동으로 들어가요. 파일은 이 폰 안에서만 읽고 서버로 보내지 않아요.</div>
-    <label style="margin:8px 0 4px">리포트 PDF</label><input id="bjRepFile" type="file" accept="application/pdf" />
-    <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">PDF 암호 (걸려 있으면)</label><input id="bjRepPw" type="password" autocomplete="off" /></div><button class="btn" id="bjRepGo" style="margin-bottom:2px">읽기</button></div>
-    <div id="bjRepOut" class="muted" style="font-size:12px;margin-top:6px"></div></div>`;
 }
 function bjKeepHtml(olds){   // 신규 설계: 기존 계약 중 유지/해지 고르기
   if (!olds.length) return '<div class="exp-note" style="margin:0 0 10px">기존 계약이 없어요. 기존 계약 탭에서 먼저 넣으면 여기서 유지·해지를 고를 수 있어요.</div>';
@@ -2280,28 +2258,6 @@ async function bjReadPdf(f, pw){   // PDF 글자 읽기 — 폰(브라우저) �
   }
   const buf = new Uint8Array(await f.arrayBuffer());
   return HEALTH.readPdf(buf, pdfjsLib, null, window.PDFLibDec, pw || '');
-}
-async function bjImportReport(cu){
-  const f = ($('bjRepFile').files || [])[0], out = $('bjRepOut'); if (!f) return toast('리포트 PDF를 골라 주세요');
-  const pw = $('bjRepPw').value || '';
-  out.textContent = '읽는 중… (처음엔 몇 초 걸려요)';
-  try {
-    const pages = await bjReadPdf(f, pw);
-    const r = BOJANG.parseReport(pages);
-    if (!r.cols) { out.textContent = '보험 분석 리포트 형식이 아니에요. "상품별 주요 정상 보장" 표가 있는 리포트인지 확인해 주세요.'; return; }
-    const olds = cu.contracts.filter(c => c.side === 'old');
-    if (olds.length && !confirm(`이미 넣은 기존 계약 ${olds.length}건을 리포트 내용으로 바꿀까요?\n취소를 누르면 지금 계약 뒤에 추가해요.`)) {}
-    else cu.contracts = cu.contracts.filter(c => c.side !== 'old');
-    r.contracts.forEach(c => cu.contracts.push({ id: bjId(), ...c }));
-    if (r.birth) cu.birth = r.birth; if (r.gender) cu.gender = r.gender;
-    bjSave(); bjLoad().open = null; renderBojang();   // 결과 안내는 기존 계약 탭에. 보장 진단은 탭 눌러 보기
-    const o = $('bjRepOut');
-    if (o) o.innerHTML = `리포트에서 보유 계약 <b>${r.contracts.length}건</b>을 모두 넣었어요.${r.name && r.name !== cu.name ? ` (리포트 고객명: ${esc(r.name)})` : ''}`
-      + (r.skipped.length ? `<br>이 중 ${r.skipped.length}건은 9가지 주요보장이 없어서 대표 보장을 비고에 적었어요: ${r.skipped.map(c => esc(`${c.ins} ${c.product}`)).join(', ')}` : '')
-      + '<br>실비 세대는 가입일로 추정했어요. 확인되면 <b>보장 진단</b> 탭에서 고객에게 바로 보여 주세요.';
-  } catch (e) {
-    out.textContent = e.code === 'NEED_PW' ? 'PDF에 암호가 걸려 있어요. 암호를 넣고 다시 읽어 주세요.' : e.code === 'BAD_PW' ? '암호가 맞지 않아요.' : '읽기 실패: ' + e.message;
-  }
 }
 /* 보장 진단 — 상담 자리에서 고객에게 보여 주는 화면 */
 function bjDiagHtml(cu, forImage){
