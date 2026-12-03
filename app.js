@@ -5,6 +5,36 @@ const SUPABASE_KEY = 'sb_publishable_mUZoWEQwlUGdMKGoOdV7Cw_Clzlg6iQ';   // 공�
 const ID_DOMAIN = 'powerfc.app';                                         // 사원번호 → 로그인용 이메일 (실제 메일은 안 보냄)
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
+/* 읽기 캐시 — 같은 조회를 짧은 시간 안에 다시 하면 서버에 안 가고 바로 보여 줌(탭·버튼 전환이 즉시).
+   저장·수정·삭제를 한 번이라도 하면 캐시를 통째로 비워서 바뀐 내용이 바로 보이게 함. 앱으로 돌아오거나 로그인이 바뀌어도 비움. */
+const QC = { ttl: 60000, map: new Map() };
+const READ_RPC = new Set(['perf', 'perf_team', 'perf_asm', 'last_sync', 'car_due', 'lead_funnel', 'recruit_board', 'retention', 'retention_board', 'team_coach', 'three_w', 'three_w_board', 'push_public_key']);
+const cacheClear = () => QC.map.clear();
+(function(){
+  const WRITE = new Set(['insert', 'update', 'upsert', 'delete']);
+  const clone = (r) => { try { return structuredClone(r); } catch (_) { return r; } };
+  const run = (target, chain, read) => {
+    if (!read){ cacheClear(); return new Promise((ok, no) => target.then(ok, no)).finally(cacheClear); }
+    let key; try { key = JSON.stringify(chain); } catch (_) { return new Promise((ok, no) => target.then(ok, no)); }
+    const hit = QC.map.get(key);
+    if (hit && Date.now() - hit.at < QC.ttl) return hit.p.then(clone);
+    const p = new Promise((ok, no) => target.then(ok, no));
+    const ent = { at: Date.now(), p }; QC.map.set(key, ent);
+    p.then(r => { if (!r || r.error) QC.map.get(key) === ent && QC.map.delete(key); }, () => QC.map.get(key) === ent && QC.map.delete(key));
+    return p.then(clone);
+  };
+  const track = (target, chain, read) => new Proxy(target, { get(t, prop){
+    if (prop === 'then') return typeof t.then === 'function' ? (res, rej) => run(t, chain, read).then(res, rej) : undefined;
+    const v = t[prop]; if (typeof v !== 'function') return v;
+    return (...a) => { const out = v.apply(t, a); return out && typeof out.then === 'function' ? track(out, chain.concat([[prop, a]]), read && !WRITE.has(prop)) : out; };
+  } });
+  const from = sb.from.bind(sb), rpc = sb.rpc.bind(sb);
+  sb.from = (table) => track(from(table), [['from', table]], true);
+  sb.rpc = (name, args, opt) => track(rpc(name, args, opt), [['rpc', name, args || null]], READ_RPC.has(name));
+  let hiddenAt = 0;   // 30초 넘게 다른 앱에 있다 오면 새로 불러옴(동기화·다른 사람이 바꾼 내용)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 30000) cacheClear(); });
+})();
+
 const S = { user: null, me: null, teams: [], tab: 'home', period: 'week0', rankView: 'fc', members: [], manageFilter: 'pending' };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -63,7 +93,7 @@ async function boot(){
   registerSW();
   const { data } = await sb.auth.getSession();
   S.user = data.session?.user || null;
-  sb.auth.onAuthStateChange((_e, session) => { const was = S.user?.id; S.user = session?.user || null; if (was !== S.user?.id) route(); });
+  sb.auth.onAuthStateChange((_e, session) => { const was = S.user?.id; S.user = session?.user || null; if (was !== S.user?.id){ cacheClear(); route(); } });
   route();
 }
 async function loadTeams(){ const { data } = await sb.from('teams').select('id,name').order('name'); S.teams = data || []; }
@@ -73,12 +103,13 @@ async function loadMe(){
   S.me = data || null;
 }
 async function route(){
-  await loadTeams();
+  // 팀·내 정보·주간 기준을 한꺼번에 불러옴(예전엔 하나씩 차례로 → 첫 화면이 늦게 뜸)
+  const wk = S.user ? loadWeeks().catch(() => {}) : null;
+  await Promise.all([loadTeams(), loadMe()]);
   if (!S.user) return renderLogin();
-  await loadMe();
   if (!S.me) return renderSignupProfile();
   if (!S.me.active) return renderPending();
-  await loadWeeks().catch(() => {});
+  await wk;
   const qs = new URLSearchParams(location.search);
   if (qs.get('tab')){ S.tab = qs.get('tab');
     if (qs.get('week')){ S.period = 'pick'; S.pick = { unit: 'week', date: qs.get('week'), from: qs.get('week'), to: qs.get('week') }; S.rankView = 'fc'; }
@@ -207,7 +238,7 @@ function tabs(){
 function renderShell(){
   const tb = $('tabbar'); tb.classList.remove('hidden');
   $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
-  $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); S.tab = b.dataset.tab; renderShell(); });
+  $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><button class="fb-top" id="fbTop" type="button">의견</button></header><div id="view"></div>`;
   $('fbTop').onclick = () => fbSheet(screenLabel());
@@ -221,6 +252,19 @@ function renderShell(){
   }
   ({ home: viewHome, work: viewWork, tools: viewTools, rank: viewRank, canp: viewCanp, more: viewMore }[S.tab] || viewHome)();
 }
+
+/* 화면 안에서 버튼을 눌러 같은 화면을 다시 그릴 때, 잠깐 '불러오는 중'으로 짧아지면서 맨 위로 튀지 않게 높이를 붙잡아 둠 */
+(function(){
+  let mo = null, tm = null;
+  const release = (v) => { if (mo){ mo.disconnect(); mo = null; } clearTimeout(tm); if (v) v.style.minHeight = ''; };
+  document.addEventListener('click', (e) => {
+    const v = $('view'); if (!v || !e.target.closest || !v.contains(e.target) || !e.target.closest('button,[data-wv],[data-hv],[data-p],[data-v]')) return;
+    release(v); v.style.minHeight = v.offsetHeight + 'px';
+    let quiet; const done = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!v.querySelector('.empty.loading')) release(v); else done(); }, 150); };
+    mo = new MutationObserver(done); mo.observe(v, { childList: true, subtree: true }); done();
+    tm = setTimeout(() => release(v), 4000);
+  }, true);
+})();
 
 /* 동기화가 멈추면 총무·지점장·운영자에게 경고 (에즈는 매일 인증번호가 필요해서 완전 자동이 안 됨) */
 async function syncWarn(){
@@ -319,13 +363,14 @@ async function viewHome(){
   const sbar = await subjBar(viewHome);
   const top0 = top; const topF = () => sbar + top0();
   if (S.homeView === 'pay'){ $('view').innerHTML = topF() + '<div id="payView"></div>'; bindTop(); return viewSalary(); }
-  if (S.homeView === 'cust'){ $('view').innerHTML = topF() + '<div id="leadView"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; bindTop(); return viewLeads(); }
-  if (S.homeView === 'today'){ $('view').innerHTML = topF() + '<div id="todayView"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; bindTop(); return viewToday(); }
+  if (S.homeView === 'cust'){ $('view').innerHTML = topF() + '<div id="leadView"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; bindTop(); return viewLeads(); }
+  if (S.homeView === 'today'){ $('view').innerHTML = topF() + '<div id="todayView"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; bindTop(); return viewToday(); }
   const v = $('view');
-  v.innerHTML = topF() + `<div class="card"><div class="empty">불러오는 중…</div></div>`; bindTop();
+  v.innerHTML = topF() + `<div class="card"><div class="empty loading">불러오는 중…</div></div>`; bindTop();
   const O = S.off = S.off || { week: 0, month: 0, conv: 0, year: 0, q: 0 };
   const ranges = [periodAt('week', O.week), periodAt('month', O.month), periodAt('conv', O.conv), periodAt('year', O.year)];
   const selYM = ranges[1].from.slice(0, 7);
+  const seasonP = seasonHtml().catch(() => '');   // 시즌 시상도 같이 불러옴(예전엔 다 받은 뒤 따로)
   const [rows, w3, ret, ls] = await Promise.all([
     Promise.all(ranges.map(perf)),
     sb.rpc('three_w', { p_member: who().id }).then(r => (r.data || [])[0] || { streak: 0, best: 0, this_week: 0 }),
@@ -339,7 +384,7 @@ async function viewHome(){
   const exNote = (i) => S.withExp && ex[i].cnt ? `<div class="exp-note">예상 ${ex[i].cnt}건 · CANP ${won(ex[i].canp)} 포함</div>` : '';
   const rankOf = (r) => { const sorted = [...r].filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp); const i = sorted.findIndex(x => x.member_id === who().id); return i < 0 ? '-' : `${i + 1}위 / ${sorted.length}명`; };
   const conv = mine[2];
-  const seasonCards = await seasonHtml();
+  const seasonCards = await seasonP;
   const CONV_CANP = 15500000, CONV_CMIP = 3500000;
   const pc = (a, b) => Math.min(100, Math.round(a / b * 100));
   const tgt = SAL.getParams(SAL.ME, selYM);
@@ -653,7 +698,7 @@ async function renderLead(){
   S.leadDay = S.leadDay || (new Date().getHours() >= 22 ? tmr : today);
   if (isBM) S.leadTeam = S.leadTeam || S.me.team_id || S.teams[0]?.id; else S.leadTeam = S.me.team_id;
   const day = S.leadDay;
-  box.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  box.innerHTML = `<div class="card"><div class="empty loading">불러오는 중…</div></div>`;
   const { data: team, error } = await sb.rpc('team_coach', { p_day: day, p_team: S.leadTeam || null });
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   const ppl = (team || []).filter(Boolean);
@@ -735,7 +780,7 @@ const MEMBER_INPUT_FIELDS = [
   ['damagePremium', '손보 월납 (원)', true], ['maintenanceCanp', '유지CANP (20회차부터 1% 적용, 원)', false], ['currentBP', '현재 BP (원)', false],
 ];
 async function viewSalary(){
-  const box = $('payView'); box.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const box = $('payView'); box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   await Promise.all([loadSalary(), ensureChart()]);
   const m = S.payMonth || thisYM();
   const years = [...new Set([new Date().getFullYear(), ...SAL.monthsWithData().map(x => Number(x.slice(0, 4)))])].sort((a, b) => b - a);
@@ -1300,7 +1345,7 @@ async function renderInfoToday(el){
 async function infoSheet(which, after){
   document.getElementById('ldSheet')?.remove();
   const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
-  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="empty">불러오는 중…</div></div>`; document.body.appendChild(d);
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="empty loading">불러오는 중…</div></div>`; document.body.appendChild(d);
   const [T, done, P, issues] = await Promise.all([infoTpl(), infoDone(), which === 'mon' ? loadMyPols() : Promise.resolve([]), which === 'mon' ? weekIssues() : Promise.resolve([])]);
   const G = which === 'mon' ? customerGaps(P) : null;
   S.infoTopic = S.infoTopic || 'issue';
@@ -1513,7 +1558,7 @@ async function renderRcToday(el){
   $('goRc').onclick = () => { S.tab = isBranch() ? 'branch' : 'team'; S.hubSec = 'recruit'; renderShell(); };
 }
 async function hubRecruit(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   await loadPeople().catch(() => {});
   const [{ data: list }, { data: board }] = await Promise.all([sb.from('recruits').select('*').order('updated_at', { ascending: false }).limit(500), sb.rpc('recruit_board')]);
   if (!$('hub')) return;
@@ -1653,7 +1698,7 @@ function rookieCfgSheet(teamId, teamName, after){
   });
 }
 async function hubRookie(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const { data } = await sb.from('profiles').select('*').eq('active', true).in('grade', ['FC', 'ASM']).order('name');
   const teamId = isBranch() ? (S.leadTeam || S.me.team_id || S.teams[0]?.id) : S.me.team_id;
   const teamName = (S.teams.find(t => t.id === teamId) || {}).name || '우리 팀';
@@ -2594,12 +2639,10 @@ const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
 function stepDate(d, k){ if (!d) return null; if (k === 'deliver') return d.delivered_at; if (k === 'monitor') return d.monitored_at; return (d.checks || {})[k] || null; }
 async function viewWork(){
   const v = $('view');
-  v.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  // 같은 화면을 다시 그릴 때는 지금 화면을 그대로 두고 바꿈(깜빡임·맨 위로 튀는 것 방지)
+  if (!$('wkMain')) v.innerHTML = `<div class="card"><div class="empty loading">불러오는 중…</div></div>`;
   S.workView = S.workView || 'todo';
-  const modeSeg = '';   // 팀 실효·미납은 '우리 팀'·'지점 관리' 탭으로 옮김
-  const bindMode = () => v.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => { S.workMode = b.dataset.wm; viewWork(); });
   const sbar = await subjBar(viewWork);
-  const since = iso(addD(new Date(), -120));
   const [pol, del, hcq] = await Promise.all([
     (async () => { const all = []; for (let i = 0; i < 20; i++){   // 계약이 1,000건 넘어도 전부 (1,000건씩)
       const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id')
@@ -2609,39 +2652,69 @@ async function viewWork(){
     sb.from('happycalls').select('*').eq('member_id', who().id).neq('status', 'cleared').order('deadline'),
   ]);
   if (pol.error){ v.innerHTML = `<div class="card"><div class="empty">불러오기 실패: ${esc(pol.error.message)}</div></div>`; return; }
-  const P = pol.data || []; const D = Object.fromEntries((del.data || []).map(d => [d.policy_id, d]));
-  const today = iso(new Date());
+  S.work = { sbar, P: pol.data || [], D: Object.fromEntries((del.data || []).map(d => [d.policy_id, d])), HC: hcq?.data || [] };
+  drawWork();
+}
+/* 프로세스 6단계는 계약자 한 분당 한 번만 — 같은 계약자의 계약이 여러 건이면 한 카드로 묶고, 누르면 그 계약들에 한꺼번에 완료 표시 */
+const ckey = (x) => (x.contractor_name || '').replace(/\s/g, '') || '#' + x.id;
+function groupPols(list){ const m = new Map(); list.forEach(x => { const k = ckey(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return [...m.values()]; }
+function gStep(g, s, D, today){
+  const ps = g.filter(x => !(s.damageOnly && x.kind !== 'damage') && !D[x.id]?.excluded); if (!ps.length) return null;
+  const left = ps.filter(x => !stepDate(D[x.id], s.k));
+  const done = left.length ? null : ps.map(x => stepDate(D[x.id], s.k)).sort().pop();
+  const base = left.map(x => x.contract_date || x.receipt_date || today).sort()[0];
+  const dl = s.due && !done ? s.due - daysBetween(base, today) : null;
+  return { s, ps, left, done, dl, late: dl != null && dl < 0 };
+}
+const gSteps = (g, D, today) => STEPS.map(s => gStep(g, s, D, today)).filter(Boolean);
+function drawWork(){
+  const v = $('view'); const W = S.work; if (!v || !W || S.tab !== 'work') return;
+  const { sbar, P, D, HC } = W;
+  const today = iso(new Date()), since = iso(addD(new Date(), -120));
   const fresh = P.filter(x => ['정상', '미결'].includes(x.status) && (x.contract_date || x.receipt_date || '') >= since);
   const unpaid = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).sort(lapseOrder);
   const lapsed = P.filter(x => x.status === '실효');
-  const pending = (x) => STEPS.filter(s => !(s.damageOnly && x.kind !== 'damage') && !(D[x.id]?.excluded) && !stepDate(D[x.id], s.k));
-  const late = (x) => pending(x).filter(s => s.due && daysBetween(x.contract_date || x.receipt_date, today) > s.due);
-  const todo = fresh.filter(x => pending(x).length);
-  const lateCnt = fresh.filter(x => late(x).length).length;
+  const freshG = groupPols(fresh).map(g => ({ g, st: gSteps(g, D, today) }));
+  const todoG = freshG.filter(x => x.st.some(s => !s.done));
+  const lateCnt = todoG.filter(x => x.st.some(s => s.late)).length;
   const every = P.slice().sort((a, b) => (b.contract_date || b.receipt_date || '').localeCompare(a.contract_date || a.receipt_date || ''));
-  const HC = hcq?.data || []; const hcOpen = HC.filter(x => x.status === 'open').length;
+  const hcOpen = HC.filter(x => x.status === 'open').length;
   if (S.workView === 'hc' && !HC.length) S.workView = 'todo';
   const SIL = silsonRows(P); const silN = SIL.filter(r => r.old || (r.dl >= -365 && r.dl <= 180)).length;
-  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ...(SIL.length ? [['silson', `실손 5세대 ${silN}`]] : []), ['every', `전체 ${P.length}`]];
   if (S.workView === 'silson' && !SIL.length) S.workView = 'todo';
-  const list = S.workView === 'todo' ? todo : S.workView === 'all' ? fresh : S.workView === 'unpaid' ? unpaid : S.workView === 'lapsed' ? lapsed : every;
-  v.innerHTML = modeSeg + sbar + `
-    <div class="card" style="padding:10px 12px"><input id="wkQ" type="search" placeholder="계약자 · 피보험자 · 증권번호로 찾기" value="${esc(S.workQ || '')}" autocomplete="off" /></div>
-    <div id="wkRes"></div><div id="wkMain">
-    <div class="card"><div class="kpi"><div><b>${todo.length}</b><span>진행할 계약</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
-    <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${S.workView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${S.workView === 'hc' ? `${HC[0]?.memo ? `<div class="card warn"><b>${esc(HC[0].insurer)} 안내</b><div class="foot" style="white-space:pre-line">${esc(HC[0].memo)}</div></div>` : ''}${HC.map(x => hcCard(x, { mark: mine() })).join('')}` : ''}
-    ${S.workView === 'silson' ? silsonHtml(SIL) : ''}
-    ${['hc', 'silson'].includes(S.workView) ? '' : list.length ? list.slice(0, S.workView === 'every' ? (S.workMore || 100) : 1000).map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : S.workView === 'every' ? `<div class="card">${polHead(x)}</div>` : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
-    ${S.workView !== 'hc' && S.workView === 'every' && list.length > (S.workMore || 100) ? `<button class="btn ghost block" id="wkMore">더 보기 (${list.length - (S.workMore || 100)}건)</button>` : ''}
-    <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 항목을 누르면 오늘 날짜로 완료돼요(다시 누르면 취소).</div></div>`;
-  { let t; const qi = $('wkQ'); qi.oninput = () => { S.workQ = qi.value; clearTimeout(t); t = setTimeout(() => workSearch(qi.value), 300); }; if (S.workQ) workSearch(S.workQ); }
-  const mb = $('wkMore'); if (mb) mb.onclick = () => { S.workMore = (S.workMore || 100) + 200; viewWork(); };
-  bindMode();
-  v.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; viewWork(); });
-  if (S.workView === 'silson') bindSilson(v, SIL, viewWork);
-  bindHc(v, viewWork);
-  v.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pid, b.dataset.step, D[b.dataset.pid]));
+  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todoG.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ...(SIL.length ? [['silson', `실손 5세대 ${silN}`]] : []), ['every', `전체 ${P.length}`]];
+  const wv = S.workView; const more = S.workMore || 100;
+  let body;
+  if (wv === 'hc') body = `${HC[0]?.memo ? `<div class="card warn"><b>${esc(HC[0].insurer)} 안내</b><div class="foot" style="white-space:pre-line">${esc(HC[0].memo)}</div></div>` : ''}${HC.map(x => hcCard(x, { mark: mine() })).join('')}`;
+  else if (wv === 'silson') body = silsonHtml(SIL);
+  else if (wv === 'todo' || wv === 'all'){ const L = wv === 'todo' ? todoG : freshG;
+    body = L.length ? L.map(x => procCard(x.g, x.st)).join('') : `<div class="card"><div class="empty">${wv === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`; }
+  else { const L = wv === 'unpaid' ? unpaid : wv === 'lapsed' ? lapsed : every;
+    body = L.length ? L.slice(0, wv === 'every' ? more : 1000).map(x => wv === 'every' ? `<div class="card">${polHead(x)}</div>` : lapseCard(x)).join('') : `<div class="card"><div class="empty">해당 계약이 없어요</div></div>`;
+    if (wv === 'every' && L.length > more) body += `<button class="btn ghost block" id="wkMore">더 보기 (${L.length - more}건)</button>`; }
+  const hadMain = !!$('wkMain'); const q = $('wkQ'); const focused = q && document.activeElement === q;
+  const main = `<div class="card"><div class="kpi"><div><b>${todoG.length}</b><span>진행할 계약자</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
+    <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${wv === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${body}
+    <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 한 계약자에게 계약이 여러 건이면 한 번만 나오고, 누르면 그 계약들이 함께 완료돼요(다시 누르면 취소).</div>`;
+  if (hadMain && $('wkSbar')){   // 검색창은 그대로 두고 아래만 바꿈 → 입력 중이던 글자·키보드 유지
+    $('wkMain').innerHTML = main;
+  } else {
+    v.innerHTML = `<div id="wkSbar">${sbar}</div>
+      <div class="card" style="padding:10px 12px"><input id="wkQ" type="search" placeholder="계약자 · 피보험자 · 증권번호로 찾기" value="${esc(S.workQ || '')}" autocomplete="off" /></div>
+      <div id="wkRes"></div><div id="wkMain">${main}</div>`;
+    let t; const qi = $('wkQ'); qi.oninput = () => { S.workQ = qi.value; clearTimeout(t); t = setTimeout(() => workSearch(qi.value), 300); };
+    if (focused) qi.focus();
+    if (S.workQ) workSearch(S.workQ);
+  }
+  $('wkSbar').innerHTML = sbar;
+  if (S.workQ) $('wkMain').classList.add('hidden');
+  const mb = $('wkMore'); if (mb) mb.onclick = () => { S.workMore = more + 200; drawWork(); };
+  const m = $('wkMain');
+  m.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; drawWork(); });
+  if (wv === 'silson') bindSilson(m, SIL, viewWork);
+  bindHc(m, viewWork);
+  m.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pids.split(','), b.dataset.step));
 }
 /* 실효·미납 모아보기 — SM: 우리 팀 / 지점장·운영자: 지점 전체 + 팀별 탭 */
 async function viewTeamLapse(v, modeSeg, bindMode){
@@ -2688,7 +2761,7 @@ async function workSearch(q){
   const box = $('wkRes'), main = $('wkMain'); if (!box) return;
   const k = q.replace(/[,()%*\\"']/g, '').trim();
   if (!k){ box.innerHTML = ''; main.classList.remove('hidden'); return; }
-  main.classList.add('hidden'); box.innerHTML = '<div class="card"><div class="empty">찾는 중…</div></div>';
+  main.classList.add('hidden'); if (!box.innerHTML) box.innerHTML = '<div class="card"><div class="empty loading">찾는 중…</div></div>';
   const kn = k.replace(/[\s-]/g, '');
   const cols = 'id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id';
   const ors = [`contractor_name.ilike.*${k}*`, `insured_name.ilike.*${k}*`, `policy_no.ilike.*${k}*`]; if (kn !== k) ors.push(`policy_no.ilike.*${kn}*`);
@@ -2697,17 +2770,43 @@ async function workSearch(q){
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   const people = canPeek() ? await loadPeople() : []; const nm = Object.fromEntries(people.map(p => [p.id, p.name]));
   const rows = (data || []).map(x => ({ ...x, _who: x.recruiter_id && x.recruiter_id !== S.me.id && nm[x.recruiter_id] ? '모집 ' + nm[x.recruiter_id] : '' }));
-  box.innerHTML = `<div class="foot" style="margin:0 0 8px">'${esc(k)}' ${rows.length >= 100 ? '100건 넘게 나와요. 더 자세히 적어 보세요' : rows.length + '건'}${canPeek() ? ` · ${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}에서 찾았어요` : ''}</div>`
-    + (rows.length ? rows.map(x => `<div class="card">${polHead(x)}</div>`).join('') : '<div class="card"><div class="empty">찾는 계약이 없어요.</div></div>');
+  box.innerHTML = `<div class="row-b" style="margin:0 0 8px;align-items:center"><div class="foot" style="margin:0">'${esc(k)}' ${rows.length >= 100 ? '100건 넘게 나와요. 더 자세히 적어 보세요' : rows.length + '건'}${canPeek() ? ` · ${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}에서 찾았어요` : ''}</div>${rows.length > 1 ? '<button class="btn small ghost" data-cpall>모두 복사</button>' : ''}</div>`
+    + (rows.length ? rows.map((x, i) => `<div class="card">${polHead(x)}<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn small ghost" data-cp="${i}">계약 내용 복사</button></div></div>`).join('') : '<div class="card"><div class="empty">찾는 계약이 없어요.</div></div>');
+  box.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => copyText(polText(rows[+b.dataset.cp]), '계약 내용을 복사했어요'));
+  const all = box.querySelector('[data-cpall]'); if (all) all.onclick = () => copyText(rows.map(polText).join('\n\n'), `${rows.length}건을 복사했어요`);
 }
-function procCard(x, d, lateSteps){
-  const base = x.contract_date || x.receipt_date; const today = iso(new Date());
-  const chips = STEPS.filter(s => !(s.damageOnly && x.kind !== 'damage')).map(s => {
-    const done = stepDate(d, s.k); const over = !done && s.due && daysBetween(base, today) > s.due;
-    const left = s.due && !done ? s.due - daysBetween(base, today) : null;
-    return `<button class="chip ${done ? 'done' : over ? 'late' : ''}" data-step="${s.k}" data-pid="${x.id}">${done ? ic('check', 13) + ' ' : ''}${s.label}${done ? ` <small>${done.slice(5)}</small>` : left != null ? ` <small>${left >= 0 ? 'D-' + left : (-left) + '일 지남'}</small>` : ''}</button>`;
+/* 계약 한 건을 카톡·문자·메모에 붙여넣기 좋은 글로 */
+function polText(x){
+  const kind = { life: '생보', damage: '손보', auto: '자동차', general: '일반' }[x.kind] || '';
+  return [
+    `계약자: ${x.contractor_name || '-'}`,
+    `피보험자: ${x.insured_name || x.contractor_name || '-'}`,
+    `보험사: ${x.insurer || '-'}${kind ? ' (' + kind + ')' : ''}`,
+    `상품명: ${x.product || '-'}`,
+    `보험료: ${won(x.premium)}원`,
+    `계약일: ${x.contract_date || x.receipt_date || '-'}`,
+    `증권번호: ${x.policy_no || '-'}`,
+    `상태: ${x.status || '-'}${x.paid_count != null ? ' · 납입 ' + x.paid_count + '회' : ''}${x.unpaid_count ? ' · 미납 ' + x.unpaid_count + '회' : ''}`,
+  ].join('\n');
+}
+async function copyText(text, msg){
+  try { await navigator.clipboard.writeText(text); return toast(msg || '복사했어요'); } catch (_) {}
+  const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (_) {} ta.remove();
+  toast(ok ? (msg || '복사했어요') : '복사가 안 됐어요. 길게 눌러 직접 복사해 주세요');
+}
+function procCard(g, st){
+  const chips = st.map(({ s, ps, left, done, dl }) => {
+    const part = left.length && left.length < ps.length ? ` <small>${ps.length - left.length}/${ps.length}</small>` : '';
+    return `<button class="chip ${done ? 'done' : dl != null && dl < 0 ? 'late' : ''}" data-step="${s.k}" data-pids="${ps.map(x => x.id).join(',')}">${done ? ic('check', 13) + ' ' : ''}${s.label}${done ? ` <small>${done.slice(5)}</small>` : dl != null ? ` <small>${dl >= 0 ? 'D-' + dl : (-dl) + '일 지남'}</small>` : part}</button>`;
   }).join('');
-  return `<div class="card ${lateSteps.length ? 'warn' : ''}">${polHead(x)}<div class="chips">${chips}</div></div>`;
+  const late = st.some(x => x.late);
+  if (g.length === 1) return `<div class="card ${late ? 'warn' : ''}">${polHead(g[0])}<div class="chips">${chips}</div></div>`;
+  const tot = g.reduce((a, x) => a + Number(x.premium || 0), 0);
+  return `<div class="card ${late ? 'warn' : ''}"><div class="row-b"><b>${esc(g[0].contractor_name || '-')}</b><span class="muted">계약 ${g.length}건 · ${won(tot)}원</span></div>
+    <div class="pg-list">${g.map(x => `<div class="pg-item"><div class="row-b"><span class="pg-prod">${esc(x.product || '-')}</span><span class="muted" style="white-space:nowrap">${won(x.premium)}원</span></div>
+      <div class="muted" style="font-size:12px">${esc(x.insurer)} · 계약 ${esc((x.contract_date || x.receipt_date || '').slice(2))}${x.insured_name && x.insured_name !== x.contractor_name ? ' · 피 ' + esc(x.insured_name) : ''} · 증권 <span style="font-variant-numeric:tabular-nums">${esc(x.policy_no || '-')}</span>${x.status && x.status !== '정상' ? ' · ' + esc(x.status) : ''}</div></div>`).join('')}</div>
+    <div class="chips">${chips}</div></div>`;
 }
 /* 18회차 미만 = 유지율·환수에 바로 걸리는 계약 → 빨간 글씨 + 왼쪽 빨간 줄로 눈에 띄게 */
 const under18 = (x) => x.paid_count != null && Number(x.paid_count) < 18;
@@ -2721,18 +2820,24 @@ function lapseCard(x){
   const tag = x.status === '실효' ? '<span class="tag red">실효 · 부활 안내</span>' : n >= 2 ? '<span class="tag red">실효 예정</span>' : '<span class="tag t-warn">미납 ' + n + '회</span>';
   return `<div class="card" style="${u18Style(x)}">${polHead(x)}<div style="margin-top:6px">${tag} ${paidTxt(x)}</div></div>`;
 }
-async function toggleStep(pid, k, d){
+async function toggleStep(pids, k){
   if (!mine()) return toast('다른 사람 화면은 보기만 할 수 있어요');
+  const W = S.work; if (!W) return;
   const today = iso(new Date());
-  const row = { member_id: S.me.id, policy_id: pid, checks: { ...(d?.checks || {}) } };
-  if (d) { row.delivered_at = d.delivered_at; row.monitored_at = d.monitored_at; }
-  const cur = stepDate(d, k);
-  if (k === 'deliver') row.delivered_at = cur ? null : today;
-  else if (k === 'monitor') row.monitored_at = cur ? null : today;
-  else { if (cur) delete row.checks[k]; else row.checks[k] = today; }
-  const { error } = await sb.from('deliveries').upsert(row, { onConflict: 'policy_id' });
-  if (error) return toast('저장 실패: ' + error.message);
-  toast(cur ? '취소했어요' : '완료!'); viewWork();
+  const undo = pids.every(id => stepDate(W.D[id], k));   // 모두 완료 → 다시 누르면 모두 취소
+  const ids = undo ? pids : pids.filter(id => !stepDate(W.D[id], k));
+  const prev = Object.fromEntries(ids.map(id => [id, W.D[id]]));
+  const rows = ids.map(id => { const d = W.D[id];
+    const row = { member_id: S.me.id, policy_id: id, checks: { ...(d?.checks || {}) }, delivered_at: d?.delivered_at || null, monitored_at: d?.monitored_at || null };
+    if (k === 'deliver') row.delivered_at = undo ? null : today;
+    else if (k === 'monitor') row.monitored_at = undo ? null : today;
+    else if (undo) delete row.checks[k]; else row.checks[k] = today;
+    return row; });
+  rows.forEach(r => { W.D[r.policy_id] = { ...(W.D[r.policy_id] || {}), ...r }; });
+  drawWork();   // 서버 응답을 기다리지 않고 바로 표시
+  const { error } = await sb.from('deliveries').upsert(rows, { onConflict: 'policy_id' });
+  if (error){ Object.assign(W.D, prev); ids.forEach(id => { if (!prev[id]) delete W.D[id]; }); drawWork(); return toast('저장 실패: ' + error.message); }
+  toast(undo ? '취소했어요' : ids.length > 1 ? `${ids.length}건 함께 완료!` : '완료!');
 }
 
 /* 지점 랭킹 · MVP */
@@ -2746,7 +2851,7 @@ async function viewRank(){
       ${S.period === 'pick' ? pickHtml() : ''}
       <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준 <span id="snapTag"></span></div></div>
-    <div class="card" id="rankBody"><div class="empty">불러오는 중…</div></div>`;
+    <div class="card" id="rankBody"><div class="empty loading">불러오는 중…</div></div>`;
   v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; viewRank(); });
   v.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.rankView = b.dataset.v; viewRank(); });
   if (S.period === 'pick') bindPick(viewRank);
@@ -3030,7 +3135,7 @@ function bindHcUpload(reload){
 async function hubHC(){
   const h = $('hub'); if (!h) return;
   const canUp = isBranch() || S.me.can_sync;
-  h.innerHTML = (canUp ? hcUploadHtml() : '') + '<div id="hcList"><div class="card"><div class="empty">불러오는 중…</div></div></div>';
+  h.innerHTML = (canUp ? hcUploadHtml() : '') + '<div id="hcList"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>';
   const reload = async () => {
     const since = new Date(Date.now() - 14 * 864e5).toISOString();
     const [{ data, error }, people] = await Promise.all([
@@ -3075,7 +3180,7 @@ async function viewHub(){
   $('view').innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg" style="margin:0">${secs.map(([k, l]) => `<button data-hs="${k}" class="${S.hubSec === k ? 'on' : ''}">${l}${k === 'recruit' && rcNew ? ` <b style="color:var(--bad)">${rcNew}</b>` : ''}${k === 'feedback' && fbNew ? ` <b style="color:var(--bad)">${fbNew}</b>` : ''}</button>`).join('')}</div></div><div id="hub"></div>`;
   $('view').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => { S.hubSec = b.dataset.hs; viewHub(); });
   const hub = $('hub'), sec = S.hubSec;
-  if (sec === 'lead' || sec === 'targets'){ hub.innerHTML = '<div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; return sec === 'lead' ? renderLead() : renderTargets(); }
+  if (sec === 'lead' || sec === 'targets'){ hub.innerHTML = '<div id="mlist"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; return sec === 'lead' ? renderLead() : renderTargets(); }
   if (sec === 'people'){ if (!['pending', 'active', 'left'].includes(S.manageFilter)) S.manageFilter = 'pending'; return viewManage(); }
   if (sec === 'canp') return viewCanp();
   if (sec === 'lapse') return hubLapse();
@@ -3087,7 +3192,7 @@ async function viewHub(){
   if (sec === 'feedback') return hubFeedback();
   return hubStatus();
 }
-function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
+function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
 const pctOf = (a, b) => b > 0 ? Math.round(a / b * 100) : null;
 const rateTxt = (kept, raised) => raised > 0 ? (Math.round(kept / raised * 1000) / 10) + '%' : '-';
 function teamTabs(cur, all = true){
@@ -3104,7 +3209,7 @@ function teamSum(list){
     w3: list.filter(f => f.w3_streak > 0).length, lapse: s('lapse_soon'), unpaid: s('unpaid') };
 }
 async function hubStatus(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const today = iso(new Date());
   const { data, error } = await sb.rpc('team_coach', { p_day: today, p_team: null });
   if (error) return (h.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
@@ -3134,7 +3239,7 @@ async function hubStatus(){
     <div class="note">생보 · 정상+미결 · 접수일 기준. 기록·마무리는 '오늘' 화면의 하루 루틴이에요.</div>`;
 }
 async function hubFunnel(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   S.fnPer = S.fnPer || 'month';
   const now = new Date(), from = S.fnPer === 'week' ? iso(addD(now, -6)) : S.fnPer === 'today' ? iso(now) : iso(new Date(now.getFullYear(), now.getMonth(), 1));
   const { data, error } = await sb.rpc('lead_funnel', { p_from: from });
@@ -3157,7 +3262,7 @@ async function hubFunnel(){
   if ($('fnTeam')) $('fnTeam').onchange = (e) => { S.leadTeam = e.target.value; hubFunnel(); };
 }
 async function hubRet(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const { data, error } = await sb.rpc('retention_board');
   if (error) return (h.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   if (!$('hub')) return;
@@ -3193,7 +3298,7 @@ async function viewManage(){
       <button data-f="left" class="${S.manageFilter === 'left' ? 'on' : ''}">퇴사·반려</button>
       ${inHub ? '' : `<button data-f="targets" class="${S.manageFilter === 'targets' ? 'on' : ''}">팀원 목표</button>
       <button data-f="lead" class="${S.manageFilter === 'lead' ? 'on' : ''}">리딩</button>`}</div>
-      <div class="muted">${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}만 보여요.</div></div><div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>`;
+      <div class="muted">${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}만 보여요.</div></div><div id="mlist"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>`;
   v.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.manageFilter = b.dataset.f; viewManage(); });
   const { data, error } = await sb.from('profiles').select('*').order('name');
   if (error) return ($('mlist').innerHTML = `<div class="card err">${esc(error.message)}</div>`);
@@ -3260,7 +3365,7 @@ async function renderTargets(){
   const all = S.me.is_owner || S.me.grade === 'BM';
   const list = S.members.filter(x => x.active && !['스태프', 'BM'].includes(x.grade) && (all || x.team_id === S.me.team_id))
     .sort((a, b) => (a.team_id || '').localeCompare(b.team_id || '') || a.name.localeCompare(b.name));
-  box.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const ids = list.map(x => x.id);
   const from = m + '-01', to = iso(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0));
   const [st, rows] = await Promise.all([
@@ -3313,13 +3418,13 @@ async function viewCanp(){
   const v = hostEl(); S.canpF = S.canpF || 'check'; S.canpQ = S.canpQ || '';
   v.innerHTML = seg + `
     <div class="card"><div class="card-h"><h2>환산율표</h2><span class="sub">AZ 상품환산율표 PDF</span></div>
-      <div id="rtList"><div class="empty">불러오는 중…</div></div>
+      <div id="rtList"><div class="empty loading">불러오는 중…</div></div>
       <div class="foot">매달 새 표가 나오면 총무 PC의 <b>환산율올리기.bat</b>에 PDF를 끌어다 놓으세요. 표를 저장하고, 에즈 CANP가 없는 생보 계약을 자동으로 다시 계산해요 (에즈 CANP·직접 고친 값은 그대로).
         에즈에는 납입기간이 없어서 <b>납기는 추정</b>이에요 (상품명에 납기가 있으면 그대로, 없으면 종신 10년납·그 외 20년납). 다르면 아래에서 골라 주세요.</div></div>
     <div class="card"><div class="card-h"><h2>계약 CANP 확인·수정</h2><span class="sub">생보</span></div>
       <div class="seg">${[['check', '확인 필요'], ['none', '표에 없음'], ['manual', '직접 수정'], ['all', '전체']].map(([k, l]) => `<button data-cf="${k}" class="${S.canpF === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <input id="canpQ" placeholder="증권번호 · 상품명 · 계약자 · 모집인 검색" value="${esc(S.canpQ)}" />
-      <div id="canpList" style="margin-top:10px"><div class="empty">불러오는 중…</div></div></div>`;
+      <div id="canpList" style="margin-top:10px"><div class="empty loading">불러오는 중…</div></div></div>`;
   v.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { S.canpF = b.dataset.cf; viewCanp(); });
   let t; $('canpQ').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { S.canpQ = e.target.value.trim(); renderCanpList(); }, 350); };
   bindSeg(); renderRateList(); renderCanpList();
@@ -3429,7 +3534,7 @@ const tiersText = (t) => (t || []).map(x => `${x.min / 10000}=${x.pay / 10000}`)
 const capsText = (c) => (c || []).map(x => `${x.kw || '기본'}=${x.cap / 10000}`).join(', ');
 const parseCaps = (txt) => String(txt || '').split(/[\n,]+/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.+?)\s*=\s*([\d.]+)$/); return m ? { kw: m[1] === '기본' ? '' : m[1], cap: Number(m[2]) * 10000 } : null; }).filter(Boolean);
 async function viewIncAdmin(box){
-  box.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const { data, error } = await sb.from('incentives').select('*').order('period_to', { ascending: false }).limit(200);
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   const ed = S.incEdit || null;
@@ -3668,7 +3773,7 @@ async function fbNewCount(){ const { count } = await sb.from('feedback').select(
 async function hubFeedback(){
   const h = $('hub'); if (!h) return;
   S.fbF = S.fbF || 'new';
-  h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const [{ data, error }, { data: ppl }] = await Promise.all([
     sb.from('feedback').select('*').order('created_at', { ascending: false }).limit(300),
     sb.from('profiles').select('id,name,grade,team_id')]);

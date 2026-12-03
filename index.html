@@ -141,6 +141,19 @@
   .nt-line:first-child{border-top:0}
   .nt-b{flex:none;font-size:11px;font-weight:800;padding:3px 7px;border-radius:5px;margin-top:2px}
   .nt-new{background:#F2C14E;color:#1A1405} .nt-up{background:#6EA8FF;color:#0B1630} .nt-fix{background:#FF7A6B;color:#2A0B06}
+  .pg-list{margin-top:8px;border-top:1px solid var(--line2)}
+  .pg-item{padding:8px 0;border-bottom:1px solid var(--line2)}
+  .pg-prod{font-size:13.5px;font-weight:600;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* 반응 속도: 두 번 탭 확대 지연 없애고, 누르는 순간 바로 눌린 느낌 */
+  button,a,.chip,input,select,label{touch-action:manipulation}
+  .seg button,.chip,.btn,nav.tabbar button{transition:background-color .12s,color .12s,transform .08s,filter .12s}
+  .seg button:active,.chip:active,.btn:active{transform:scale(.97)}
+  nav.tabbar button:active{color:var(--navy)}
+  /* '불러오는 중'은 0.3초 넘게 걸릴 때만 보이게(빨리 뜨는 화면에서 깜빡이지 않게) */
+  .empty.loading{animation:ld-in .2s ease .3s both}
+  @keyframes ld-in{from{opacity:0}to{opacity:1}}
+  #view{animation:view-in .16s ease-out}
+  @keyframes view-in{from{opacity:.4}to{opacity:1}}
   footer.copy{max-width:720px;margin:-76px auto 0;padding:0 14px calc(100px + env(safe-area-inset-bottom));text-align:center;font-size:11px;line-height:1.6;color:var(--sub);opacity:.8}
 </style>
 </head>
@@ -152,7 +165,7 @@
 <nav class="tabbar hidden" id="tabbar"><div class="in" id="tabbarIn"></div></nav>
 <div class="toast" id="toast"></div>
 <script>/* 체험 모드(?demo=1 · ?demo=sm)는 가짜 데이터, 아니면 실제 서버 */
-document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><\/script>' : '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');</script>
+document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><\/script>' : '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"><\/script>');</script>
 <script src="insurers.js"></script>
 <script src="forms.js"></script>
 <script src="health.js"></script>
