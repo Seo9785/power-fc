@@ -23,6 +23,7 @@
   python az.py 자동        # (스케줄러가 실행) 묻지 않고 동기화. 로그인이 풀렸으면 운영자·총무 폰으로 알림만 보내고 끝
   python az.py 상태        # 로그인 상태와 최근 자동 실행 기록 보기
   python az.py 해피콜      # '해피콜' 폴더에 넣은 미완료 리스트만 지금 올리기 (동기화 때도 자동으로 올라감)
+  python az.py 시책        # 에즈 '제휴사시책공지'의 새 시책표(시상안)만 지금 가져와 앱에 자동 등록 (동기화 때도 2시간마다 자동)
 
 지키는 것: 읽기만 한다(저장·전송·삭제 단추는 누르지 않음) / 아이디·비밀번호는 환경변수에서만 읽고
 어디에도 출력하지 않음(길이만 확인) / 결과는 out/ 폴더에만 저장(.gitignore) / 화면 출력은 가린 이름만.
@@ -1146,6 +1147,11 @@ def cmd_sync(save, ask=False, add_new=False):
         if res is None:
             return
         headers, rows, reason, ok_date, big = res
+        try:   # 에즈 '제휴사시책공지'의 새 시책표(시상안) → 앱 (2시간에 한 번, 실패해도 동기화는 계속)
+            import ez_sichaek
+            ez_sichaek.collect(ctx, say, log)
+        except Exception as e:
+            say(f"⚠️ 시책표 가져오기 실패: {str(e)[:150]}"); log(f"시책표 실패: {str(e)[:200]}")
     say(f"에즈에서 {len(rows)}줄 읽음 ({reason})")
     ok_push = push_powerfc(headers, rows)
     if ok_push and months_read is None:
@@ -1432,6 +1438,9 @@ def main():
         cmd_schedule(False)
     elif cmd == "상태":
         cmd_status()
+    elif cmd == "시책":     # 에즈 '제휴사시책공지'의 새 시책표만 지금 가져오기 (동기화 때도 자동)
+        import ez_sichaek
+        ez_sichaek.cmd_run()
     elif cmd == "해피콜":   # '해피콜' 폴더 파일만 지금 올리기 (에즈 로그인 불필요)
         run_happycall()
     elif cmd == "끄기":

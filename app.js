@@ -5,6 +5,36 @@ const SUPABASE_KEY = 'sb_publishable_mUZoWEQwlUGdMKGoOdV7Cw_Clzlg6iQ';   // 공�
 const ID_DOMAIN = 'powerfc.app';                                         // 사원번호 → 로그인용 이메일 (실제 메일은 안 보냄)
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
+/* 읽기 캐시 — 같은 조회를 짧은 시간 안에 다시 하면 서버에 안 가고 바로 보여 줌(탭·버튼 전환이 즉시).
+   저장·수정·삭제를 한 번이라도 하면 캐시를 통째로 비워서 바뀐 내용이 바로 보이게 함. 앱으로 돌아오거나 로그인이 바뀌어도 비움. */
+const QC = { ttl: 60000, map: new Map() };
+const READ_RPC = new Set(['perf', 'perf_team', 'perf_asm', 'last_sync', 'car_due', 'lead_funnel', 'recruit_board', 'retention', 'retention_board', 'team_coach', 'three_w', 'three_w_board', 'push_public_key']);
+const cacheClear = () => QC.map.clear();
+(function(){
+  const WRITE = new Set(['insert', 'update', 'upsert', 'delete']);
+  const clone = (r) => { try { return structuredClone(r); } catch (_) { return r; } };
+  const run = (target, chain, read) => {
+    if (!read){ cacheClear(); return new Promise((ok, no) => target.then(ok, no)).finally(cacheClear); }
+    let key; try { key = JSON.stringify(chain); } catch (_) { return new Promise((ok, no) => target.then(ok, no)); }
+    const hit = QC.map.get(key);
+    if (hit && Date.now() - hit.at < QC.ttl) return hit.p.then(clone);
+    const p = new Promise((ok, no) => target.then(ok, no));
+    const ent = { at: Date.now(), p }; QC.map.set(key, ent);
+    p.then(r => { if (!r || r.error) QC.map.get(key) === ent && QC.map.delete(key); }, () => QC.map.get(key) === ent && QC.map.delete(key));
+    return p.then(clone);
+  };
+  const track = (target, chain, read) => new Proxy(target, { get(t, prop){
+    if (prop === 'then') return typeof t.then === 'function' ? (res, rej) => run(t, chain, read).then(res, rej) : undefined;
+    const v = t[prop]; if (typeof v !== 'function') return v;
+    return (...a) => { const out = v.apply(t, a); return out && typeof out.then === 'function' ? track(out, chain.concat([[prop, a]]), read && !WRITE.has(prop)) : out; };
+  } });
+  const from = sb.from.bind(sb), rpc = sb.rpc.bind(sb);
+  sb.from = (table) => track(from(table), [['from', table]], true);
+  sb.rpc = (name, args, opt) => track(rpc(name, args, opt), [['rpc', name, args || null]], READ_RPC.has(name));
+  let hiddenAt = 0;   // 30초 넘게 다른 앱에 있다 오면 새로 불러옴(동기화·다른 사람이 바꾼 내용)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 30000) cacheClear(); });
+})();
+
 const S = { user: null, me: null, teams: [], tab: 'home', period: 'week0', rankView: 'fc', members: [], manageFilter: 'pending' };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -63,7 +93,7 @@ async function boot(){
   registerSW();
   const { data } = await sb.auth.getSession();
   S.user = data.session?.user || null;
-  sb.auth.onAuthStateChange((_e, session) => { const was = S.user?.id; S.user = session?.user || null; if (was !== S.user?.id) route(); });
+  sb.auth.onAuthStateChange((_e, session) => { const was = S.user?.id; S.user = session?.user || null; if (was !== S.user?.id){ cacheClear(); route(); } });
   route();
 }
 async function loadTeams(){ const { data } = await sb.from('teams').select('id,name').order('name'); S.teams = data || []; }
@@ -73,12 +103,13 @@ async function loadMe(){
   S.me = data || null;
 }
 async function route(){
-  await loadTeams();
+  // 팀·내 정보·주간 기준을 한꺼번에 불러옴(예전엔 하나씩 차례로 → 첫 화면이 늦게 뜸)
+  const wk = S.user ? loadWeeks().catch(() => {}) : null;
+  await Promise.all([loadTeams(), loadMe()]);
   if (!S.user) return renderLogin();
-  await loadMe();
   if (!S.me) return renderSignupProfile();
   if (!S.me.active) return renderPending();
-  await loadWeeks().catch(() => {});
+  await wk;
   const qs = new URLSearchParams(location.search);
   if (qs.get('tab')){ S.tab = qs.get('tab');
     if (qs.get('week')){ S.period = 'pick'; S.pick = { unit: 'week', date: qs.get('week'), from: qs.get('week'), to: qs.get('week') }; S.rankView = 'fc'; }
@@ -109,6 +140,7 @@ function renderLogin(mode = 'login'){
       : `
         <label>이름</label><input id="nm" autocomplete="name" />
         <label>사원번호 (로그인 아이디)</label><input id="emp" inputmode="numeric" autocomplete="username" />
+        <label>메리츠 사번 <span class="sub">— 메리츠화재 코드가 있으면</span></label><input id="mz" inputmode="numeric" autocomplete="off" placeholder="숫자 9자리" /><div class="sub" id="mzHint" style="margin-top:4px"></div>
         <label>직급</label><select id="rg"><option value="FC">FC · ASM (설계사)</option><option value="SM">SM (팀장)</option><option value="BM">지점장 (BM)</option><option value="스태프">총무</option></select>
         <div id="teamWrap"><label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select></div>
         <label>휴대폰 번호</label><input id="ph" inputmode="tel" placeholder="010-0000-0000" />
@@ -123,6 +155,7 @@ function renderLogin(mode = 'login'){
   if ($('rg')) $('rg').onchange = () => { const g = $('rg').value; $('teamWrap').style.display = (g === 'BM' || g === '스태프') ? 'none' : '';
     $('rgHint').textContent = g === 'FC' ? '가입 신청 후 소속 팀 SM이 승인하면 사용할 수 있어요.' : '가입 신청 후 운영자(서정원)가 승인하면 사용할 수 있어요.'; };
   $('go').onclick = mode === 'login' ? doLogin : doSignup;
+  mzHint($('mz'), $('mzHint'));
   ['pw', 'pw2'].forEach(id => { const el = $(id); if (el) el.onkeydown = (e) => { if (e.key === 'Enter') $('go').click(); }; });
 }
 async function doLogin(){
@@ -134,30 +167,40 @@ async function doLogin(){
   if (error) $('err').textContent = '사원번호 또는 비밀번호가 맞지 않아요.';
 }
 async function doSignup(){
-  const nm = $('nm').value.trim(), emp = $('emp').value.trim(), rg = $('rg').value, noTeam = rg === 'BM' || rg === '스태프', team = noTeam ? null : $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
+  const nm = $('nm').value.trim(), emp = $('emp').value.trim(), mz = ($('mz')?.value || '').replace(/\s/g, ''), rg = $('rg').value, noTeam = rg === 'BM' || rg === '스태프', team = noTeam ? null : $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
   const err = (m) => ($('err').textContent = m);
   if (!nm || !emp || (!noTeam && !team)) return err(noTeam ? '이름, 사원번호를 넣어 주세요.' : '이름, 사원번호, 소속 팀을 넣어 주세요.');
   if (!/^[0-9A-Za-z]{4,20}$/.test(emp)) return err('사원번호는 숫자·영문 4~20자로 넣어 주세요.');
+  if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return err('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요.');
   if (pw.length < 8) return err('비밀번호는 8자 이상이어야 해요.');
   if (pw !== pw2) return err('비밀번호 확인이 달라요.');
   $('go').disabled = true;
   const { data, error } = await sb.auth.signUp({ email: empToEmail(emp), password: pw, options: { data: { name: nm } } });
   if (error){ $('go').disabled = false; return err(/registered|exists/i.test(error.message) ? '이미 가입된 사원번호예요. 로그인해 주세요.' : '가입 실패: ' + error.message); }
   S.user = data.user;
-  const { error: e2 } = await sb.from('profiles').insert({ id: data.user.id, name: nm, emp_no: emp, team_id: team, phone: ph || null, requested_grade: rg });
+  const { error: e2 } = await profileInsert({ id: data.user.id, name: nm, emp_no: emp, meritz_no: mz || null, team_id: team, phone: ph || null, requested_grade: rg });
   $('go').disabled = false;
   if (e2) return err(/duplicate|unique/i.test(e2.message) ? '이미 등록된 사원번호예요. 소속 SM에게 문의하세요.' : '저장 실패: ' + e2.message);
   route();
+}
+/* 메리츠 사번은 보통 숫자 9자리 — 다르면 안내만 하고 막지는 않음 */
+function mzHint(inp, out){ if (!inp || !out) return; const f = () => { const v = inp.value.replace(/\s/g, ''); out.textContent = v && !/^\d{9}$/.test(v) ? '메리츠 사번은 보통 숫자 9자리예요. 한 번 더 확인해 주세요.' : ''; out.style.color = 'var(--warn)'; }; inp.addEventListener('input', f); f(); }
+/* 가입 저장 — DB에 메리츠 사번 칸(038)이 아직 없으면 그 칸만 빼고 다시 저장(가입이 막히지 않게) */
+async function profileInsert(row){
+  const r = await sb.from('profiles').insert(row);
+  if (r.error && /meritz_no/.test(r.error.message)){ const { meritz_no, ...rest } = row; return sb.from('profiles').insert(rest); }
+  return r;
 }
 function renderSignupProfile(){ // 계정은 있는데 프로필이 없는 경우(가입 도중 끊김)
   const teamOpts = S.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>가입 마무리</h1></header>
     <div class="card"><label>이름</label><input id="nm" /><label>사원번호</label><input id="emp" value="${esc((S.user.email || '').split('@')[0])}" />
+    <label>메리츠 사번 <span class="sub">— 있으면</span></label><input id="mz" inputmode="numeric" placeholder="숫자 9자리" /><div class="sub" id="mzHint" style="margin-top:4px"></div>
     <label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select><label>휴대폰 번호</label><input id="ph" />
     <button class="btn block" id="go">가입 신청</button><div class="err" id="err"></div><button class="btn ghost block" id="out">로그아웃</button></div>`;
-  $('out').onclick = () => sb.auth.signOut();
+  $('out').onclick = () => sb.auth.signOut(); mzHint($('mz'), $('mzHint'));
   $('go').onclick = async () => {
-    const { error } = await sb.from('profiles').insert({ id: S.user.id, name: $('nm').value.trim(), emp_no: $('emp').value.trim(), team_id: $('team').value || null, phone: $('ph').value.trim() || null });
+    const { error } = await profileInsert({ id: S.user.id, name: $('nm').value.trim(), emp_no: $('emp').value.trim(), meritz_no: $('mz').value.replace(/\s/g, '') || null, team_id: $('team').value || null, phone: $('ph').value.trim() || null });
     if (error) $('err').textContent = error.message; else route();
   };
 }
@@ -207,10 +250,11 @@ function tabs(){
 function renderShell(){
   const tb = $('tabbar'); tb.classList.remove('hidden');
   $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
-  $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); S.tab = b.dataset.tab; renderShell(); });
+  $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
-  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><button class="fb-top" id="fbTop" type="button">의견</button></header><div id="view"></div>`;
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><button class="fb-top menu-top-btn" id="menuTop" type="button">메뉴</button><button class="fb-top" id="fbTop" type="button">의견</button></header><div id="view"></div>`;
   $('fbTop').onclick = () => fbSheet(screenLabel());
+  $('menuTop').onclick = openMenu;
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
   if (S.tab === 'canp' && !isBranch() && S.me.can_sync && S.me.grade !== 'SM') return viewHub();   // 총무
   if (['manage', 'canp', 'team', 'branch'].includes(S.tab) && !(S.tab === 'canp' && !isBranch())){   // 예전 주소(?tab=manage)·알림 링크도 새 탭으로
@@ -221,6 +265,84 @@ function renderShell(){
   }
   ({ home: viewHome, work: viewWork, tools: viewTools, rank: viewRank, canp: viewCanp, more: viewMore }[S.tab] || viewHome)();
 }
+
+/* 화면 안에서 버튼을 눌러 같은 화면을 다시 그릴 때, 잠깐 '불러오는 중'으로 짧아지면서 맨 위로 튀지 않게 높이를 붙잡아 둠 */
+(function(){
+  let mo = null, tm = null;
+  const release = (v) => { if (mo){ mo.disconnect(); mo = null; } clearTimeout(tm); if (v) v.style.minHeight = ''; };
+  document.addEventListener('click', (e) => {
+    const v = $('view'); if (!v || !e.target.closest || !v.contains(e.target) || !e.target.closest('button,[data-wv],[data-hv],[data-p],[data-v]')) return;
+    release(v); v.style.minHeight = v.offsetHeight + 'px';
+    let quiet; const done = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (!v.querySelector('.empty.loading')) release(v); else done(); }, 150); };
+    mo = new MutationObserver(done); mo.observe(v, { childList: true, subtree: true }); done();
+    tm = setTimeout(() => release(v), 4000);
+  }, true);
+})();
+
+/* 상단 '메뉴' — 탭별 목차를 한눈에 보고 바로 들어가기. 항목: [이름, 바꿀 화면 상태, 값, 찾아갈 곳] */
+function menuItems(){
+  const T = (tab, label, items) => ({ tab, label, items });
+  const hv = (l, v, a) => [l, 'homeView', v, a], wv = (l, v, a) => [l, 'workView', v, a], rv = (l, v) => [l, 'rankView', v];
+  const out = [
+    T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
+    T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
+    T('tools', '도구', [['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
+    T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('ASM', 'asm'), rv('진급경쟁전', 'promo'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]),
+  ];
+  const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
+  if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
+  out.push(T('more', '내 정보', [['내 정보', null, null]]));
+  return out;
+}
+function openMenu(){
+  if ($('menuWrap')) return;
+  const G = menuItems();
+  const isOn = (g, it) => g.tab === S.tab && it[1] && !it[3] && S[it[1]] === it[2];
+  const d = document.createElement('div'); d.id = 'menuWrap'; d.className = 'menu-wrap';
+  d.innerHTML = `<nav class="menu-panel" role="dialog" aria-label="전체 메뉴"><div class="menu-top"><b>전체 메뉴</b><button class="btn small ghost" id="menuX">닫기</button></div>
+    ${G.map(g => `<div class="menu-sec"><div class="menu-h">${esc(g.label)}</div>${g.items.map((it, i) => `<button class="menu-it${isOn(g, it) ? ' on' : ''}" data-mt="${g.tab}" data-mi="${i}">${esc(it[0])}</button>`).join('')}</div>`).join('')}
+    <div class="menu-copy">© 2026 서정원. All rights reserved.</div></nav>`;
+  document.body.appendChild(d); document.documentElement.style.overflow = 'hidden';
+  requestAnimationFrame(() => d.classList.add('open'));
+  const close = () => { d.classList.remove('open'); document.documentElement.style.overflow = ''; setTimeout(() => d.remove(), 200); };
+  d.onclick = (e) => { if (e.target === d) close(); };
+  $('menuX').onclick = close;
+  d.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => {
+    const g = G.find(x => x.tab === b.dataset.mt), it = g.items[+b.dataset.mi];
+    close(); if (it[1]) S[it[1]] = it[2];
+    if (g.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel();
+    S.tab = g.tab; renderShell(); scrollTo(0, 0);
+    if (it[3]){ const t0 = Date.now(); const seek = () => { const el = document.querySelector(it[3]);
+      if (el && (el.offsetHeight || el.tagName === 'INPUT')){ const c = el.closest('.card') || el; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); if (el.tagName === 'INPUT') setTimeout(() => el.focus({ preventScroll: true }), 300); }
+      else if (Date.now() - t0 < 5000) setTimeout(seek, 120); }; setTimeout(seek, 60); }
+  });
+}
+
+/* 긴 카드 접기·펼치기 — 제목이 있는 카드에 '접기' 버튼. 접은 상태는 이 폰에 기억 */
+const FOLD_KEY = 'pf_folds';
+const foldGet = () => { try { return JSON.parse(lsGet(FOLD_KEY) || '{}'); } catch (_) { return {}; } };
+function foldKeyOf(card){ const h = card.querySelector(':scope > .card-h h2, :scope > h2'); if (!h) return null; const t = (h.childNodes[0]?.textContent || h.textContent).replace(/[\d,.%·()/\-–:]+/g, '').replace(/\s+/g, ' ').trim(); return t ? S.tab + '|' + t : null; }
+function enhanceFolds(root){
+  const F = foldGet();
+  root.querySelectorAll('.card').forEach(card => {
+    if (card.dataset.fold || card.dataset.nofold != null) return;
+    const head = card.querySelector(':scope > .card-h') || card.querySelector(':scope > h2'); if (!head) return;
+    const key = foldKeyOf(card); if (!key) return;
+    const folded = !!F[key];
+    if (!folded && card.offsetHeight < 280) return;   // 짧은 카드는 그대로
+    card.dataset.fold = '1';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'fold-btn'; b.textContent = folded ? '펼치기' : '접기';
+    if (head.classList.contains('card-h')) head.appendChild(b); else { card.classList.add('fold-abs'); card.appendChild(b); }
+    if (folded) card.classList.add('folded');
+    b.onclick = (e) => { e.stopPropagation(); const on = !card.classList.contains('folded'); card.classList.toggle('folded', on); b.textContent = on ? '펼치기' : '접기';
+      const f = foldGet(); if (on) f[key] = 1; else delete f[key]; lsSet(FOLD_KEY, JSON.stringify(f)); };
+  });
+}
+(function(){
+  let pend = false;
+  new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; const v = $('view'); if (v) enhanceFolds(v); }); })
+    .observe(document.getElementById('app'), { childList: true, subtree: true });
+})();
 
 /* 동기화가 멈추면 총무·지점장·운영자에게 경고 (에즈는 매일 인증번호가 필요해서 완전 자동이 안 됨) */
 async function syncWarn(){
@@ -319,13 +441,14 @@ async function viewHome(){
   const sbar = await subjBar(viewHome);
   const top0 = top; const topF = () => sbar + top0();
   if (S.homeView === 'pay'){ $('view').innerHTML = topF() + '<div id="payView"></div>'; bindTop(); return viewSalary(); }
-  if (S.homeView === 'cust'){ $('view').innerHTML = topF() + '<div id="leadView"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; bindTop(); return viewLeads(); }
-  if (S.homeView === 'today'){ $('view').innerHTML = topF() + '<div id="todayView"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; bindTop(); return viewToday(); }
+  if (S.homeView === 'cust'){ $('view').innerHTML = topF() + '<div id="leadView"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; bindTop(); return viewLeads(); }
+  if (S.homeView === 'today'){ $('view').innerHTML = topF() + '<div id="todayView"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; bindTop(); return viewToday(); }
   const v = $('view');
-  v.innerHTML = topF() + `<div class="card"><div class="empty">불러오는 중…</div></div>`; bindTop();
+  v.innerHTML = topF() + `<div class="card"><div class="empty loading">불러오는 중…</div></div>`; bindTop();
   const O = S.off = S.off || { week: 0, month: 0, conv: 0, year: 0, q: 0 };
   const ranges = [periodAt('week', O.week), periodAt('month', O.month), periodAt('conv', O.conv), periodAt('year', O.year)];
   const selYM = ranges[1].from.slice(0, 7);
+  const seasonP = seasonHtml().catch(() => '');   // 시즌 시상도 같이 불러옴(예전엔 다 받은 뒤 따로)
   const [rows, w3, ret, ls] = await Promise.all([
     Promise.all(ranges.map(perf)),
     sb.rpc('three_w', { p_member: who().id }).then(r => (r.data || [])[0] || { streak: 0, best: 0, this_week: 0 }),
@@ -339,7 +462,7 @@ async function viewHome(){
   const exNote = (i) => S.withExp && ex[i].cnt ? `<div class="exp-note">예상 ${ex[i].cnt}건 · CANP ${won(ex[i].canp)} 포함</div>` : '';
   const rankOf = (r) => { const sorted = [...r].filter(x => x.grade !== 'BM').sort((a, b) => b.canp - a.canp); const i = sorted.findIndex(x => x.member_id === who().id); return i < 0 ? '-' : `${i + 1}위 / ${sorted.length}명`; };
   const conv = mine[2];
-  const seasonCards = await seasonHtml();
+  const seasonCards = await seasonP;
   const CONV_CANP = 15500000, CONV_CMIP = 3500000;
   const pc = (a, b) => Math.min(100, Math.round(a / b * 100));
   const tgt = SAL.getParams(SAL.ME, selYM);
@@ -352,6 +475,7 @@ async function viewHome(){
       ${kpi([[mine[i].cnt, '건수'], [won(mine[i].cmip), 'CMIP'], [won(mine[i].canp), 'CANP']])}${exNote(i)}
       ${i === 1 ? tgtLine : ''}
       <div class="foot">지점 CANP 순위 <b>${rankOf(rows[i])}</b>${S.withExp ? ' <span class="sub">(실제 계약 기준)</span>' : ''}</div></div>`).join('') + `
+    <div id="monthPols"></div>
 
     <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2>${pnav('conv')}</div><div class="sub" style="margin:-6px 0 6px">두 달 CANP 1,550만 달성</div>
       ${kpi([[pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)], [won(conv.cmip), 'CMIP (참고)'],
@@ -375,10 +499,54 @@ async function viewHome(){
     <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2>${pnav('year')}</div>
       ${kpi([[mine[3].cnt, '건수'], [won(mine[3].cmip), 'CMIP'], [won(mine[3].canp), 'CANP']])}${exNote(3)}</div>
     <div class="note">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일). 예상 계약은 나만 보이고 랭킹·시상 집계에는 들어가지 않아요.<br>마지막 동기화 <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt(); renderConvYear(+ranges[2].from.slice(0, 4));
+  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt(); renderConvYear(+ranges[2].from.slice(0, 4)); renderMonthPols(ranges[1]);
   v.querySelectorAll('[data-pn]').forEach(b => b.onclick = () => { const k = b.dataset.pn; O[k] = Math.min(0, (O[k] || 0) + Number(b.dataset.d)); viewHome(); });
   v.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { O[b.dataset.pr] = 0; viewHome(); });
   const pm = $('pnMonth'); if (pm) pm.onchange = () => { if (!pm.value) return; const [y, m] = pm.value.split('-').map(Number), n = new Date(); O.month = Math.min(0, (y - n.getFullYear()) * 12 + (m - 1 - n.getMonth())); viewHome(); };
+}
+
+/* 실적 › 그달 계약 현황 (접수일 기준, 내가 모집한 계약) — 계약일 · 계약자/피보험자 · 상품명 · 납기 · 보험료 · CANP(생보) */
+function payTerm(x){
+  const pick = (t) => { const m = String(t || '').match(/(\d+\s*년\s*납(?:이상|이하|미만)?|\d+\s*세\s*납|전기납|일시납|종신납)/); return m ? m[1].replace(/\s/g, '') : ''; };
+  const fromNote = (x.canp_note || '').split(' · ').map(pick).find(Boolean);
+  return fromNote || pick(x.product) || '';
+}
+async function renderMonthPols(rg){
+  const box = $('monthPols'); if (!box) return;
+  const { data, error } = await sb.from('policies').select('id,kind,insurer,product,premium,canp,canp_note,contract_date,receipt_date,status,contractor_name,insured_name')
+    .eq('recruiter_id', who().id).gte('receipt_date', rg.from).lte('receipt_date', rg.to).order('receipt_date').order('id').limit(500);
+  if (!$('monthPols')) return;
+  if (error){ box.innerHTML = `<div class="card"><div class="empty">계약 현황을 불러오지 못했어요: ${esc(error.message)}</div></div>`; return; }
+  const ALL = data || [];
+  const kindL = { life: '생보', damage: '손보', auto: '자동차', general: '일반' };
+  const ok = (x) => ['정상', '미결'].includes(x.status);
+  const kinds = [['all', '전체'], ['life', '생보'], ['damage', '손보'], ...(ALL.some(x => !['life', 'damage'].includes(x.kind)) ? [['etc', '기타']] : [])];
+  S.mpKind = kinds.some(([k]) => k === S.mpKind) ? S.mpKind : 'all';
+  S.mpBy = S.mpBy || 'week';
+  const L = ALL.filter(x => S.mpKind === 'all' || (S.mpKind === 'etc' ? !['life', 'damage'].includes(x.kind) : x.kind === S.mpKind));
+  const sum = (list) => ({ n: list.filter(ok).length, prem: list.filter(ok).reduce((a, x) => a + Number(x.premium || 0), 0), canp: list.filter(x => ok(x) && x.kind === 'life').reduce((a, x) => a + Number(x.canp || 0), 0) });
+  const T = sum(L); const showCanp = S.mpKind !== 'damage' && S.mpKind !== 'etc';
+  const open = S.monthPolsOpen ?? true;
+  const row = (x) => { const term = payTerm(x);
+    return `<div class="mp-item${ok(x) ? '' : ' off'}"><div class="row-b"><b>${esc(x.contractor_name || '-')}${x.insured_name && x.insured_name !== x.contractor_name ? ` <span class="muted" style="font-weight:500">/ ${esc(x.insured_name)}</span>` : ''}</b><b style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(x.premium)}원</b></div>
+      <div class="mp-prod">${esc(x.product || '-')}</div>
+      <div class="muted" style="font-size:12px">계약 ${esc((x.contract_date || x.receipt_date || '').slice(2).replace(/-/g, '.'))} · ${esc(kindL[x.kind] || '')} ${esc(x.insurer || '')}${term ? ' · ' + esc(term) : ''}${x.kind === 'life' ? ` · CANP <b style="color:var(--ink)">${won(x.canp)}</b>` : ''}${ok(x) ? '' : ` · <b style="color:var(--bad)">${esc(x.status)}</b>`}</div></div>`; };
+  let list;
+  if (S.mpBy === 'week'){   // 주차(화~월) 단위로 묶음 — 접수일 기준
+    const W = new Map(); L.forEach(x => { const ws = iso(weekStart(new Date((x.receipt_date || x.contract_date) + 'T00:00:00'))); if (!W.has(ws)) W.set(ws, []); W.get(ws).push(x); });
+    list = [...W.entries()].map(([ws, xs]) => { const st = new Date(ws + 'T00:00:00'), en = addD(st, 6), t = sum(xs);
+      return `<div class="mp-week"><div class="row-b"><b>${esc(weekLabel(st))} <span class="sub">${iso(st).slice(5).replace('-', '.')}–${iso(en).slice(5).replace('-', '.')}</span></b><span class="muted" style="white-space:nowrap">${t.n}건 · ${won(t.prem)}원${showCanp && t.canp ? ' · CANP ' + won(t.canp) : ''}</span></div></div>${xs.map(row).join('')}`; }).join('');
+  } else list = L.map(row).join('');
+  box.innerHTML = `<div class="card" data-nofold><div class="card-h"><h2>${rg.label} 계약 현황 <span class="sub">${L.length}건</span></h2>${ALL.length ? `<button class="fold-btn" id="mpToggle" type="button">${open ? '접기' : '펼치기'}</button>` : ''}</div>
+    ${ALL.length ? `<div class="seg" style="margin-bottom:8px">${kinds.map(([k, l]) => `<button data-mpk="${k}" class="${S.mpKind === k ? 'on' : ''}">${l} ${ALL.filter(x => k === 'all' || (k === 'etc' ? !['life', 'damage'].includes(x.kind) : x.kind === k)).length}</button>`).join('')}</div>
+    <div class="kpi"><div><b>${T.n}</b><span>정상·미결</span></div><div><b>${won(T.prem)}</b><span>보험료 합계</span></div><div><b>${showCanp ? won(T.canp) : '-'}</b><span>CANP (생보)</span></div></div>
+    <div class="${open ? '' : 'hidden'}"><div class="row" style="justify-content:flex-end;margin-top:10px"><div class="seg seg-pill">${[['week', '주차별'], ['day', '날짜순']].map(([k, l]) => `<button data-mpb="${k}" class="${S.mpBy === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="mp-list">${list || '<div class="empty">해당 계약이 없어요.</div>'}</div></div>
+    <div class="foot">접수일 기준 · 내가 모집한 계약이에요. 주차는 화~월이에요. 합계는 정상·미결만 셌어요. 납기는 에즈에 없어서 CANP 계산에 쓴 납기(또는 상품명)로 보여 줘요.</div>`
+    : '<div class="empty">이 달 접수된 계약이 없어요.</div>'}</div>`;
+  const t = $('mpToggle'); if (t) t.onclick = () => { S.monthPolsOpen = !open; renderMonthPols(rg); };
+  box.querySelectorAll('[data-mpk]').forEach(b => b.onclick = () => { S.mpKind = b.dataset.mpk; renderMonthPols(rg); });
+  box.querySelectorAll('[data-mpb]').forEach(b => b.onclick = () => { S.mpBy = b.dataset.mpb; renderMonthPols(rg); });
 }
 
 /* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
@@ -653,7 +821,7 @@ async function renderLead(){
   S.leadDay = S.leadDay || (new Date().getHours() >= 22 ? tmr : today);
   if (isBM) S.leadTeam = S.leadTeam || S.me.team_id || S.teams[0]?.id; else S.leadTeam = S.me.team_id;
   const day = S.leadDay;
-  box.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  box.innerHTML = `<div class="card"><div class="empty loading">불러오는 중…</div></div>`;
   const { data: team, error } = await sb.rpc('team_coach', { p_day: day, p_team: S.leadTeam || null });
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   const ppl = (team || []).filter(Boolean);
@@ -735,7 +903,7 @@ const MEMBER_INPUT_FIELDS = [
   ['damagePremium', '손보 월납 (원)', true], ['maintenanceCanp', '유지CANP (20회차부터 1% 적용, 원)', false], ['currentBP', '현재 BP (원)', false],
 ];
 async function viewSalary(){
-  const box = $('payView'); box.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const box = $('payView'); box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   await Promise.all([loadSalary(), ensureChart()]);
   const m = S.payMonth || thisYM();
   const years = [...new Set([new Date().getFullYear(), ...SAL.monthsWithData().map(x => Number(x.slice(0, 4)))])].sort((a, b) => b - a);
@@ -1300,7 +1468,7 @@ async function renderInfoToday(el){
 async function infoSheet(which, after){
   document.getElementById('ldSheet')?.remove();
   const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
-  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="empty">불러오는 중…</div></div>`; document.body.appendChild(d);
+  d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="empty loading">불러오는 중…</div></div>`; document.body.appendChild(d);
   const [T, done, P, issues] = await Promise.all([infoTpl(), infoDone(), which === 'mon' ? loadMyPols() : Promise.resolve([]), which === 'mon' ? weekIssues() : Promise.resolve([])]);
   const G = which === 'mon' ? customerGaps(P) : null;
   S.infoTopic = S.infoTopic || 'issue';
@@ -1513,7 +1681,7 @@ async function renderRcToday(el){
   $('goRc').onclick = () => { S.tab = isBranch() ? 'branch' : 'team'; S.hubSec = 'recruit'; renderShell(); };
 }
 async function hubRecruit(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   await loadPeople().catch(() => {});
   const [{ data: list }, { data: board }] = await Promise.all([sb.from('recruits').select('*').order('updated_at', { ascending: false }).limit(500), sb.rpc('recruit_board')]);
   if (!$('hub')) return;
@@ -1653,7 +1821,7 @@ function rookieCfgSheet(teamId, teamName, after){
   });
 }
 async function hubRookie(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const { data } = await sb.from('profiles').select('*').eq('active', true).in('grade', ['FC', 'ASM']).order('name');
   const teamId = isBranch() ? (S.leadTeam || S.me.team_id || S.teams[0]?.id) : S.me.team_id;
   const teamName = (S.teams.find(t => t.id === teamId) || {}).name || '우리 팀';
@@ -1766,10 +1934,12 @@ function viewTools(){
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
     <div id="consentBox"></div>
+    <div id="mzcBox"></div>
+    <div id="bojangBox"></div>
     <div id="healthBox"></div>
     <div id="claimBox"></div>
     <div class="card muted">보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>`;
-  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
+  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); renderMzc(); renderBojang(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
   v.querySelectorAll('[data-insedit]').forEach(b => b.onclick = async () => {   // 운영자: 전산 주소 고치기 (지점 전체에 적용)
@@ -1925,6 +2095,475 @@ function healthHtml(a, all){
     ${sec('gen', genHtml)}${sec('simple', simHtml)}${sec('plan', planHtml)}
     <div class="muted" style="font-size:12px;margin-top:10px">건강e음 '기본진료정보'에는 <b>투약 일수</b>와 <b>수술명</b>이 없어요. 30일 이상 투약은 '투약정보'로 따로 확인하고, '고액(수술 확인)'은 진료비 30만원 이상 건이에요. 최종 고지는 상품별 질문표 기준으로 해 주세요.</div>
     ${all ? '' : '<button class="btn ghost block" id="hbPrint" style="margin-top:10px">결과 PDF로 저장 (세 탭 모두)</button>'}</div>`;
+}
+
+/* 보장분석 (기존 · 신규 · 전후 비교) — 고객 보장 내용은 이 폰에만 저장, 서버로 안 보냄 */
+const BJ_KEY = 'pf_bojang_v1', BJ_KEEP_DAYS = 90;
+const BJ_PRODUCTS = ['종합보험', '통합보험', '건강보험', '암보험', '실비', '전환실손', '종신보험', '어린이보험', '운전자보험', '치아보험'];
+function bjLoad(){
+  if (S.bj) return S.bj;
+  let list = []; try { list = JSON.parse(localStorage.getItem(BJ_KEY) || '[]'); } catch (_) {}
+  const cut = Date.now() - BJ_KEEP_DAYS * 864e5;
+  list = (Array.isArray(list) ? list : []).filter(c => new Date(c.updatedAt || 0).getTime() > cut);   // 90일 지난 고객은 자동 삭제
+  S.bj = { list, cur: null, tab: 'old', open: null };
+  return S.bj;
+}
+function bjSave(){ const B = bjLoad(); const cu = bjCur(); if (cu) cu.updatedAt = new Date().toISOString(); try { localStorage.setItem(BJ_KEY, JSON.stringify(B.list)); } catch (_) { toast('폰 저장 공간이 부족해서 저장하지 못했어요'); } }
+function bjCur(){ const B = bjLoad(); return B.list.find(c => c.id === B.cur) || null; }
+const bjId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function bjKindOf(ins){ if (/생보|생명|라이프/.test(ins)) return 'life'; const x = (window.INSURERS || []).find(r => r[1] === ins); return x ? x[0] : 'damage'; }
+function bjInsOptions(sel){
+  const L = (window.INSURERS || []); const g = (k, t) => `<optgroup label="${t}">${L.filter(x => x[0] === k).map(x => `<option${x[1] === sel ? ' selected' : ''}>${esc(x[1])}</option>`).join('')}<option${sel === (k === 'life' ? '기타 생보사' : '기타 손보사') ? ' selected' : ''}>${k === 'life' ? '기타 생보사' : '기타 손보사'}</option></optgroup>`;
+  const known = !sel || L.some(x => x[1] === sel) || /^기타 (생|손)보사$/.test(sel);
+  return `<option value=""${sel ? '' : ' selected'}>보험사 선택</option>${known ? '' : `<option selected>${esc(sel)}</option>`}${g('life', '생명보험')}${g('damage', '손해보험')}`;
+}
+function renderBojang(){
+  const box = $('bojangBox'); if (!box) return; bjFont();
+  const B = bjLoad(), cu = bjCur();
+  if (!cu){
+    box.innerHTML = `<div class="card"><h2>보장분석 <span class="muted">기존 · 신규 · 전후 비교</span></h2>
+      <div class="muted" style="font-size:12px">계약별로 주요보장을 <b>한 번만</b> 넣고 유지할지 바꿀지 고르면, 기존 보장분석표 · 신규 보장분석표 · 전후 비교표와 합계 · 보험료 차액이 자동으로 만들어져요. 입력한 내용은 <b>이 폰에만</b> 저장되고 서버로 보내지 않아요 (${BJ_KEEP_DAYS}일 지나면 자동 삭제).</div>
+      <div style="background:var(--soft);border-radius:12px;padding:12px;margin-top:10px">
+        <b style="font-size:13.5px">1. 고객에게 보맵 카드 보내기</b>
+        <div class="muted" style="font-size:12px;margin-top:2px">고객이 카드에서 등록하면 '보험 분석 리포트' PDF를 받을 수 있어요. 내 카드 링크는 이 폰에 저장돼요.</div>
+        <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">내 보맵 카드 링크</label><input id="bjCard" value="${esc(lsGet('pf_bomap_card') || '')}" placeholder="https://card.bomapp.co.kr/..." autocomplete="off" inputmode="url" /></div><button class="btn small" id="bjCardSend" style="margin-bottom:4px">고객에게 보내기</button></div>
+        <b style="font-size:13.5px;display:block;margin-top:12px">2. 리포트 받으면 고객 만들고 PDF 올리기</b>
+      </div>
+      <div style="display:flex;gap:8px;align-items:end;margin-top:6px"><div style="flex:1"><label>고객 이름</label><input id="bjNew" autocomplete="off" placeholder="예: 홍길동" /></div><button class="btn" id="bjNewGo" style="margin-bottom:2px">새로 시작</button></div>
+      ${B.list.length ? `<label>이 폰에 저장된 고객</label>${B.list.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).map(c => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line2)"><a href="#" data-bjopen="${c.id}" style="font-weight:700;color:var(--text);text-decoration:none">${esc(c.name)} <span class="muted" style="font-size:12px">계약 ${(c.contracts || []).length}건 · ${esc(String(c.updatedAt || '').slice(5, 10).replace('-', '.'))}</span></a><button class="icon-btn" data-bjdel="${c.id}" title="삭제">${ic('x', 16)}</button></div>`).join('')}` : ''}</div>`;
+    const go = () => { const n = $('bjNew').value.trim(); if (!n) return toast('고객 이름을 넣어 주세요'); const c = { id: bjId(), name: n, contracts: [], updatedAt: new Date().toISOString() }; B.list.push(c); B.cur = c.id; B.tab = 'old'; B.open = null; bjSave(); renderBojang(); };
+    $('bjNewGo').onclick = go; $('bjNew').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    $('bjCard').onchange = (e) => lsSet('pf_bomap_card', e.target.value.trim());
+    $('bjCardSend').onclick = async () => {
+      const url = $('bjCard').value.trim(); if (!/^https:\/\/card\.bomapp\.co\.kr\//.test(url)) return toast('보맵 카드 링크(https://card.bomapp.co.kr/...)를 넣어 주세요');
+      lsSet('pf_bomap_card', url);
+      const text = `안녕하세요, ${S.me?.name || ''} 설계사예요. 아래 카드에서 등록해 주시면 지금 가입하신 보험을 한눈에 정리해 드릴게요.`;
+      if (navigator.share) { try { await navigator.share({ text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      try { await navigator.clipboard.writeText(text + '\n' + url); toast('문구와 링크를 복사했어요. 카톡에 붙여 넣어 주세요'); } catch (_) { toast('복사가 안 돼요. 링크를 길게 눌러 복사해 주세요'); }
+    };
+    box.querySelectorAll('[data-bjopen]').forEach(a => a.onclick = (e) => { e.preventDefault(); B.cur = a.dataset.bjopen; B.tab = 'old'; B.open = null; renderBojang(); });
+    box.querySelectorAll('[data-bjdel]').forEach(b => b.onclick = () => { const c = B.list.find(x => x.id === b.dataset.bjdel); if (!c || !confirm(`${c.name} 고객의 보장분석을 이 폰에서 지울까요?`)) return; B.list = B.list.filter(x => x !== c); bjSave(); renderBojang(); });
+    return;
+  }
+  const olds = cu.contracts.filter(c => c.side === 'old'), news = cu.contracts.filter(c => c.side === 'new');
+  const tabs = [['old', `기존 계약 ${olds.length}`], ['diag', '보장 진단'], ['new', `신규 설계 ${news.length}`], ['res', '전후 비교']];
+  let body = '';
+  if (B.tab === 'res') body = bjResultHtml(cu);
+  else if (B.tab === 'diag') body = olds.length ? `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjDiagImg" style="flex:1">이미지로 저장·공유</button></div><div id="bjDiag">${bjDiagHtml(cu)}</div>` : '<div class="empty">기존 계약을 먼저 넣어 주세요 (리포트 PDF로 채우면 바로 돼요)</div>';
+  else {
+    const list = B.tab === 'old' ? olds : news;
+    body = (B.tab === 'old' ? bjImportHtml() : '') + (B.tab === 'new' ? bjKeepHtml(olds) + bjPropHtml() + (news.length ? `<div style="font-weight:700;font-size:14px;margin:14px 0 8px">새로 제안하는 계약 ${news.length}건</div>` : '') : '')
+      + (list.map((c, i) => bjContractHtml(c, i)).join('') || `<div class="empty">${B.tab === 'old' ? '고객이 지금 가진 계약을 추가해 주세요' : '제안할 계약을 추가해 주세요'}</div>`)
+      + `<button class="btn ghost block" id="bjAdd">${B.tab === 'old' ? '기존 계약 추가' : '신규 계약 추가'}</button>`;
+  }
+  box.innerHTML = `<div class="card"><div class="row-b" style="margin-bottom:10px"><h2 style="margin:0">보장분석 · ${esc(cu.name)} 님</h2><div style="display:flex;gap:6px">${cu.contracts.length ? '<button class="btn small ghost" id="bjXlsTop">엑셀로 받기</button>' : ''}<button class="btn small ghost" id="bjBack">목록</button></div></div>
+    <div class="seg" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button data-bjtab="${k}" class="${B.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div id="bjBody">${body}</div></div>`;
+  $('bjBack').onclick = () => { B.cur = null; renderBojang(); };
+  box.querySelectorAll('[data-bjtab]').forEach(b => b.onclick = () => { B.tab = b.dataset.bjtab; B.open = null; renderBojang(); });
+  const add = $('bjAdd'); if (add) add.onclick = () => { const c = { id: bjId(), side: B.tab, keep: true, ins: '', kind: 'damage', product: '', cov: {}, premium: '', term: '', note: '' }; cu.contracts.push(c); B.open = c.id; bjSave(); renderBojang(); };
+  bjBind(box, cu);
+}
+function bjContractHtml(c, i){
+  const B = bjLoad(), open = B.open === c.id, life = c.kind === 'life';
+  const it = BOJANG.ITEMS, v = (k, s) => esc(((c.cov || {})[k] || {})[s] || '');
+  const summary = it.map(x => { const t = (x.life && !life) ? '' : BOJANG.cellText(x, (c.cov || {})[x.k]); return t ? `${x.short || x.label} ${t}` : ''; }).filter(Boolean).join(' · ');
+  const head = `<div class="row-b" data-bjtoggle="${c.id}" style="cursor:pointer"><div><b>${i + 1}. ${esc(c.ins || '보험사 미선택')}</b> <span class="muted">${esc(c.product || '')}</span>
+      ${c.side === 'old' ? (c.keep === false ? ' <span class="tag t-bad">해지·대체</span>' : ' <span class="tag t-ok">유지</span>') : ' <span class="tag t-sub">신규</span>'}
+      ${c.full ? `<div class="muted" style="font-size:11.5px;margin-top:2px">${esc(c.full)}${c.start ? ' · ' + esc(c.start) + ' 가입' : ''}</div>` : ''}
+      <div class="muted" style="font-size:12px;margin-top:2px">${c.paidUp ? `납입 끝남 (월 ${esc(c.premium)}원 냈음)` : c.premium ? '월 ' + esc(won(BOJANG.premOf(c))) + '원' : '보험료 미입력'}${summary && !open ? ' · ' + esc(summary) : ''}</div></div>
+      <span class="muted" style="font-size:12px;white-space:nowrap">${open ? '접기' : '수정'}</span></div>`;
+  if (!open) return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px">${head}</div>`;
+  const field = (x) => {
+    const off = x.life && !life;
+    const inp = (s, ph) => `<input data-bjc="${c.id}" data-bjf="cov.${x.k}.${s}" value="${v(x.k, s)}" placeholder="${esc(ph)}" ${off ? 'disabled' : ''} autocomplete="off" style="padding:9px 10px;font-size:14px;min-width:0" />`;
+    let ctl;
+    if (x.kind === 'gen') ctl = `<select data-bjc="${c.id}" data-bjf="cov.${x.k}.a" style="padding:9px 10px;font-size:14px">${BOJANG.GENS.map(g => `<option value="${g}"${v(x.k, 'a') === g ? ' selected' : ''}>${g || '없음'}</option>`).join('')}</select>`;
+    else if (x.sub) ctl = `<div style="display:flex;gap:6px">${inp('a', x.sub[0])}${inp('b', x.sub[1])}</div>`;
+    else ctl = inp('a', x.kind === 'text' ? '예: 가입, 벌금 2000만' : (x.hint || '금액'));
+    return `<div><label style="margin:8px 0 4px">${esc(x.label)}${off ? ' <span class="muted" style="font-size:11px">생보만</span>' : ''}</label>${ctl}</div>`;
+  };
+  return `<div style="border:1px solid var(--accent);border-radius:12px;padding:12px;margin-bottom:8px">${head}
+    <div class="grid2" style="margin-top:4px">
+      <div><label style="margin:8px 0 4px">보험사</label><select data-bjc="${c.id}" data-bjf="ins" style="padding:9px 10px;font-size:14px">${bjInsOptions(c.ins)}</select></div>
+      <div><label style="margin:8px 0 4px">상품 종류</label><input data-bjc="${c.id}" data-bjf="product" value="${esc(c.product || '')}" list="bjProd" placeholder="예: 종합보험" autocomplete="off" style="padding:9px 10px;font-size:14px" /></div>
+    </div>
+    ${c.side === 'old' ? `<div class="seg" style="margin:10px 0 0"><button data-bjkeep="${c.id}" data-v="1" class="${c.keep !== false ? 'on' : ''}">유지</button><button data-bjkeep="${c.id}" data-v="0" class="${c.keep === false ? 'on' : ''}">해지·대체</button></div>` : ''}
+    <div class="muted" style="font-size:11.5px;margin-top:8px">금액은 만원 단위로 넣어요 (5000 = 5000만, 1억도 돼요). 일반사망·일반수술·일반입원은 생보 계약에만 넣을 수 있어요.</div>
+    <div class="grid2">${BOJANG.ITEMS.map(field).join('')}</div>
+    <div class="grid2">
+      <div><label style="margin:8px 0 4px">월 보험료 (원)</label><input data-bjc="${c.id}" data-bjf="premium" value="${esc(c.premium || '')}" inputmode="numeric" placeholder="예: 47426" autocomplete="off" style="padding:9px 10px;font-size:14px" /></div>
+      <div><label style="margin:8px 0 4px">납입기간</label><input data-bjc="${c.id}" data-bjf="term" value="${esc(c.term || '')}" placeholder="예: 30년납" autocomplete="off" style="padding:9px 10px;font-size:14px" /></div>
+    </div>
+    <label style="margin:8px 0 4px">비고</label><input data-bjc="${c.id}" data-bjf="note" value="${esc(c.note || '')}" placeholder="예: 유방 5년 부담보, 특약 삭제 예정" autocomplete="off" style="padding:9px 10px;font-size:14px" />
+    <div class="row-b" style="margin-top:10px"><button class="btn small ghost" data-bjdelc="${c.id}" style="color:var(--bad)">이 계약 삭제</button><button class="btn small" data-bjtoggle="${c.id}">완료</button></div>
+    <datalist id="bjProd">${BJ_PRODUCTS.map(p => `<option value="${p}">`).join('')}</datalist></div>`;
+}
+function bjBind(box, cu){
+  const B = bjLoad(); const find = (id) => cu.contracts.find(c => c.id === id);
+  const set = (el) => {
+    const c = find(el.dataset.bjc); if (!c) return; const path = el.dataset.bjf.split('.');
+    if (path[0] === 'cov'){ c.cov = c.cov || {}; const o = c.cov[path[1]] = c.cov[path[1]] || {}; o[path[2]] = el.value; }
+    else c[path[0]] = el.value;
+    if (path[0] === 'ins'){ c.kind = bjKindOf(el.value); bjSave(); renderBojang(); return; }
+    bjSave();
+  };
+  box.querySelectorAll('[data-bjf]').forEach(el => { el.oninput = () => set(el); if (el.tagName === 'SELECT') el.onchange = () => set(el); });
+  box.querySelectorAll('[data-bjtoggle]').forEach(el => el.onclick = () => { B.open = B.open === el.dataset.bjtoggle ? null : el.dataset.bjtoggle; renderBojang(); });
+  box.querySelectorAll('[data-bjkeep]').forEach(el => el.onclick = () => { const c = find(el.dataset.bjkeep); c.keep = el.dataset.v === '1'; bjSave(); renderBojang(); });
+  box.querySelectorAll('[data-bjdelc]').forEach(el => el.onclick = () => { if (!confirm('이 계약을 지울까요?')) return; cu.contracts = cu.contracts.filter(c => c.id !== el.dataset.bjdelc); bjSave(); renderBojang(); });
+  const imp = $('bjRepGo'); if (imp) { imp.onclick = () => bjImportReport(cu); $('bjRepFile').onchange = () => bjImportReport(cu); }
+  const img = $('bjImg'); if (img) img.onclick = () => bjExportImage(cu);
+  const dimg = $('bjDiagImg'); if (dimg) dimg.onclick = () => bjSnap(bjDiagHtml(cu, true), `보장진단_${cu.name}_${iso(new Date())}.png`, dimg, 720);
+  const xl = $('bjXls'); if (xl) xl.onclick = () => bjExportExcel(cu, xl);
+  box.querySelectorAll('[data-bjfold]').forEach(el => el.ontoggle = () => { B.fold = B.fold || {}; B.fold[el.dataset.bjfold] = el.open; });
+  const xt = $('bjXlsTop'); if (xt) xt.onclick = () => bjExportExcel(cu, xt);
+  box.querySelectorAll('[data-bjkeepall]').forEach(el => el.onclick = () => { cu.contracts.forEach(c => { if (c.side === 'old') c.keep = el.dataset.bjkeepall === '1'; }); bjSave(); renderBojang(); });
+  const pg = $('bjPropGo'); if (pg) { pg.onclick = () => bjImportProposal(cu); $('bjPropFile').onchange = () => bjImportProposal(cu); }
+  box.querySelectorAll('[data-bjtab2]').forEach(b => b.onclick = () => { B.tab = b.dataset.bjtab2; renderBojang(); });
+}
+function bjImportHtml(){
+  return `<div style="background:var(--soft);border-radius:12px;padding:12px;margin-bottom:12px">
+    <b style="font-size:14px">보험 분석 리포트 PDF로 채우기</b>
+    <div class="muted" style="font-size:12px;margin-top:4px">고객이 보맵 등에서 받은 <b>보험 분석 리포트</b> PDF를 올리면 계약별 보험사 · 보험료 · 주요보장이 자동으로 들어가요. 파일은 이 폰 안에서만 읽고 서버로 보내지 않아요.</div>
+    <label style="margin:8px 0 4px">리포트 PDF</label><input id="bjRepFile" type="file" accept="application/pdf" />
+    <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">PDF 암호 (걸려 있으면)</label><input id="bjRepPw" type="password" autocomplete="off" /></div><button class="btn" id="bjRepGo" style="margin-bottom:2px">읽기</button></div>
+    <div id="bjRepOut" class="muted" style="font-size:12px;margin-top:6px"></div></div>`;
+}
+function bjKeepHtml(olds){   // 신규 설계: 기존 계약 중 유지/해지 고르기
+  if (!olds.length) return '<div class="exp-note" style="margin:0 0 10px">기존 계약이 없어요. 기존 계약 탭에서 먼저 넣으면 여기서 유지·해지를 고를 수 있어요.</div>';
+  const keep = olds.filter(c => c.keep !== false);
+  return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px">
+    <div class="row-b" style="margin-bottom:6px"><b style="font-size:14px">기존 계약 정리</b><span class="muted" style="font-size:12px">유지 ${keep.length} · 해지 ${olds.length - keep.length} · 유지 보험료 월 ${won(keep.reduce((s, c) => s + BOJANG.premOf(c), 0))}원</span></div>
+    <div style="display:flex;gap:6px;margin-bottom:6px"><button class="btn small ghost" data-bjkeepall="1">모두 유지</button><button class="btn small ghost" data-bjkeepall="0">모두 해지</button></div>
+    <details class="bj-fold"${(bjLoad().fold || {}).keep || olds.length <= 5 ? ' open' : ''} data-bjfold="keep"><summary>계약 ${olds.length}건 하나씩 고르기${olds.length - keep.length ? ` <span class="muted">해지: ${esc(olds.filter(c => c.keep === false).map(c => c.ins + ' ' + c.product).join(', '))}</span>` : ''}</summary>
+    ${olds.map(c => { const sum = BOJANG.ITEMS.map(x => { const t = (x.life && c.kind !== 'life') ? '' : BOJANG.cellText(x, (c.cov || {})[x.k]); return t ? `${x.short || x.label} ${t}` : ''; }).filter(Boolean).slice(0, 3).join(' · ');
+      return `<div class="row-b" style="padding:8px 0;border-top:1px solid var(--line2);gap:8px;${c.keep === false ? 'opacity:.55' : ''}"><div style="min-width:0"><b style="font-size:13.5px">${esc(c.ins || '')}</b> <span class="muted" style="font-size:12.5px">${esc(c.product || '')}</span>
+        <div class="muted" style="font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.paidUp ? '납입 끝남' : '월 ' + won(BOJANG.premOf(c)) + '원'}${sum ? ' · ' + esc(sum) : ''}</div></div>
+        <div class="seg" style="flex:none;margin:0"><button data-bjkeep="${c.id}" data-v="1" class="${c.keep !== false ? 'on' : ''}">유지</button><button data-bjkeep="${c.id}" data-v="0" class="${c.keep === false ? 'on' : ''}">해지</button></div></div>`; }).join('')}
+    </details></div>`;
+}
+function bjPropHtml(){
+  return `<div style="background:var(--soft);border-radius:12px;padding:12px;margin-bottom:12px">
+    <b style="font-size:14px">가입제안서 PDF로 신규 계약 넣기</b>
+    <div class="muted" style="font-size:12px;margin-top:4px">새로 설계한 <b>가입제안서</b> PDF를 올리면 보험사 · 보험료 · 담보가 보장분석표 칸에 맞춰 들어가고, 전후 비교에 바로 반영돼요. 여러 개를 한 번에 골라도 돼요. 파일은 이 기기 안에서만 읽어요.</div>
+    <label style="margin:8px 0 4px">가입제안서 PDF</label><input id="bjPropFile" type="file" accept="application/pdf" multiple />
+    <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">PDF 암호 (걸려 있으면)</label><input id="bjPropPw" type="password" autocomplete="off" /></div><button class="btn" id="bjPropGo" style="margin-bottom:2px">읽기</button></div>
+    <div id="bjPropOut" class="muted" style="font-size:12px;margin-top:6px"></div></div>`;
+}
+async function bjImportProposal(cu){
+  const files = [...($('bjPropFile').files || [])], out = $('bjPropOut'); if (!files.length) return toast('가입제안서 PDF를 골라 주세요');
+  out.textContent = '읽는 중… (처음엔 몇 초 걸려요)';
+  const msgs = [], today = iso(new Date());
+  for (const f of files) {
+    try {
+      const pages = await bjReadPdf(f, $('bjPropPw').value);
+      const r = BOJANG.parseProposal(pages, today), c = r.contract;
+      if (!r.rows.length) { msgs.push(`${esc(f.name)}: 담보 표를 찾지 못했어요. 신규 계약 추가로 직접 넣어 주세요.`); continue; }
+      const same = cu.contracts.find(x => x.side === 'new' && x.full && x.full === c.full && x.premium === c.premium);
+      if (same) { msgs.push(`${esc(c.ins)} ${esc(c.product)}: 이미 넣은 제안서예요`); continue; }
+      cu.contracts.push({ id: bjId(), ...c });
+      const filled = BOJANG.ITEMS.filter(x => BOJANG.cellText(x, (c.cov || {})[x.k]) && !(x.life && c.kind !== 'life')).map(x => x.short || x.label);
+      msgs.push(`<b>${esc(c.ins)} ${esc(c.product)}</b> 월 ${won(c.premium)}원 · 담보 ${r.rows.length}개 중 주요보장 ${filled.length ? esc(filled.join(', ')) : '없음'}`
+        + (r.name && r.name !== cu.name ? ` <span style="color:var(--warn)">(제안서 피보험자: ${esc(r.name)})</span>` : ''));
+    } catch (e) { msgs.push(`${esc(f.name)}: ${e.code === 'NEED_PW' ? '암호가 걸려 있어요. 암호를 넣고 다시 읽어 주세요.' : e.code === 'BAD_PW' ? '암호가 맞지 않아요.' : '읽기 실패 ' + esc(e.message)}`); }
+  }
+  bjSave(); renderBojang();
+  const o = $('bjPropOut'); if (o) o.innerHTML = msgs.join('<br>') + '<br>금액이 다르면 아래 계약을 눌러 고쳐 주세요. <b>전후 비교</b> 탭에서 바로 확인할 수 있어요.';
+}
+async function bjReadPdf(f, pw){   // PDF 글자 읽기 — 폰(브라우저) 안에서만
+  if (!window.pdfjsLib){ await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
+  if (!window.PDFLibDec) {   // 암호 풀 수 있는 pdf-lib(포크) — 글자 깨짐 보정용
+    const prev = window.PDFLib; try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; }
+    try { await loadScript('https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.min.js'); window.PDFLibDec = window.PDFLib; } catch (_) {}
+    if (prev) window.PDFLib = prev; else { try { delete window.PDFLib; } catch (_) { window.PDFLib = undefined; } }
+  }
+  const buf = new Uint8Array(await f.arrayBuffer());
+  return HEALTH.readPdf(buf, pdfjsLib, null, window.PDFLibDec, pw || '');
+}
+async function bjImportReport(cu){
+  const f = ($('bjRepFile').files || [])[0], out = $('bjRepOut'); if (!f) return toast('리포트 PDF를 골라 주세요');
+  const pw = $('bjRepPw').value || '';
+  out.textContent = '읽는 중… (처음엔 몇 초 걸려요)';
+  try {
+    const pages = await bjReadPdf(f, pw);
+    const r = BOJANG.parseReport(pages);
+    if (!r.cols) { out.textContent = '보험 분석 리포트 형식이 아니에요. "상품별 주요 정상 보장" 표가 있는 리포트인지 확인해 주세요.'; return; }
+    const olds = cu.contracts.filter(c => c.side === 'old');
+    if (olds.length && !confirm(`이미 넣은 기존 계약 ${olds.length}건을 리포트 내용으로 바꿀까요?\n취소를 누르면 지금 계약 뒤에 추가해요.`)) {}
+    else cu.contracts = cu.contracts.filter(c => c.side !== 'old');
+    r.contracts.forEach(c => cu.contracts.push({ id: bjId(), ...c }));
+    if (r.birth) cu.birth = r.birth; if (r.gender) cu.gender = r.gender;
+    bjSave(); bjLoad().open = null; renderBojang();   // 결과 안내는 기존 계약 탭에. 보장 진단은 탭 눌러 보기
+    const o = $('bjRepOut');
+    if (o) o.innerHTML = `리포트에서 보유 계약 <b>${r.contracts.length}건</b>을 모두 넣었어요.${r.name && r.name !== cu.name ? ` (리포트 고객명: ${esc(r.name)})` : ''}`
+      + (r.skipped.length ? `<br>이 중 ${r.skipped.length}건은 9가지 주요보장이 없어서 대표 보장을 비고에 적었어요: ${r.skipped.map(c => esc(`${c.ins} ${c.product}`)).join(', ')}` : '')
+      + '<br>실비 세대는 가입일로 추정했어요. 확인되면 <b>보장 진단</b> 탭에서 고객에게 바로 보여 주세요.';
+  } catch (e) {
+    out.textContent = e.code === 'NEED_PW' ? 'PDF에 암호가 걸려 있어요. 암호를 넣고 다시 읽어 주세요.' : e.code === 'BAD_PW' ? '암호가 맞지 않아요.' : '읽기 실패: ' + e.message;
+  }
+}
+/* 보장 진단 — 상담 자리에서 고객에게 보여 주는 화면 */
+function bjDiagHtml(cu, forImage){
+  const U = BJ_UI, d = BOJANG.diagnose(cu), pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const st = { ok: ['충분', U.up, U.upbg], low: ['부족', U.warn, U.warnbg], none: ['없음', U.dn, U.dnbg], info: ['참고', U.sub, '#eef1f6'] };
+  const cnt = (k) => d.items.filter(x => x.status === k).length;
+  const mainSum = d.prem - d.noMainSum;
+  const row = (x) => { const t = st[x.status]; const w = x.ratio == null ? 0 : Math.round(x.ratio * 100);
+    return `<div style="display:grid;grid-template-columns:120px 1fr auto;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid ${U.line}">
+      <div style="font-weight:700;font-size:13px;white-space:nowrap">${bjLabel(x.item)}</div>
+      <div><div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px"><b style="color:${U.ink};font-variant-numeric:tabular-nums">${esc(x.now || '없음')}</b><span style="color:${U.sub};white-space:nowrap">권장 ${esc(x.rec || '-')}</span></div>
+        ${x.ratio == null ? '' : `<div style="height:7px;border-radius:4px;background:${U.soft};margin-top:6px"><div style="width:${Math.max(w, x.ratio > 0 ? 4 : 0)}%;height:7px;border-radius:4px;background:${t[1]}"></div></div>`}</div>
+      <span style="font-size:11.5px;font-weight:800;border-radius:999px;padding:4px 10px;color:${t[1]};background:${t[2]};white-space:nowrap">${t[0]}</span></div>`; };
+  const stack = (parts) => `<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:${U.soft};margin:8px 0 6px">${parts.map(([w, c]) => `<div style="width:${w}%;background:${c}"></div>`).join('')}</div>`;
+  const legend = (items) => `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:${U.sub}">${items.map(([c, l, v]) => `<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:9px;height:9px;border-radius:3px;background:${c}"></span>${l} <b style="color:${U.ink}">${v}</b></span>`).join('')}</div>`;
+  const card = (inner) => `<div style="background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.06);padding:16px 18px;margin-top:12px">${inner}</div>`;
+  const h = (t, sub) => `<div style="display:flex;justify-content:space-between;align-items:baseline"><div style="font-size:15px;font-weight:800;color:${U.navy}">${t}</div>${sub ? `<div style="font-size:11.5px;color:${U.sub}">${sub}</div>` : ''}</div>`;
+  return `<div style="font-family:${U.font};color:${U.ink}">
+    <div style="background:linear-gradient(120deg,${U.navy} 0%,${U.navy2} 100%);border-radius:16px;padding:18px 18px 16px;color:#fff">
+      <div style="display:flex;align-items:center;gap:14px"><img src="logo-white.png" alt="" style="height:56px;width:auto" /><div style="width:1px;align-self:stretch;background:rgba(255,255,255,.18)"></div>
+        <div style="flex:1"><div style="font-size:11px;letter-spacing:.12em;opacity:.65;font-weight:600">INSURANCE CHECK-UP</div><div style="font-size:20px;font-weight:800;margin-top:2px">${esc(cu.name)} 님 보장 진단</div>${d.age ? `<div style="font-size:12px;opacity:.75;margin-top:2px">${d.age}세${cu.gender ? ' · ' + esc(cu.gender) : ''}</div>` : ''}</div></div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px">${[['보유 계약', d.count + '건'], ['월 보험료', won(d.prem) + '원'], ['충분한 보장', cnt('ok') + '개'], ['보완 필요', (cnt('low') + cnt('none')) + '개']].map(([l, v], i) => `<div style="background:rgba(255,255,255,${i === 3 ? '.16' : '.08'});border-radius:12px;padding:10px 12px"><div style="font-size:11px;opacity:.7">${l}</div><div style="font-size:${i === 1 ? 16 : 18}px;font-weight:800;margin-top:3px;white-space:nowrap">${v}</div></div>`).join('')}</div>
+    </div>
+    ${card(h('주요보장 점검', '파워지점 권장 기준') + d.items.map(row).join(''))}
+    ${card(h('보험료 살펴보기', `월 ${won(d.prem)}원`) + `
+      <div style="font-size:12.5px;font-weight:700;margin-top:12px">주요보장이 있는 계약 vs 없는 계약</div>${stack([[pct(mainSum, d.prem), U.blue], [pct(d.noMainSum, d.prem), '#c3cad6']])}${legend([[U.blue, '주요보장 있음', won(mainSum) + '원'], ['#c3cad6', '없음', won(d.noMainSum) + `원 (${pct(d.noMainSum, d.prem)}%)`]])}
+      <div style="font-size:12.5px;font-weight:700;margin-top:14px">갱신형 vs 비갱신형</div>${stack([[pct(d.renewSum, d.prem), '#7aa2f0'], [100 - pct(d.renewSum, d.prem), U.navy]])}${legend([['#7aa2f0', '갱신형', won(d.renewSum) + `원 (${pct(d.renewSum, d.prem)}%)`], [U.navy, '비갱신형', won(d.prem - d.renewSum) + '원']])}
+      <div style="font-size:12px;color:${U.sub};line-height:1.55;margin-top:8px;background:${U.soft};border-radius:10px;padding:9px 11px">갱신형이냐 비갱신형이냐보다 <b style="color:${U.ink}">필요한 보장을 낼 수 있는 보험료 안에서</b> 받는 게 기준이에요. 진단비처럼 비갱신형이 너무 비싼 보장은 갱신형으로 크게 받는 게 나을 수 있고, 비갱신형으로도 원하는 보장이 부담 없는 보험료면 비갱신형이 좋아요.</div>`)}
+    ${card(h('보완하면 좋은 점', d.tips.length ? `${d.tips.length}가지` : '') + (d.tips.length ? d.tips.map((t, i) => `<div style="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:${i === d.tips.length - 1 ? 0 : 1}px solid ${U.line};font-size:13px;line-height:1.55"><span style="flex:none;width:22px;height:22px;border-radius:50%;background:${U.navy};color:#fff;font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:center">${i + 1}</span><span>${esc(t)}</span></div>`).join('') : `<div style="color:${U.sub};margin-top:8px">크게 비어 있는 곳은 없어요</div>`))}
+    <div style="font-size:11px;color:${U.faint};margin-top:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>권장 기준은 파워지점 상담 기준이에요. 실제 보상은 약관과 가입 조건에 따라 달라요.</span>${forImage ? `<span>${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</span>` : ''}</div>
+  </div>`;
+}
+async function bjSnap(html, filename, btn, width){
+  const label = btn.textContent; btn.disabled = true; btn.textContent = '만드는 중…';
+  try {
+    if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+    await bjFont();
+    const node = document.createElement('div');
+    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${width || 760}px;padding:24px;background:#f2f4f8;font-family:${BJ_UI.font};color:#111`;
+    node.innerHTML = html; document.body.appendChild(node);
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    await Promise.all([...node.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
+    try { const cv = await html2canvas(node, { scale: 2, backgroundColor: '#fff', logging: false }); const blob = await new Promise(ok => cv.toBlob(ok, 'image/png')); await bjDeliver(blob, filename); }
+    finally { node.remove(); }
+  } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
+  btn.disabled = false; btn.textContent = label;
+}
+/* 결과: 표 3개 (앱 화면 · 이미지 저장에 같이 씀) */
+const BJ_UI = { navy: '#132650', navy2: '#0b1a3a', blue: '#2f6bdb', ink: '#0f172a', sub: '#64748b', faint: '#b6bdc9', line: '#e8ecf2', tint: '#eef3fc', soft: '#f6f8fb',
+  up: '#0f9d63', upbg: '#e3f6ed', dn: '#e0503d', dnbg: '#fdebe8', warn: '#d98a0b', warnbg: '#fff3dc',
+  font: "'Pretendard','Apple SD Gothic Neo','Malgun Gothic',-apple-system,sans-serif",
+  grp: { life: '#7c8db5', cancer: '#e0503d', cv: '#7a5af8', etc: '#0ea5a4' } };
+function bjFont(){   // 표·이미지용 글꼴 (Pretendard) — 한 번만 불러옴
+  if (bjFont.p) return bjFont.p;
+  bjFont.p = new Promise((ok) => {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard-dynamic-subset.css';
+    l.onload = () => ok(); l.onerror = () => ok(); document.head.appendChild(l); setTimeout(ok, 4000);
+  });
+  return bjFont.p;
+}
+function bjSheetHead(title, name, sub){
+  const U = BJ_UI;
+  return `<div style="display:flex;align-items:center;gap:14px;background:linear-gradient(120deg,${U.navy} 0%,${U.navy2} 100%);border-radius:16px 16px 0 0;padding:16px 18px;color:#fff">
+    <img src="logo-white.png" alt="" style="height:50px;width:auto;flex:none;opacity:.95" />
+    <div style="width:1px;align-self:stretch;background:rgba(255,255,255,.18)"></div>
+    <div style="flex:1;min-width:0"><div style="font-size:11px;letter-spacing:.12em;opacity:.65;font-weight:600">INSURANCE REVIEW</div><div style="font-size:19px;font-weight:800;letter-spacing:-.02em;margin-top:2px;white-space:nowrap">${esc(title)}</div></div>
+    <div style="text-align:right;white-space:nowrap"><div style="font-size:17px;font-weight:800">${esc(name)}<span style="font-size:12px;font-weight:500;opacity:.75"> 님</span></div>${sub ? `<div style="font-size:11.5px;opacity:.7;margin-top:3px">${esc(sub)}</div>` : ''}</div></div>`;
+}
+const bjLabel = (it) => `<span style="display:inline-flex;align-items:center;gap:8px"><span style="width:4px;height:16px;border-radius:2px;background:${BJ_UI.grp[it.grp] || BJ_UI.faint}"></span>${esc(it.short || it.label)}</span>`;
+function bjTableHtml(title, name, t, mark){
+  const U = BJ_UI, cols = t.cols;
+  const cell = `padding:10px 12px;border-bottom:1px solid ${U.line};white-space:nowrap;font-variant-numeric:tabular-nums;`;
+  const tot = `${cell}text-align:right;font-weight:800;color:${U.navy};background:${U.tint};`;
+  const val = (x) => x === null ? `<td style="${cell}text-align:center;color:${U.faint};background:${U.soft};font-size:11px">해당없음</td>` : `<td style="${cell}text-align:right;color:${x ? U.ink : U.faint};font-weight:${x ? 600 : 400}">${x ? esc(x) : '–'}</td>`;
+  const head = (c) => { const [ins, prod] = BOJANG.colTitle(c).split('\n'); return `<th style="padding:12px 12px 10px;text-align:right;vertical-align:bottom;min-width:92px;white-space:nowrap;background:${U.soft};border-bottom:1px solid ${U.line}"><div style="font-size:12.5px;font-weight:700;color:${U.ink}">${esc(ins || '-')}</div><div style="font-size:11px;font-weight:500;color:${U.sub};margin-top:2px">${esc(prod || '')}</div>${mark ? `<div style="display:inline-block;margin-top:5px;font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px;${c.side === 'new' ? `color:#fff;background:${U.blue}` : `color:${U.sub};background:#e6ebf2`}">${c.side === 'new' ? '신규' : '유지'}</div>` : ''}</th>`; };
+  return `<div class="bj-sheet" style="font-family:${U.font};background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.06);margin-bottom:18px;overflow:hidden">
+    ${bjSheetHead(title, name, `계약 ${cols.length}건 · 월 ${won(t.premTotal)}원`)}
+    <div class="scroll" style="padding:4px 6px 10px"><table style="border-collapse:collapse;width:100%;font-size:13px;color:${U.ink}">
+    <thead><tr><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.sub};font-weight:600;vertical-align:bottom;background:${U.soft};border-bottom:1px solid ${U.line}">주요보장</th>${cols.map(head).join('')}<th style="padding:12px 12px 10px;text-align:right;vertical-align:bottom;background:${U.navy};color:#fff;font-size:13px;font-weight:800;min-width:104px">합계</th></tr></thead>
+    <tbody>${t.rows.map(r => `<tr><td style="${cell}text-align:left;font-weight:700">${bjLabel(r.item)}</td>${r.cells.map(val).join('')}<td style="${tot}">${esc(r.total.text) || `<span style="color:${U.faint}">–</span>`}</td></tr>`).join('')}
+    <tr><td style="${cell}border-top:2px solid ${U.navy};font-weight:800;color:${U.navy}">월 보험료</td>${cols.map((c, i) => c.paidUp ? `<td style="${cell}border-top:2px solid ${U.navy};text-align:right;font-size:11.5px;color:${U.sub}">납입 끝남</td>` : t.premium[i]).map((p, i) => cols[i].paidUp ? p : `<td style="${cell}border-top:2px solid ${U.navy};text-align:right;font-weight:700">${p ? won(p) : '–'}</td>`).join('')}<td style="${tot}border-top:2px solid ${U.navy};font-size:15px">${won(t.premTotal)}</td></tr>
+    <tr><td style="${cell}color:${U.sub};font-weight:600">납입기간</td>${cols.map(c => `<td style="${cell}text-align:right;color:${U.sub}">${esc(c.term || '')}</td>`).join('')}<td style="${tot}"></td></tr>
+    <tr><td style="${cell}border-bottom:0;color:${U.sub};font-weight:600;vertical-align:top">비고</td>${cols.map(c => `<td style="${cell}border-bottom:0;text-align:left;vertical-align:top;white-space:normal;min-width:120px;font-size:11.5px;line-height:1.5;color:${U.sub}">${esc(c.note || '')}</td>`).join('')}<td style="${tot}border-bottom:0"></td></tr>
+    </tbody></table></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;padding:0 18px 14px;font-size:11px;color:${U.sub}">${[['life', '생보 전용'], ['cancer', '암'], ['cv', '뇌·심장'], ['etc', '실비·운전자']].map(([k, l]) => `<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:2px;background:${U.grp[k]}"></span>${l}</span>`).join('')}<span>해당없음 = 손보 계약에는 생보 전용 보장을 넣지 않아요</span></div></div>`;
+}
+function bjCompareHtml(name, r){
+  const U = BJ_UI, pd = r.premDiff;
+  const cell = `padding:12px 12px;border-bottom:1px solid ${U.line};font-variant-numeric:tabular-nums;`;
+  const pill = (x) => { const t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : ''); if (!t) return `<span style="color:${U.faint}">–</span>`; const up = x.dir > 0, dn = x.dir < 0; return `<span style="display:inline-block;font-size:12px;font-weight:800;border-radius:999px;padding:4px 10px;white-space:nowrap;color:${up ? U.up : dn ? U.dn : U.warn};background:${up ? U.upbg : dn ? U.dnbg : U.warnbg}">${esc(t)}</span>`; };
+  const bars = (x) => {
+    if (x.bScore == null) return '';
+    const mx = Math.max(x.bScore, x.aScore) || 1, w = (v) => Math.max(v ? 3 : 0, Math.round(v / mx * 100));
+    return `<div style="margin-top:7px;display:grid;gap:3px"><div style="height:6px;border-radius:3px;background:${U.soft}"><div style="width:${w(x.bScore)}%;height:6px;border-radius:3px;background:#c3cad6"></div></div><div style="height:6px;border-radius:3px;background:${U.soft}"><div style="width:${w(x.aScore)}%;height:6px;border-radius:3px;background:${U.blue}"></div></div></div>`;
+  };
+  const v = (t, strong) => t ? `<span style="${strong ? `font-weight:800;color:${U.navy};font-size:14px` : `color:${U.sub};font-weight:600`}">${esc(t)}</span>` : `<span style="color:${U.faint}">–</span>`;
+  const ups = r.cmp.filter(x => x.dir > 0).length;
+  return `<div class="bj-sheet" style="font-family:${U.font};background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.06);margin-bottom:18px;overflow:hidden;max-width:780px">
+    ${bjSheetHead('주요보장 전후 비교', name, '')}
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:16px 16px 4px">
+      <div style="background:${U.soft};border-radius:12px;padding:12px 14px"><div style="font-size:11.5px;color:${U.sub};font-weight:600">지금 월 보험료</div><div style="font-size:20px;font-weight:800;margin-top:4px;color:${U.ink}">${won(r.before.premTotal)}<span style="font-size:12px;font-weight:600;color:${U.sub}">원</span></div></div>
+      <div style="background:${U.tint};border-radius:12px;padding:12px 14px"><div style="font-size:11.5px;color:${U.blue};font-weight:700">바꾼 뒤 월 보험료</div><div style="font-size:20px;font-weight:800;margin-top:4px;color:${U.navy}">${won(r.after.premTotal)}<span style="font-size:12px;font-weight:600;color:${U.sub}">원</span></div></div>
+      <div style="background:${pd > 0 ? U.dnbg : pd < 0 ? U.upbg : U.soft};border-radius:12px;padding:12px 14px"><div style="font-size:11.5px;color:${pd > 0 ? U.dn : pd < 0 ? U.up : U.sub};font-weight:700">차액 · 보강 ${ups}개</div><div style="font-size:20px;font-weight:800;margin-top:4px;color:${pd > 0 ? U.dn : pd < 0 ? U.up : U.ink}">${pd ? esc(BOJANG.signed(pd)) : '0'}<span style="font-size:12px;font-weight:600">원</span></div></div>
+    </div>
+    <div class="scroll" style="padding:4px 6px 6px"><table style="border-collapse:collapse;width:100%;font-size:13px">
+    <thead><tr><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.sub};font-weight:600">주요보장</th><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.sub};font-weight:600"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#c3cad6;margin-right:5px"></span>지금</th><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.blue};font-weight:700"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${U.blue};margin-right:5px"></span>바꾼 뒤</th><th style="padding:12px;text-align:right;font-size:11.5px;color:${U.sub};font-weight:600">변화</th></tr></thead>
+    <tbody>${r.cmp.map(x => `<tr><td style="${cell}font-weight:700;white-space:nowrap;vertical-align:top">${bjLabel(x.item)}</td><td style="${cell}vertical-align:top;min-width:120px" colspan="1">${v(x.before)}</td><td style="${cell}vertical-align:top;min-width:150px">${v(x.after, true)}${bars(x)}</td><td style="${cell}text-align:right;vertical-align:top">${pill(x)}</td></tr>`).join('')}</tbody></table></div>
+    <div style="padding:0 18px 14px;font-size:11px;color:${U.sub}">막대는 같은 보장끼리 지금과 바꾼 뒤의 크기를 비교한 거예요.</div></div>`;
+}
+function bjCompareList(r){   // 폰 화면용 전후 비교 (이미지·엑셀은 넓은 표 그대로)
+  const U = BJ_UI;
+  const pill = (x) => { const t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : ''); if (!t) return ''; const up = x.dir > 0, dn = x.dir < 0; return `<span style="flex:none;font-size:11.5px;font-weight:800;border-radius:999px;padding:3px 9px;white-space:nowrap;color:${up ? U.up : dn ? U.dn : U.warn};background:${up ? U.upbg : dn ? U.dnbg : U.warnbg}">${esc(t)}</span>`; };
+  return `<div style="border:1px solid var(--line);border-radius:12px;padding:2px 12px;margin-bottom:12px">${r.cmp.map(x => `<div style="padding:10px 0;border-bottom:1px solid var(--line2)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b style="font-size:13.5px">${bjLabel(x.item)}</b>${pill(x)}</div>
+      <div style="display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:13px;flex-wrap:wrap"><span class="muted">${esc(x.before || '없음')}</span><span class="muted">→</span><b style="color:${x.before !== x.after ? U.blue : U.navy}">${esc(x.after || '없음')}</b></div></div>`).join('')}</div>`;
+}
+function bjResultHtml(cu){
+  const r = BOJANG.build(cu), B = bjLoad();
+  if (!cu.contracts.length) return '<div class="empty">기존 계약이나 신규 설계를 먼저 넣어 주세요</div>';
+  const warn = [];
+  const bad = cu.contracts.filter(c => !c.ins); if (bad.length) warn.push(`보험사를 고르지 않은 계약이 ${bad.length}건 있어요`);
+  const noPrem = cu.contracts.filter(c => !BOJANG.premOf(c)); if (noPrem.length) warn.push(`보험료가 빈 계약이 ${noPrem.length}건 있어요 (합계·차액에서 빠져요)`);
+  const dup = r.cmp.find(x => x.item.k === 'silbi' && x.dup); if (dup) warn.push(`바꾼 뒤에도 실비가 여러 개예요 (${dup.after}). 실비는 중복 보상이 안 돼요`);
+  const gaps = r.cmp.filter(x => x.gap && !x.item.life).map(x => x.item.label); if (gaps.length) warn.push(`바꾼 뒤에도 비어 있는 보장: ${gaps.join(', ')}`);
+  return `<div class="kpi" style="margin-bottom:8px"><div><b>${r.kept.length}</b><span>유지</span></div><div><b>${r.dropped.length}</b><span>해지·대체</span></div><div><b>${r.added.length}</b><span>신규</span></div></div>
+    <div class="row-b" style="background:var(--soft);border-radius:12px;padding:10px 12px;margin-bottom:10px;align-items:center"><span class="muted">월 보험료 ${won(r.before.premTotal)} → <b style="color:var(--ink)">${won(r.after.premTotal)}</b></span><b style="font-size:16px;color:${r.premDiff > 0 ? 'var(--bad)' : r.premDiff < 0 ? 'var(--ok)' : 'inherit'}">${r.premDiff ? esc(BOJANG.signed(r.premDiff)) + '원' : '같음'}</b></div>
+    ${warn.length ? `<div class="exp-note" style="margin-bottom:10px;color:var(--warn);background:var(--warnbg)">${warn.map(esc).join('<br>')}</div>` : ''}
+    <div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjImg" style="flex:1">이미지로 저장·공유</button><button class="btn ghost" id="bjXls" style="flex:1">엑셀로 받기</button></div>
+    ${bjCompareList(r)}
+    <details class="bj-fold"${B.fold && B.fold.before ? ' open' : ''} data-bjfold="before"><summary>보장분석표 · 지금 <span class="muted">${r.before.cols.length}건 · 옆으로 밀어서 보기</span></summary><div class="scroll" style="margin-top:8px">${bjTableHtml('보장분석 · 지금', cu.name, r.before)}</div></details>
+    <details class="bj-fold"${B.fold && B.fold.after ? ' open' : ''} data-bjfold="after"><summary>보장분석표 · 바꾼 뒤 <span class="muted">${r.after.cols.length}건 · 옆으로 밀어서 보기</span></summary><div class="scroll" style="margin-top:8px">${bjTableHtml('보장분석 · 바꾼 뒤', cu.name, r.after, true)}</div></details>
+    <div class="muted" style="font-size:12px;margin-top:8px">고객에게 보낼 땐 <b>이미지로 저장·공유</b>나 <b>엑셀로 받기</b>를 쓰세요. 숫자가 이상하면 '기존 계약'이나 '신규 설계'에서 고쳐 주세요.</div>`;
+}
+async function bjDeliver(blob, filename){
+  const file = (() => { try { return new File([blob], filename, { type: blob.type }); } catch (_) { return null; } })();
+  if (file && isMobile() && navigator.canShare && navigator.canShare({ files: [file] })){
+    try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
+}
+async function bjExportImage(cu){
+  const b = $('bjImg'); b.disabled = true; b.textContent = '만드는 중…';
+  try {
+    if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+    await bjFont();
+    const r = BOJANG.build(cu);
+    const node = document.createElement('div');
+    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.max(760, 150 + 100 * Math.max(r.before.cols.length, r.after.cols.length))}px;`+'padding:28px 26px 18px;background:#f2f4f8;font-family:'+BJ_UI.font+';color:#111';
+    node.innerHTML = `${bjCompareHtml(cu.name, r)}${bjTableHtml('보장분석 · 지금', cu.name, r.before)}${bjTableHtml('보장분석 · 바꾼 뒤', cu.name, r.after, true)}<div style="font-size:11px;color:#6b7280;text-align:right">${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</div>`;
+    node.querySelectorAll('.scroll').forEach(s => s.style.overflow = 'visible');
+    document.body.appendChild(node);
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    await Promise.all([...node.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
+    const need = Math.max(...[...node.querySelectorAll('table')].map(t => t.scrollWidth)) + 60;   // 계약이 많아도 합계 칸까지 다 나오게
+    if (need > node.offsetWidth) node.style.width = need + 'px';
+    try {
+      const cv = await html2canvas(node, { scale: 2, backgroundColor: '#fff', logging: false });
+      const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
+      await bjDeliver(blob, `보장분석_${cu.name}_${iso(new Date())}.png`);
+    } finally { node.remove(); }
+  } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
+  b.disabled = false; b.textContent = '이미지로 저장·공유';
+}
+async function bjExportExcel(cu, b){   // 고객에게 바로 보낼 수 있는 엑셀 (전후 비교 · 지금 · 바꾼 뒤)
+  b = b || $('bjXls'); const label = b.textContent; b.disabled = true; b.textContent = '만드는 중…';
+  try {
+    if (!window.ExcelJS) await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+    const r = BOJANG.build(cu), wb = new ExcelJS.Workbook(); wb.creator = '에즈 파워지점';
+    const U = BJ_UI, X = (h) => 'FF' + h.replace('#', '').toUpperCase(), F = 'Malgun Gothic';
+    const fill = (h) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: X(h) } });
+    const font = (o) => ({ name: F, size: 10, color: { argb: X(U.ink) }, ...o });
+    const hair = { style: 'thin', color: { argb: X('#dfe4ec') } };
+    const gcol = (it) => U.grp[it.grp === 'life' ? 'life' : it.grp === 'cancer' ? 'cancer' : it.grp === 'cv' ? 'cv' : 'etc'];
+    const today = iso(new Date()), fc = S.me?.name || '';
+    let logo = null;
+    try { const bl = await (await fetch('logo-white.png')).blob(); const b64 = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(bl); }); logo = wb.addImage({ base64: b64, extension: 'png' }); } catch (_) {}
+    const setup = (ws, lastCol, widths) => {
+      ws.properties.defaultRowHeight = 20; ws.views = [{ showGridLines: false }];
+      ws.columns = widths.map(w => ({ width: w }));
+      ws.pageSetup = { paperSize: 9, orientation: lastCol > 6 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, margins: { left: .3, right: .3, top: .4, bottom: .4, header: .2, footer: .2 } };
+    };
+    const banner = (ws, title, sub, lastCol) => {   // 1~4행: 남색 머리띠 + 로고 + 제목
+      for (let i = 1; i <= 4; i++) { ws.getRow(i).height = i === 1 || i === 4 ? 8 : 26; for (let j = 1; j <= lastCol; j++) ws.getCell(i, j).fill = fill(U.navy); }
+      if (logo != null) ws.addImage(logo, { tl: { col: 1.1, row: 1.05 }, ext: { width: 64, height: 46 } });
+      ws.mergeCells(2, 3, 2, lastCol - 1); ws.getCell(2, 3).value = 'INSURANCE REVIEW'; ws.getCell(2, 3).font = font({ size: 9, bold: true, color: { argb: 'FF9FB3D9' } }); ws.getCell(2, 3).alignment = { vertical: 'bottom' };
+      ws.mergeCells(3, 3, 3, lastCol - 1); ws.getCell(3, 3).value = title; ws.getCell(3, 3).font = font({ size: 17, bold: true, color: { argb: 'FFFFFFFF' } }); ws.getCell(3, 3).alignment = { vertical: 'middle' };
+      ws.getCell(3, lastCol).value = `${cu.name} 님`; ws.getCell(3, lastCol).font = font({ size: 13, bold: true, color: { argb: 'FFFFFFFF' } }); ws.getCell(3, lastCol).alignment = { horizontal: 'right', vertical: 'middle' };
+      ws.getCell(2, lastCol).value = sub; ws.getCell(2, lastCol).font = font({ size: 9, color: { argb: 'FFC9D4EA' } }); ws.getCell(2, lastCol).alignment = { horizontal: 'right', vertical: 'bottom' };
+    };
+    const foot = (ws, row, lastCol, text) => {
+      ws.mergeCells(row, 2, row, lastCol); const c = ws.getCell(row, 2); c.value = text; c.font = font({ size: 8.5, color: { argb: X(U.sub) } }); c.alignment = { wrapText: true, vertical: 'top' }; ws.getRow(row).height = 30;
+      ws.mergeCells(row + 1, 2, row + 1, lastCol); const d = ws.getCell(row + 1, 2); d.value = `${today} · 담당 ${fc} · 에즈 파워지점`; d.font = font({ size: 8.5, color: { argb: X(U.faint) } }); d.alignment = { horizontal: 'right' };
+    };
+    // ── 1. 전후 비교 ──
+    {
+      const ws = wb.addWorksheet('전후 비교'), L = 6; setup(ws, L, [2, 20, 26, 26, 14, 2]);
+      banner(ws, '주요보장 전후 비교', `유지 ${r.kept.length} · 해지 ${r.dropped.length} · 신규 ${r.added.length}`, 5);
+      ws.getRow(5).height = 10;
+      const pd = r.premDiff, kp = [['지금 월 보험료', r.before.premTotal, U.soft, U.sub, U.ink, 2, 2], ['바꾼 뒤 월 보험료', r.after.premTotal, U.tint, U.blue, U.navy, 3, 3], ['차액', pd, pd > 0 ? U.dnbg : pd < 0 ? U.upbg : U.soft, pd > 0 ? U.dn : pd < 0 ? U.up : U.sub, pd > 0 ? U.dn : pd < 0 ? U.up : U.ink, 4, 5]];
+      ws.getRow(6).height = 18; ws.getRow(7).height = 30;
+      kp.forEach(([t, v, bg, tc, vc, c0, c1]) => {
+        if (c1 > c0) { ws.mergeCells(6, c0, 6, c1); ws.mergeCells(7, c0, 7, c1); }
+        const h = ws.getCell(6, c0), n = ws.getCell(7, c0);
+        h.value = t; h.font = font({ size: 9, bold: true, color: { argb: X(tc) } }); h.alignment = { indent: 1, vertical: 'bottom' };
+        n.value = v; n.numFmt = t === '차액' ? '+#,##0"원";-#,##0"원";0"원"' : '#,##0"원"'; n.font = font({ size: 16, bold: true, color: { argb: X(vc) } }); n.alignment = { indent: 1, vertical: 'middle' };
+        for (let j = c0; j <= c1; j++) { ws.getCell(6, j).fill = fill(bg); ws.getCell(7, j).fill = fill(bg); }
+      });
+      ws.getRow(8).height = 12;
+      const hr = 9; ['주요보장', '지금', '바꾼 뒤', '변화'].forEach((t, i) => { const c = ws.getCell(hr, 2 + i); c.value = t; c.font = font({ size: 9.5, bold: true, color: { argb: i === 2 ? 'FFFFFFFF' : X(U.sub) } }); c.fill = fill(i === 2 ? U.navy : '#eef1f6'); c.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle', indent: i ? 0 : 1 }; });
+      ws.getRow(hr).height = 24;
+      r.cmp.forEach((x, i) => {
+        const row = hr + 1 + i, ch = x.before !== x.after; ws.getRow(row).height = Math.max(24, 15 * Math.ceil(Math.max(String(x.before).length, String(x.after).length) / 16));
+        const lab = ws.getCell(row, 2); lab.value = x.item.label.length > 9 ? (x.item.short || x.item.label) : x.item.label; lab.font = font({ bold: true }); lab.border = { left: { style: 'thick', color: { argb: X(gcol(x.item)) } }, bottom: hair }; lab.alignment = { indent: 1, vertical: 'middle' };
+        const bc = ws.getCell(row, 3); bc.value = x.before || '-'; bc.font = font({ color: { argb: X(U.sub) } });
+        const ac = ws.getCell(row, 4); ac.value = x.after || '-'; ac.font = font({ bold: true, color: { argb: X(ch ? U.blue : U.navy) } }); ac.fill = fill(U.tint);
+        const t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : '');
+        const dc = ws.getCell(row, 5); dc.value = t || '-'; dc.font = font({ bold: !!t, color: { argb: X(x.dir > 0 ? U.up : x.dir < 0 ? U.dn : t ? U.warn : U.faint) } });
+        [bc, ac, dc].forEach(c => { c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = { bottom: hair }; });
+      });
+      const pr = hr + 1 + r.cmp.length; ws.getRow(pr).height = 26;
+      [['월 보험료'], [r.before.premTotal], [r.after.premTotal], [pd]].forEach(([v], i) => { const c = ws.getCell(pr, 2 + i); c.value = v; c.font = font({ bold: true, size: 11, color: { argb: X(i === 3 ? (pd > 0 ? U.dn : pd < 0 ? U.up : U.ink) : U.ink) } }); c.border = { top: { style: 'medium', color: { argb: X(U.navy) } } }; c.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle', indent: i ? 0 : 1 }; if (i) c.numFmt = i === 3 ? '+#,##0"원";-#,##0"원";0"원"' : '#,##0"원"'; if (i === 2) c.fill = fill(U.tint); });
+      foot(ws, pr + 2, 5, '금액은 만원 단위예요. 일반사망·일반수술·일반입원은 생명보험 계약만 넣었어요. 실제 보상은 약관과 가입 조건에 따라 달라요.');
+    }
+    // ── 2·3. 보장분석표 (지금 / 바꾼 뒤) ──
+    for (const [nm, title, t, mark] of [['지금', '보장분석 · 지금', r.before, false], ['바꾼 뒤', '보장분석 · 바꾼 뒤', r.after, true]]) {
+      const n = t.cols.length, last = 3 + n, ws = wb.addWorksheet(nm);
+      setup(ws, last + 1, [2, 20, ...t.cols.map(() => 15), 22, 2]);
+      banner(ws, title, `계약 ${n}건 · 월 ${won(t.premTotal)}원`, last);
+      ws.getRow(5).height = 10;
+      const hr = 6; ws.getRow(hr).height = 42;
+      const h0 = ws.getCell(hr, 2); h0.value = '주요보장'; h0.font = font({ size: 9.5, bold: true, color: { argb: X(U.sub) } }); h0.fill = fill('#eef1f6'); h0.alignment = { indent: 1, vertical: 'middle' };
+      t.cols.forEach((c, j) => { const cell = ws.getCell(hr, 3 + j), isNew = c.side === 'new';
+        cell.value = { richText: [{ text: (c.ins || '') + '\n', font: font({ size: 9.5, bold: true, color: { argb: isNew ? 'FFFFFFFF' : X(U.ink) } }) }, { text: (c.product || '') + (mark ? (isNew ? ' · 신규' : ' · 유지') : ''), font: font({ size: 8.5, color: { argb: isNew ? 'FFDCE6F8' : X(U.sub) } }) }] };
+        cell.fill = fill(isNew ? U.blue : '#eef1f6'); cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+      const ht = ws.getCell(hr, last); ht.value = '합계'; ht.font = font({ bold: true, size: 10.5, color: { argb: 'FFFFFFFF' } }); ht.fill = fill(U.navy); ht.alignment = { horizontal: 'center', vertical: 'middle' };
+      t.rows.forEach((x, i) => {
+        const row = hr + 1 + i, zebra = i % 2 ? '#fafbfd' : '#ffffff'; ws.getRow(row).height = 24;
+        const lab = ws.getCell(row, 2); lab.value = x.item.label.length > 9 ? (x.item.short || x.item.label) : x.item.label; lab.font = font({ bold: true }); lab.border = { left: { style: 'thick', color: { argb: X(gcol(x.item)) } }, bottom: hair }; lab.alignment = { indent: 1, vertical: 'middle' }; lab.fill = fill(zebra);
+        ws.getRow(row).height = Math.max(24, 14 * Math.max(...x.cells.map(v => Math.ceil(String(v || '').length / 9)), Math.ceil(String(x.total.text || '').length / 12)) + 8);
+        x.cells.forEach((v, j) => { const c = ws.getCell(row, 3 + j); c.value = v === null ? '해당없음' : (v || '-');
+          c.font = v === null ? font({ size: 8, color: { argb: X(U.faint) } }) : font({ bold: !!v, color: { argb: X(v ? U.ink : U.faint) } });
+          c.fill = fill(v === null ? '#f1f3f7' : zebra); c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = { bottom: hair }; });
+        const tc = ws.getCell(row, last); tc.value = x.total.text || '-'; tc.font = font({ bold: true, color: { argb: X(U.navy) } }); tc.fill = fill(U.tint); tc.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; tc.border = { bottom: hair };
+      });
+      const p = hr + 1 + t.rows.length;
+      ws.getRow(p).height = 26;
+      const pl = ws.getCell(p, 2); pl.value = '월 보험료'; pl.font = font({ bold: true, size: 10.5 }); pl.alignment = { indent: 1, vertical: 'middle' };
+      t.cols.forEach((c, j) => { const cell = ws.getCell(p, 3 + j); cell.value = c.paidUp ? '납입 끝남' : (BOJANG.premOf(c) || '-'); cell.numFmt = '#,##0'; cell.font = font({ bold: true }); cell.alignment = { horizontal: 'center', vertical: 'middle' }; });
+      const pt = ws.getCell(p, last); pt.value = t.premTotal; pt.numFmt = '#,##0"원"'; pt.font = font({ bold: true, size: 12, color: { argb: 'FFFFFFFF' } }); pt.fill = fill(U.navy); pt.alignment = { horizontal: 'center', vertical: 'middle' };
+      for (let j = 2; j <= last; j++) ws.getCell(p, j).border = { top: { style: 'medium', color: { argb: X(U.navy) } } };
+      const tl = ws.getCell(p + 1, 2); tl.value = '납입기간'; tl.font = font({ color: { argb: X(U.sub) } }); tl.alignment = { indent: 1 };
+      t.cols.forEach((c, j) => { const cell = ws.getCell(p + 1, 3 + j); cell.value = c.term || ''; cell.font = font({ size: 9, color: { argb: X(U.sub) } }); cell.alignment = { horizontal: 'center' }; });
+      const nl = ws.getCell(p + 2, 2); nl.value = '비고'; nl.font = font({ color: { argb: X(U.sub) } }); nl.alignment = { indent: 1, vertical: 'top' };
+      let mx = 1; t.cols.forEach((c, j) => { const cell = ws.getCell(p + 2, 3 + j); cell.value = c.note || ''; cell.font = font({ size: 8.5, color: { argb: X(U.sub) } }); cell.alignment = { horizontal: 'center', vertical: 'top', wrapText: true }; mx = Math.max(mx, Math.ceil(String(c.note || '').length / 9)); });
+      ws.getRow(p + 2).height = Math.min(150, 13 * mx + 10); ws.getRow(p + 1).height = 20;
+      ws.views = [{ showGridLines: false, state: 'frozen', xSplit: 2, ySplit: hr }];
+      foot(ws, p + 4, last, '해당없음 = 손해보험 계약에는 생보 전용 보장(일반사망·일반수술·일반입원)을 넣지 않아요. 금액은 만원 단위, 보험료는 원이에요.');
+    }
+    const buf = await wb.xlsx.writeBuffer();
+    await bjDeliver(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `보장분석_${cu.name}_${iso(new Date())}.xlsx`);
+  } catch (e) { toast('엑셀 만들기 실패: ' + e.message); }
+  b.disabled = false; b.textContent = label;
 }
 
 /* 보험금 청구 접수 관리 */
@@ -2246,12 +2885,10 @@ const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
 function stepDate(d, k){ if (!d) return null; if (k === 'deliver') return d.delivered_at; if (k === 'monitor') return d.monitored_at; return (d.checks || {})[k] || null; }
 async function viewWork(){
   const v = $('view');
-  v.innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+  // 같은 화면을 다시 그릴 때는 지금 화면을 그대로 두고 바꿈(깜빡임·맨 위로 튀는 것 방지)
+  if (!$('wkMain')) v.innerHTML = `<div class="card"><div class="empty loading">불러오는 중…</div></div>`;
   S.workView = S.workView || 'todo';
-  const modeSeg = '';   // 팀 실효·미납은 '우리 팀'·'지점 관리' 탭으로 옮김
-  const bindMode = () => v.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => { S.workMode = b.dataset.wm; viewWork(); });
   const sbar = await subjBar(viewWork);
-  const since = iso(addD(new Date(), -120));
   const [pol, del, hcq] = await Promise.all([
     (async () => { const all = []; for (let i = 0; i < 20; i++){   // 계약이 1,000건 넘어도 전부 (1,000건씩)
       const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id')
@@ -2261,39 +2898,69 @@ async function viewWork(){
     sb.from('happycalls').select('*').eq('member_id', who().id).neq('status', 'cleared').order('deadline'),
   ]);
   if (pol.error){ v.innerHTML = `<div class="card"><div class="empty">불러오기 실패: ${esc(pol.error.message)}</div></div>`; return; }
-  const P = pol.data || []; const D = Object.fromEntries((del.data || []).map(d => [d.policy_id, d]));
-  const today = iso(new Date());
+  S.work = { sbar, P: pol.data || [], D: Object.fromEntries((del.data || []).map(d => [d.policy_id, d])), HC: hcq?.data || [] };
+  drawWork();
+}
+/* 프로세스 6단계는 계약자 한 분당 한 번만 — 같은 계약자의 계약이 여러 건이면 한 카드로 묶고, 누르면 그 계약들에 한꺼번에 완료 표시 */
+const ckey = (x) => (x.contractor_name || '').replace(/\s/g, '') || '#' + x.id;
+function groupPols(list){ const m = new Map(); list.forEach(x => { const k = ckey(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return [...m.values()]; }
+function gStep(g, s, D, today){
+  const ps = g.filter(x => !(s.damageOnly && x.kind !== 'damage') && !D[x.id]?.excluded); if (!ps.length) return null;
+  const left = ps.filter(x => !stepDate(D[x.id], s.k));
+  const done = left.length ? null : ps.map(x => stepDate(D[x.id], s.k)).sort().pop();
+  const base = left.map(x => x.contract_date || x.receipt_date || today).sort()[0];
+  const dl = s.due && !done ? s.due - daysBetween(base, today) : null;
+  return { s, ps, left, done, dl, late: dl != null && dl < 0 };
+}
+const gSteps = (g, D, today) => STEPS.map(s => gStep(g, s, D, today)).filter(Boolean);
+function drawWork(){
+  const v = $('view'); const W = S.work; if (!v || !W || S.tab !== 'work') return;
+  const { sbar, P, D, HC } = W;
+  const today = iso(new Date()), since = iso(addD(new Date(), -120));
   const fresh = P.filter(x => ['정상', '미결'].includes(x.status) && (x.contract_date || x.receipt_date || '') >= since);
   const unpaid = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).sort(lapseOrder);
   const lapsed = P.filter(x => x.status === '실효');
-  const pending = (x) => STEPS.filter(s => !(s.damageOnly && x.kind !== 'damage') && !(D[x.id]?.excluded) && !stepDate(D[x.id], s.k));
-  const late = (x) => pending(x).filter(s => s.due && daysBetween(x.contract_date || x.receipt_date, today) > s.due);
-  const todo = fresh.filter(x => pending(x).length);
-  const lateCnt = fresh.filter(x => late(x).length).length;
+  const freshG = groupPols(fresh).map(g => ({ g, st: gSteps(g, D, today) }));
+  const todoG = freshG.filter(x => x.st.some(s => !s.done));
+  const lateCnt = todoG.filter(x => x.st.some(s => s.late)).length;
   const every = P.slice().sort((a, b) => (b.contract_date || b.receipt_date || '').localeCompare(a.contract_date || a.receipt_date || ''));
-  const HC = hcq?.data || []; const hcOpen = HC.filter(x => x.status === 'open').length;
+  const hcOpen = HC.filter(x => x.status === 'open').length;
   if (S.workView === 'hc' && !HC.length) S.workView = 'todo';
   const SIL = silsonRows(P); const silN = SIL.filter(r => r.old || (r.dl >= -365 && r.dl <= 180)).length;
-  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todo.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ...(SIL.length ? [['silson', `실손 5세대 ${silN}`]] : []), ['every', `전체 ${P.length}`]];
   if (S.workView === 'silson' && !SIL.length) S.workView = 'todo';
-  const list = S.workView === 'todo' ? todo : S.workView === 'all' ? fresh : S.workView === 'unpaid' ? unpaid : S.workView === 'lapsed' ? lapsed : every;
-  v.innerHTML = modeSeg + sbar + `
-    <div class="card" style="padding:10px 12px"><input id="wkQ" type="search" placeholder="계약자 · 피보험자 · 증권번호로 찾기" value="${esc(S.workQ || '')}" autocomplete="off" /></div>
-    <div id="wkRes"></div><div id="wkMain">
-    <div class="card"><div class="kpi"><div><b>${todo.length}</b><span>진행할 계약</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
-    <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${S.workView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${S.workView === 'hc' ? `${HC[0]?.memo ? `<div class="card warn"><b>${esc(HC[0].insurer)} 안내</b><div class="foot" style="white-space:pre-line">${esc(HC[0].memo)}</div></div>` : ''}${HC.map(x => hcCard(x, { mark: mine() })).join('')}` : ''}
-    ${S.workView === 'silson' ? silsonHtml(SIL) : ''}
-    ${['hc', 'silson'].includes(S.workView) ? '' : list.length ? list.slice(0, S.workView === 'every' ? (S.workMore || 100) : 1000).map(x => S.workView === 'unpaid' || S.workView === 'lapsed' ? lapseCard(x) : S.workView === 'every' ? `<div class="card">${polHead(x)}</div>` : procCard(x, D[x.id], late(x))).join('') : `<div class="card"><div class="empty">${S.workView === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`}
-    ${S.workView !== 'hc' && S.workView === 'every' && list.length > (S.workMore || 100) ? `<button class="btn ghost block" id="wkMore">더 보기 (${list.length - (S.workMore || 100)}건)</button>` : ''}
-    <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 항목을 누르면 오늘 날짜로 완료돼요(다시 누르면 취소).</div></div>`;
-  { let t; const qi = $('wkQ'); qi.oninput = () => { S.workQ = qi.value; clearTimeout(t); t = setTimeout(() => workSearch(qi.value), 300); }; if (S.workQ) workSearch(S.workQ); }
-  const mb = $('wkMore'); if (mb) mb.onclick = () => { S.workMore = (S.workMore || 100) + 200; viewWork(); };
-  bindMode();
-  v.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; viewWork(); });
-  if (S.workView === 'silson') bindSilson(v, SIL, viewWork);
-  bindHc(v, viewWork);
-  v.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pid, b.dataset.step, D[b.dataset.pid]));
+  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todoG.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ...(SIL.length ? [['silson', `실손 5세대 ${silN}`]] : []), ['every', `전체 ${P.length}`]];
+  const wv = S.workView; const more = S.workMore || 100;
+  let body;
+  if (wv === 'hc') body = `${HC[0]?.memo ? `<div class="card warn"><b>${esc(HC[0].insurer)} 안내</b><div class="foot" style="white-space:pre-line">${esc(HC[0].memo)}</div></div>` : ''}${HC.map(x => hcCard(x, { mark: mine() })).join('')}`;
+  else if (wv === 'silson') body = silsonHtml(SIL);
+  else if (wv === 'todo' || wv === 'all'){ const L = wv === 'todo' ? todoG : freshG;
+    body = L.length ? L.map(x => procCard(x.g, x.st)).join('') : `<div class="card"><div class="empty">${wv === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`; }
+  else { const L = wv === 'unpaid' ? unpaid : wv === 'lapsed' ? lapsed : every;
+    body = L.length ? L.slice(0, wv === 'every' ? more : 1000).map(x => wv === 'every' ? `<div class="card">${polHead(x)}</div>` : lapseCard(x)).join('') : `<div class="card"><div class="empty">해당 계약이 없어요</div></div>`;
+    if (wv === 'every' && L.length > more) body += `<button class="btn ghost block" id="wkMore">더 보기 (${L.length - more}건)</button>`; }
+  const hadMain = !!$('wkMain'); const q = $('wkQ'); const focused = q && document.activeElement === q;
+  const main = `<div class="card"><div class="kpi"><div><b>${todoG.length}</b><span>진행할 계약자</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
+    <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${wv === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${body}
+    <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 한 계약자에게 계약이 여러 건이면 한 번만 나오고, 누르면 그 계약들이 함께 완료돼요(다시 누르면 취소).</div>`;
+  if (hadMain && $('wkSbar')){   // 검색창은 그대로 두고 아래만 바꿈 → 입력 중이던 글자·키보드 유지
+    $('wkMain').innerHTML = main;
+  } else {
+    v.innerHTML = `<div id="wkSbar">${sbar}</div>
+      <div class="card" style="padding:10px 12px"><input id="wkQ" type="search" placeholder="계약자 · 피보험자 · 증권번호로 찾기" value="${esc(S.workQ || '')}" autocomplete="off" /></div>
+      <div id="wkRes"></div><div id="wkMain">${main}</div>`;
+    let t; const qi = $('wkQ'); qi.oninput = () => { S.workQ = qi.value; clearTimeout(t); t = setTimeout(() => workSearch(qi.value), 300); };
+    if (focused) qi.focus();
+    if (S.workQ) workSearch(S.workQ);
+  }
+  $('wkSbar').innerHTML = sbar;
+  if (S.workQ) $('wkMain').classList.add('hidden');
+  const mb = $('wkMore'); if (mb) mb.onclick = () => { S.workMore = more + 200; drawWork(); };
+  const m = $('wkMain');
+  m.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; drawWork(); });
+  if (wv === 'silson') bindSilson(m, SIL, viewWork);
+  bindHc(m, viewWork);
+  m.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pids.split(','), b.dataset.step));
 }
 /* 실효·미납 모아보기 — SM: 우리 팀 / 지점장·운영자: 지점 전체 + 팀별 탭 */
 async function viewTeamLapse(v, modeSeg, bindMode){
@@ -2340,7 +3007,7 @@ async function workSearch(q){
   const box = $('wkRes'), main = $('wkMain'); if (!box) return;
   const k = q.replace(/[,()%*\\"']/g, '').trim();
   if (!k){ box.innerHTML = ''; main.classList.remove('hidden'); return; }
-  main.classList.add('hidden'); box.innerHTML = '<div class="card"><div class="empty">찾는 중…</div></div>';
+  main.classList.add('hidden'); if (!box.innerHTML) box.innerHTML = '<div class="card"><div class="empty loading">찾는 중…</div></div>';
   const kn = k.replace(/[\s-]/g, '');
   const cols = 'id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id';
   const ors = [`contractor_name.ilike.*${k}*`, `insured_name.ilike.*${k}*`, `policy_no.ilike.*${k}*`]; if (kn !== k) ors.push(`policy_no.ilike.*${kn}*`);
@@ -2349,17 +3016,43 @@ async function workSearch(q){
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   const people = canPeek() ? await loadPeople() : []; const nm = Object.fromEntries(people.map(p => [p.id, p.name]));
   const rows = (data || []).map(x => ({ ...x, _who: x.recruiter_id && x.recruiter_id !== S.me.id && nm[x.recruiter_id] ? '모집 ' + nm[x.recruiter_id] : '' }));
-  box.innerHTML = `<div class="foot" style="margin:0 0 8px">'${esc(k)}' ${rows.length >= 100 ? '100건 넘게 나와요. 더 자세히 적어 보세요' : rows.length + '건'}${canPeek() ? ` · ${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}에서 찾았어요` : ''}</div>`
-    + (rows.length ? rows.map(x => `<div class="card">${polHead(x)}</div>`).join('') : '<div class="card"><div class="empty">찾는 계약이 없어요.</div></div>');
+  box.innerHTML = `<div class="row-b" style="margin:0 0 8px;align-items:center"><div class="foot" style="margin:0">'${esc(k)}' ${rows.length >= 100 ? '100건 넘게 나와요. 더 자세히 적어 보세요' : rows.length + '건'}${canPeek() ? ` · ${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}에서 찾았어요` : ''}</div>${rows.length > 1 ? '<button class="btn small ghost" data-cpall>모두 복사</button>' : ''}</div>`
+    + (rows.length ? rows.map((x, i) => `<div class="card">${polHead(x)}<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn small ghost" data-cp="${i}">계약 내용 복사</button></div></div>`).join('') : '<div class="card"><div class="empty">찾는 계약이 없어요.</div></div>');
+  box.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => copyText(polText(rows[+b.dataset.cp]), '계약 내용을 복사했어요'));
+  const all = box.querySelector('[data-cpall]'); if (all) all.onclick = () => copyText(rows.map(polText).join('\n\n'), `${rows.length}건을 복사했어요`);
 }
-function procCard(x, d, lateSteps){
-  const base = x.contract_date || x.receipt_date; const today = iso(new Date());
-  const chips = STEPS.filter(s => !(s.damageOnly && x.kind !== 'damage')).map(s => {
-    const done = stepDate(d, s.k); const over = !done && s.due && daysBetween(base, today) > s.due;
-    const left = s.due && !done ? s.due - daysBetween(base, today) : null;
-    return `<button class="chip ${done ? 'done' : over ? 'late' : ''}" data-step="${s.k}" data-pid="${x.id}">${done ? ic('check', 13) + ' ' : ''}${s.label}${done ? ` <small>${done.slice(5)}</small>` : left != null ? ` <small>${left >= 0 ? 'D-' + left : (-left) + '일 지남'}</small>` : ''}</button>`;
+/* 계약 한 건을 카톡·문자·메모에 붙여넣기 좋은 글로 */
+function polText(x){
+  const kind = { life: '생보', damage: '손보', auto: '자동차', general: '일반' }[x.kind] || '';
+  return [
+    `계약자: ${x.contractor_name || '-'}`,
+    `피보험자: ${x.insured_name || x.contractor_name || '-'}`,
+    `보험사: ${x.insurer || '-'}${kind ? ' (' + kind + ')' : ''}`,
+    `상품명: ${x.product || '-'}`,
+    `보험료: ${won(x.premium)}원`,
+    `계약일: ${x.contract_date || x.receipt_date || '-'}`,
+    `증권번호: ${x.policy_no || '-'}`,
+    `상태: ${x.status || '-'}${x.paid_count != null ? ' · 납입 ' + x.paid_count + '회' : ''}${x.unpaid_count ? ' · 미납 ' + x.unpaid_count + '회' : ''}`,
+  ].join('\n');
+}
+async function copyText(text, msg){
+  try { await navigator.clipboard.writeText(text); return toast(msg || '복사했어요'); } catch (_) {}
+  const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (_) {} ta.remove();
+  toast(ok ? (msg || '복사했어요') : '복사가 안 됐어요. 길게 눌러 직접 복사해 주세요');
+}
+function procCard(g, st){
+  const chips = st.map(({ s, ps, left, done, dl }) => {
+    const part = left.length && left.length < ps.length ? ` <small>${ps.length - left.length}/${ps.length}</small>` : '';
+    return `<button class="chip ${done ? 'done' : dl != null && dl < 0 ? 'late' : ''}" data-step="${s.k}" data-pids="${ps.map(x => x.id).join(',')}">${done ? ic('check', 13) + ' ' : ''}${s.label}${done ? ` <small>${done.slice(5)}</small>` : dl != null ? ` <small>${dl >= 0 ? 'D-' + dl : (-dl) + '일 지남'}</small>` : part}</button>`;
   }).join('');
-  return `<div class="card ${lateSteps.length ? 'warn' : ''}">${polHead(x)}<div class="chips">${chips}</div></div>`;
+  const late = st.some(x => x.late);
+  if (g.length === 1) return `<div class="card ${late ? 'warn' : ''}">${polHead(g[0])}<div class="chips">${chips}</div></div>`;
+  const tot = g.reduce((a, x) => a + Number(x.premium || 0), 0);
+  return `<div class="card ${late ? 'warn' : ''}"><div class="row-b"><b>${esc(g[0].contractor_name || '-')}</b><span class="muted">계약 ${g.length}건 · ${won(tot)}원</span></div>
+    <div class="pg-list">${g.map(x => `<div class="pg-item"><div class="row-b"><span class="pg-prod">${esc(x.product || '-')}</span><span class="muted" style="white-space:nowrap">${won(x.premium)}원</span></div>
+      <div class="muted" style="font-size:12px">${esc(x.insurer)} · 계약 ${esc((x.contract_date || x.receipt_date || '').slice(2))}${x.insured_name && x.insured_name !== x.contractor_name ? ' · 피 ' + esc(x.insured_name) : ''} · 증권 <span style="font-variant-numeric:tabular-nums">${esc(x.policy_no || '-')}</span>${x.status && x.status !== '정상' ? ' · ' + esc(x.status) : ''}</div></div>`).join('')}</div>
+    <div class="chips">${chips}</div></div>`;
 }
 /* 18회차 미만 = 유지율·환수에 바로 걸리는 계약 → 빨간 글씨 + 왼쪽 빨간 줄로 눈에 띄게 */
 const under18 = (x) => x.paid_count != null && Number(x.paid_count) < 18;
@@ -2373,18 +3066,24 @@ function lapseCard(x){
   const tag = x.status === '실효' ? '<span class="tag red">실효 · 부활 안내</span>' : n >= 2 ? '<span class="tag red">실효 예정</span>' : '<span class="tag t-warn">미납 ' + n + '회</span>';
   return `<div class="card" style="${u18Style(x)}">${polHead(x)}<div style="margin-top:6px">${tag} ${paidTxt(x)}</div></div>`;
 }
-async function toggleStep(pid, k, d){
+async function toggleStep(pids, k){
   if (!mine()) return toast('다른 사람 화면은 보기만 할 수 있어요');
+  const W = S.work; if (!W) return;
   const today = iso(new Date());
-  const row = { member_id: S.me.id, policy_id: pid, checks: { ...(d?.checks || {}) } };
-  if (d) { row.delivered_at = d.delivered_at; row.monitored_at = d.monitored_at; }
-  const cur = stepDate(d, k);
-  if (k === 'deliver') row.delivered_at = cur ? null : today;
-  else if (k === 'monitor') row.monitored_at = cur ? null : today;
-  else { if (cur) delete row.checks[k]; else row.checks[k] = today; }
-  const { error } = await sb.from('deliveries').upsert(row, { onConflict: 'policy_id' });
-  if (error) return toast('저장 실패: ' + error.message);
-  toast(cur ? '취소했어요' : '완료!'); viewWork();
+  const undo = pids.every(id => stepDate(W.D[id], k));   // 모두 완료 → 다시 누르면 모두 취소
+  const ids = undo ? pids : pids.filter(id => !stepDate(W.D[id], k));
+  const prev = Object.fromEntries(ids.map(id => [id, W.D[id]]));
+  const rows = ids.map(id => { const d = W.D[id];
+    const row = { member_id: S.me.id, policy_id: id, checks: { ...(d?.checks || {}) }, delivered_at: d?.delivered_at || null, monitored_at: d?.monitored_at || null };
+    if (k === 'deliver') row.delivered_at = undo ? null : today;
+    else if (k === 'monitor') row.monitored_at = undo ? null : today;
+    else if (undo) delete row.checks[k]; else row.checks[k] = today;
+    return row; });
+  rows.forEach(r => { W.D[r.policy_id] = { ...(W.D[r.policy_id] || {}), ...r }; });
+  drawWork();   // 서버 응답을 기다리지 않고 바로 표시
+  const { error } = await sb.from('deliveries').upsert(rows, { onConflict: 'policy_id' });
+  if (error){ Object.assign(W.D, prev); ids.forEach(id => { if (!prev[id]) delete W.D[id]; }); drawWork(); return toast('저장 실패: ' + error.message); }
+  toast(undo ? '취소했어요' : ids.length > 1 ? `${ids.length}건 함께 완료!` : '완료!');
 }
 
 /* 지점 랭킹 · MVP */
@@ -2398,7 +3097,7 @@ async function viewRank(){
       ${S.period === 'pick' ? pickHtml() : ''}
       <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준 <span id="snapTag"></span></div></div>
-    <div class="card" id="rankBody"><div class="empty">불러오는 중…</div></div>`;
+    <div class="card" id="rankBody"><div class="empty loading">불러오는 중…</div></div>`;
   v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; viewRank(); });
   v.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.rankView = b.dataset.v; viewRank(); });
   if (S.period === 'pick') bindPick(viewRank);
@@ -2682,7 +3381,7 @@ function bindHcUpload(reload){
 async function hubHC(){
   const h = $('hub'); if (!h) return;
   const canUp = isBranch() || S.me.can_sync;
-  h.innerHTML = (canUp ? hcUploadHtml() : '') + '<div id="hcList"><div class="card"><div class="empty">불러오는 중…</div></div></div>';
+  h.innerHTML = (canUp ? hcUploadHtml() : '') + '<div id="hcList"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>';
   const reload = async () => {
     const since = new Date(Date.now() - 14 * 864e5).toISOString();
     const [{ data, error }, people] = await Promise.all([
@@ -2727,7 +3426,7 @@ async function viewHub(){
   $('view').innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg" style="margin:0">${secs.map(([k, l]) => `<button data-hs="${k}" class="${S.hubSec === k ? 'on' : ''}">${l}${k === 'recruit' && rcNew ? ` <b style="color:var(--bad)">${rcNew}</b>` : ''}${k === 'feedback' && fbNew ? ` <b style="color:var(--bad)">${fbNew}</b>` : ''}</button>`).join('')}</div></div><div id="hub"></div>`;
   $('view').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => { S.hubSec = b.dataset.hs; viewHub(); });
   const hub = $('hub'), sec = S.hubSec;
-  if (sec === 'lead' || sec === 'targets'){ hub.innerHTML = '<div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>'; return sec === 'lead' ? renderLead() : renderTargets(); }
+  if (sec === 'lead' || sec === 'targets'){ hub.innerHTML = '<div id="mlist"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; return sec === 'lead' ? renderLead() : renderTargets(); }
   if (sec === 'people'){ if (!['pending', 'active', 'left'].includes(S.manageFilter)) S.manageFilter = 'pending'; return viewManage(); }
   if (sec === 'canp') return viewCanp();
   if (sec === 'lapse') return hubLapse();
@@ -2739,7 +3438,7 @@ async function viewHub(){
   if (sec === 'feedback') return hubFeedback();
   return hubStatus();
 }
-function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
+function hubLapse(){ const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>'; return viewTeamLapse(h, '', () => {}); }
 const pctOf = (a, b) => b > 0 ? Math.round(a / b * 100) : null;
 const rateTxt = (kept, raised) => raised > 0 ? (Math.round(kept / raised * 1000) / 10) + '%' : '-';
 function teamTabs(cur, all = true){
@@ -2756,7 +3455,7 @@ function teamSum(list){
     w3: list.filter(f => f.w3_streak > 0).length, lapse: s('lapse_soon'), unpaid: s('unpaid') };
 }
 async function hubStatus(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const today = iso(new Date());
   const { data, error } = await sb.rpc('team_coach', { p_day: today, p_team: null });
   if (error) return (h.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
@@ -2786,7 +3485,7 @@ async function hubStatus(){
     <div class="note">생보 · 정상+미결 · 접수일 기준. 기록·마무리는 '오늘' 화면의 하루 루틴이에요.</div>`;
 }
 async function hubFunnel(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   S.fnPer = S.fnPer || 'month';
   const now = new Date(), from = S.fnPer === 'week' ? iso(addD(now, -6)) : S.fnPer === 'today' ? iso(now) : iso(new Date(now.getFullYear(), now.getMonth(), 1));
   const { data, error } = await sb.rpc('lead_funnel', { p_from: from });
@@ -2809,7 +3508,7 @@ async function hubFunnel(){
   if ($('fnTeam')) $('fnTeam').onchange = (e) => { S.leadTeam = e.target.value; hubFunnel(); };
 }
 async function hubRet(){
-  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  const h = $('hub'); h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const { data, error } = await sb.rpc('retention_board');
   if (error) return (h.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
   if (!$('hub')) return;
@@ -2845,7 +3544,7 @@ async function viewManage(){
       <button data-f="left" class="${S.manageFilter === 'left' ? 'on' : ''}">퇴사·반려</button>
       ${inHub ? '' : `<button data-f="targets" class="${S.manageFilter === 'targets' ? 'on' : ''}">팀원 목표</button>
       <button data-f="lead" class="${S.manageFilter === 'lead' ? 'on' : ''}">리딩</button>`}</div>
-      <div class="muted">${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}만 보여요.</div></div><div id="mlist"><div class="card"><div class="empty">불러오는 중…</div></div></div>`;
+      <div class="muted">${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}만 보여요.</div></div><div id="mlist"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>`;
   v.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.manageFilter = b.dataset.f; viewManage(); });
   const { data, error } = await sb.from('profiles').select('*').order('name');
   if (error) return ($('mlist').innerHTML = `<div class="card err">${esc(error.message)}</div>`);
@@ -2862,7 +3561,7 @@ async function viewManage(){
   $('mlist').innerHTML = list.length ? list.map(m => `
     <div class="member card" data-id="${m.id}">
       <div class="row" style="justify-content:space-between"><div><span class="nm">${esc(m.name)}</span> <span class="tag t-sub">${esc(f === 'pending' ? ({ FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무' }[m.requested_grade || 'FC']) + ' 신청' : (m.grade === '스태프' ? '총무' : m.grade === 'BM' ? '지점장' : m.grade))}</span> ${m.is_owner ? '<span class="tag t-ok">운영자</span>' : ''}${m.can_sync ? ' <span class="tag t-warn">동기화</span>' : ''}${m.rookie ? ' <span class="tag t-warn">신입</span>' : ''}</div>
-        <div class="muted">${['BM', '스태프'].includes(m.grade) || (f === 'pending' && ['BM', '스태프'].includes(m.requested_grade)) ? '팀 소속 없음' : esc(teamName(m.team_id))} · 사번 ${esc(m.emp_no || '-')}</div></div>
+        <div class="muted">${['BM', '스태프'].includes(m.grade) || (f === 'pending' && ['BM', '스태프'].includes(m.requested_grade)) ? '팀 소속 없음' : esc(teamName(m.team_id))} · 사번 ${esc(m.emp_no || '-')}${m.meritz_no ? ' · 메리츠 ' + esc(m.meritz_no) : ''}</div></div>
       <div class="muted">${esc(m.phone || '')} · 가입 ${String(m.created_at).slice(0, 10)}${m.approved_at ? ` · 승인 ${String(m.approved_at).slice(0, 10)}` : ''}${m.left_at ? ` · 퇴사 ${m.left_at}` : ''}</div>
       ${f === 'pending' ? `<div class="row" style="margin-top:10px"><button class="btn small" data-act="approve">승인</button><button class="btn small ghost" data-act="reject">반려</button></div>` : ''}
       ${f === 'active' && m.id !== S.me.id ? `
@@ -2912,7 +3611,7 @@ async function renderTargets(){
   const all = S.me.is_owner || S.me.grade === 'BM';
   const list = S.members.filter(x => x.active && !['스태프', 'BM'].includes(x.grade) && (all || x.team_id === S.me.team_id))
     .sort((a, b) => (a.team_id || '').localeCompare(b.team_id || '') || a.name.localeCompare(b.name));
-  box.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const ids = list.map(x => x.id);
   const from = m + '-01', to = iso(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0));
   const [st, rows] = await Promise.all([
@@ -2965,13 +3664,13 @@ async function viewCanp(){
   const v = hostEl(); S.canpF = S.canpF || 'check'; S.canpQ = S.canpQ || '';
   v.innerHTML = seg + `
     <div class="card"><div class="card-h"><h2>환산율표</h2><span class="sub">AZ 상품환산율표 PDF</span></div>
-      <div id="rtList"><div class="empty">불러오는 중…</div></div>
+      <div id="rtList"><div class="empty loading">불러오는 중…</div></div>
       <div class="foot">매달 새 표가 나오면 총무 PC의 <b>환산율올리기.bat</b>에 PDF를 끌어다 놓으세요. 표를 저장하고, 에즈 CANP가 없는 생보 계약을 자동으로 다시 계산해요 (에즈 CANP·직접 고친 값은 그대로).
         에즈에는 납입기간이 없어서 <b>납기는 추정</b>이에요 (상품명에 납기가 있으면 그대로, 없으면 종신 10년납·그 외 20년납). 다르면 아래에서 골라 주세요.</div></div>
     <div class="card"><div class="card-h"><h2>계약 CANP 확인·수정</h2><span class="sub">생보</span></div>
       <div class="seg">${[['check', '확인 필요'], ['none', '표에 없음'], ['manual', '직접 수정'], ['all', '전체']].map(([k, l]) => `<button data-cf="${k}" class="${S.canpF === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <input id="canpQ" placeholder="증권번호 · 상품명 · 계약자 · 모집인 검색" value="${esc(S.canpQ)}" />
-      <div id="canpList" style="margin-top:10px"><div class="empty">불러오는 중…</div></div></div>`;
+      <div id="canpList" style="margin-top:10px"><div class="empty loading">불러오는 중…</div></div></div>`;
   v.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { S.canpF = b.dataset.cf; viewCanp(); });
   let t; $('canpQ').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { S.canpQ = e.target.value.trim(); renderCanpList(); }, 350); };
   bindSeg(); renderRateList(); renderCanpList();
@@ -3080,14 +3779,54 @@ const parseTiers2 = (txt) => String(txt || '').split(/[\n,]+/).map(l => l.trim()
 const tiersText = (t) => (t || []).map(x => `${x.min / 10000}=${x.pay / 10000}`).join(', ');
 const capsText = (c) => (c || []).map(x => `${x.kw || '기본'}=${x.cap / 10000}`).join(', ');
 const parseCaps = (txt) => String(txt || '').split(/[\n,]+/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.+?)\s*=\s*([\d.]+)$/); return m ? { kw: m[1] === '기본' ? '' : m[1], cap: Number(m[2]) * 10000 } : null; }).filter(Boolean);
+/* 에즈 '제휴사시책공지' 시책표 — 동기화 PC가 새 첨부를 올리면 서버가 읽어 자동 등록 (db/039) */
+const EZD_TAG = { parsed: ['자동 등록', 't-ok'], new: ['읽는 중', 't-warn'], manual: ['직접 등록 필요', 't-bad'], error: ['읽기 실패', 't-bad'], skip: ['건너뜀', 't-sub'] };
+function ezDocsCard(docs){
+  if (!docs) return '';
+  const groups = []; const by = {};
+  docs.forEach(d => { const k = d.post_title || d.file_name; if (!by[k]) { by[k] = { title: k, cat: d.category, posted: d.posted_at, files: [] }; groups.push(by[k]); } by[k].files.push(d); });
+  return `<div class="card"><div class="card-h"><h2>에즈 시책표</h2><span class="sub">제휴사시책공지 · 최근 ${docs.length}개 파일</span></div>
+    ${groups.length ? groups.map(g => `<div style="margin-bottom:10px"><div class="t1" style="font-weight:700;font-size:13px">${esc(g.title.replace(/^\[시상안\]\s*/, ''))} <span class="tag t-sub">${esc(g.cat || '')}</span></div>
+      ${g.files.map(d => { const [tl, tc] = d.status === 'new' && /읽기 실패/.test(d.note || '') ? EZD_TAG.error : (EZD_TAG[d.status] || EZD_TAG.new);
+        return `<div class="exp-item" data-ezd="${d.id}"><div style="min-width:0"><div class="t1">${esc(d.file_name)} <span class="tag ${tc}">${tl}${d.status === 'parsed' ? ' ' + d.n_items + '개' : ''}</span></div>
+          <div class="t2">${d.file_at ? esc(d.file_at.slice(0, 16).replace('T', ' ')) + ' 올라옴' : ''}${d.note ? ' · ' + esc(d.note.slice(0, 160)) : ''}</div></div>
+          <div style="display:flex;gap:4px;flex-shrink:0">${d.storage_path ? '<button class="btn small ghost" data-ezv="1">원본 보기</button>' : ''}${d.storage_path && /pdf|image/.test(d.mime || '') ? '<button class="btn small ghost" data-ezr="1">다시 읽기</button>' : ''}</div></div>`; }).join('')}</div>`).join('')
+      : '<div class="empty">아직 가져온 시책표가 없어요. 동기화 PC가 2시간마다 에즈 게시판을 확인해요.</div>'}
+    <div class="foot">에즈에 새 시상안이 올라오면 동기화 때 원본을 가져와 표를 읽고 아래 '등록된 시책'에 <b>자동</b>으로 넣어요. 직접 등록한 시책과 겹치면 직접 등록한 것을 써요. 자동 등록은 원본과 한 번 맞춰 보고, 틀리면 수정하거나 끄세요.</div></div>`;
+}
+function bindEzDocs(box, docs, reload){
+  box.querySelectorAll('[data-ezv]').forEach(b => b.onclick = async () => {
+    const d = docs.find(x => x.id === b.closest('[data-ezd]').dataset.ezd);
+    const w = window.open('', '_blank');
+    const { data, error } = await sb.storage.from('ez-docs').createSignedUrl(d.storage_path, 600);
+    if (error || !data) { if (w) w.close(); return toast('원본을 열지 못했어요' + (error ? ': ' + error.message : '')); }
+    if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+  });
+  box.querySelectorAll('[data-ezr]').forEach(b => b.onclick = async () => {
+    const d = docs.find(x => x.id === b.closest('[data-ezd]').dataset.ezd);
+    if (!confirm(`'${d.file_name}'을 다시 읽을까요? 이 파일로 자동 등록한 시책은 새로 읽은 내용으로 바뀌어요. 쪽수가 많으면 몇 분 걸려요.`)) return;
+    b.disabled = true;
+    const { data: ss } = await sb.auth.getSession();
+    const pages = Math.max(1, d.pages || 1), step = 3; let r = {};
+    for (let from = 1; from <= pages && !r.error; from += step) {   // 서버 시간 제한 때문에 3쪽씩
+      const to = Math.min(pages, from + step - 1); b.textContent = pages > step ? `읽는 중 ${to}/${pages}쪽` : '읽는 중…';
+      r = await fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'incentive_parse', doc_id: d.id, from_page: from, to_page: to, pages }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+    }
+    toast(r.error ? '읽기 실패: ' + r.error : `시책 ${r.items || 0}개 등록했어요`); S.salLoaded = false; reload();
+  });
+}
 async function viewIncAdmin(box){
-  box.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
-  const { data, error } = await sb.from('incentives').select('*').order('period_to', { ascending: false }).limit(200);
+  box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
+  const [{ data, error }, ezq] = await Promise.all([
+    sb.from('incentives').select('*').order('period_to', { ascending: false }).limit(200),
+    Promise.resolve(sb.from('ez_incentive_docs').select('id,category,post_title,posted_at,file_name,file_at,month,storage_path,mime,pages,status,n_items,note').order('file_at', { ascending: false }).limit(60)).catch(() => ({ data: null })),
+  ]);
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+  const ezDocs = ezq && !ezq.error ? (ezq.data || []) : null;   // 039 적용 전이면 카드 안 보임
   const ed = S.incEdit || null;
   const c = (ed && ed.config) || {};
   const std = [10, 20, 30, 50, 70, 100];
-  box.innerHTML = `
+  box.innerHTML = (ed ? '' : ezDocsCard(ezDocs)) + `
     <div class="card"><div class="card-h"><h2>${ed && ed.id ? '시책 수정' : '시책 등록'}</h2>${ed ? '<button class="btn small ghost" id="incCancel">취소</button>' : ''}</div>
       <div class="grid2">
         <div><label>보험사 (비우면 전 보험사)</label><input id="iIns" list="iInsList" value="${esc(ed?.insurer || '')}" placeholder="예: 삼성화재" /><datalist id="iInsList">${[...new Set((window.INSURERS || []).map(x => x[1]))].map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
@@ -3115,11 +3854,12 @@ async function viewIncAdmin(box){
         <div style="grid-column:1/-1"><label>메모 (FC 화면에 보여요)</label><input id="iNote" value="${esc(c.note || '')}" placeholder="예: 본인계약/단체/실손/펫 제외" /></div>
       </div>
       <button class="btn block" id="iSave">${ed && ed.id ? '수정 저장' : '등록'}</button>
-      <div class="foot">시책표 이미지를 받으면 Claude에게 보내도 바로 등록해 줘요. 등록된 보험사·기간은 급여 계산의 기본 가정(익월 400%·주간 13회차 800%) 대신 이 시책으로 계산해요.</div></div>
+      <div class="foot">에즈 시책표는 위 '에즈 시책표'에서 자동으로 등록돼요. 에즈에 없는 시책만 여기서 직접 넣으세요. 등록된 보험사·기간은 급여 계산의 기본 가정(익월 400%·주간 13회차 800%) 대신 이 시책으로 계산해요.</div></div>
     <div class="card"><div class="card-h"><h2>등록된 시책</h2><span class="sub">${data.length}개</span></div>
-      ${data.length ? data.map(x => `<div class="exp-item${x.active ? '' : ' done'}" data-id="${x.id}"><div><div class="t1">${esc(x.name)} <span class="tag t-sub">${INC_KIND[x.kind]}</span>${x.active ? '' : ' <span class="tag t-sub">꺼짐</span>'}</div>
-        <div class="t2">${esc(x.insurer || '전 보험사')} · ${x.period_from} ~ ${x.period_to}${x.config?.rate ? ' · ' + x.config.rate + '%' : ''}${(x.config?.tiers || []).length ? ' · 구간 ' + x.config.tiers.length + '개' : ''}</div></div>
+      ${data.length ? data.map(x => `<div class="exp-item${x.active ? '' : ' done'}" data-id="${x.id}"><div><div class="t1">${esc(x.name)} <span class="tag t-sub">${INC_KIND[x.kind]}</span>${x.config?.auto ? ' <span class="tag t-warn">자동</span>' : ''}${x.active ? '' : ' <span class="tag t-sub">꺼짐</span>'}</div>
+        <div class="t2">${esc(x.insurer || '전 보험사')} · ${x.period_from} ~ ${x.period_to}${x.config?.rate ? ' · ' + x.config.rate + '%' : ''}${(x.config?.tiers || []).length ? ' · 구간 ' + x.config.tiers.length + '개' : ''}${x.config?.auto && x.config?.src ? ' · 원본 ' + esc(x.config.src) : ''}</div></div>
         <div style="display:flex;gap:4px"><button class="btn small ghost" data-ie="1">수정</button><button class="btn small ghost" data-it="1">${x.active ? '끄기' : '켜기'}</button><button class="icon-btn" data-id2="1" aria-label="삭제">${ic('x')}</button></div></div>`).join('') : '<div class="empty">아직 없어요.</div>'}</div>`;
+  if (ezDocs) bindEzDocs(box, ezDocs, () => viewIncAdmin(box));
   const sync = () => { const k = $('iKind').value, mode = $('iMode').value; $('iStreakBox').classList.toggle('hidden', k !== 'streak'); $('iTierBox').classList.toggle('hidden', k === 'streak'); $('iCustom').classList.toggle('hidden', mode !== 'custom'); };
   $('iKind').onchange = sync; $('iMode').onchange = sync; sync();
   if ($('incCancel')) $('incCancel').onclick = () => { S.incEdit = null; viewIncAdmin(box); };
@@ -3246,6 +3986,7 @@ function viewMore(){
   v.innerHTML = `<div id="noticeCard"></div><div id="fbCard"></div><div class="card"><h2>내 정보</h2>
       <label>이름</label><input id="mName" value="${esc(S.me.name)}" />
       <label>휴대폰</label><input id="mPhone" value="${esc(S.me.phone || '')}" />
+      <label>메리츠 사번</label><input id="mMz" inputmode="numeric" value="${esc(S.me.meritz_no || '')}" placeholder="숫자 9자리" /><div class="sub" id="mMzHint" style="margin-top:4px"></div>
       <button class="btn block" id="saveMe">저장</button></div>
     <div class="card"><h2>🚗 다이렉트 자동차보험 내 주소</h2>
       <div class="muted" style="font-size:12px">에즈라이프 전산에 있는 <b>내 고유 주소</b>(azm.kr/…)를 붙여넣어 주세요. 고객이 이 주소로 가입해야 수수료가 나에게 잡혀요.</div>
@@ -3259,7 +4000,9 @@ function viewMore(){
     ${installHint()}
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
-  $('saveMe').onclick = async () => { const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
+  mzHint($('mMz'), $('mMzHint'));
+  $('saveMe').onclick = async () => { const mz = $('mMz').value.replace(/\s/g, ''); if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return toast('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요');
+    const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null, ...('meritz_no' in S.me || mz ? { meritz_no: mz || null } : {}) }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('carSave').onclick = async () => {
     const u = normCar($('carLink').value);
     if (u && !CAR_RE.test(u)) return toast('에즈 다이렉트 주소(https://azm.kr/…)를 그대로 붙여넣어 주세요');
@@ -3320,7 +4063,7 @@ async function fbNewCount(){ const { count } = await sb.from('feedback').select(
 async function hubFeedback(){
   const h = $('hub'); if (!h) return;
   S.fbF = S.fbF || 'new';
-  h.innerHTML = '<div class="card"><div class="empty">불러오는 중…</div></div>';
+  h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
   const [{ data, error }, { data: ppl }] = await Promise.all([
     sb.from('feedback').select('*').order('created_at', { ascending: false }).limit(300),
     sb.from('profiles').select('id,name,grade,team_id')]);

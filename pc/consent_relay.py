@@ -1,0 +1,119 @@
+# -*- coding: utf-8 -*-
+"""메리츠 가입설계동의서 요청 처리 (메리츠 전산이 켜진 PC, db/040).
+
+앱에서 FC가 요청하고 고객이 FC 폰에서 체크·서명하면 요청 줄이 생기고, 이 프로그램이 한 건씩
+  ① 가져오기(consent_next) → ② 풀기(이 PC 개인키) → ③ 메리츠에서 동의서 만들고 서명 넣기(make_pdf)
+  → ④ 그 FC 폰만 열 수 있게 PDF 잠가 올리기(consent_set) 를 한다. FC 폰은 받아서 모바일 팩스로 보냄.
+- 고객 이름·주민번호·서명은 메모리에서만 쓰고 파일로 남기지 않는다. 끝나면(성공·실패) 서버의 잠긴 원본도 지워진다.
+- 이 PC의 개인키: out/pc_key.pem (깃허브에 안 올라감). 처음 실행 때 만들고 공개키를 앱 서버(pc_keys 'meritz')에 올린다.
+
+풀린 내용(요청 하나):
+  {"name": 고객 이름, "rrn": 주민번호 13자리, "checks": [10개 true], "agreeAll": true,
+   "sign": 서명 PNG base64(투명 바탕 검은 선), "signedAt": ISO,
+   "guardians": [{"kind": "부|모|후견인", "name": 이름, "sign": PNG base64}] (0~2명), "jointOk": 1명 서명일 때 공동친권 문구 동의,
+   "fcCode": FC 메리츠 사번 9자리, "fcName": FC 이름}
+  checks 순서: 1쪽 고유식별 수집·이용, 민감 수집·이용, 개인(신용) 수집·이용 / 2쪽 고유식별 제공, 민감 제공, 개인(신용) 제공, 국외 제공 / 3쪽 고유식별 조회, 민감 조회, 개인(신용) 조회
+
+  python consent_relay.py --selftest : 잠그기/풀기와 요청 검사만 (서버·메리츠 접속 없음)
+  python consent_relay.py            : 요청을 기다리며 계속 처리
+"""
+import base64, json, os, sys, time, datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import seal_box as SB
+
+INFO_IN, INFO_OUT = "powerfc-consent-v1", "powerfc-consent-pdf-v1"
+KEY = HERE / "out" / "pc_key.pem"
+
+
+def say(m):
+    print(f"{datetime.datetime.now():%H:%M:%S} {m}", flush=True)
+
+
+def check(req):
+    """PC가 만들기 전에 다시 확인 (앱에서도 막지만 한 번 더)"""
+    if len(req.get("checks") or []) != 10 or not all(req["checks"]):
+        return "필수 동의 누락"
+    if not req.get("sign"):
+        return "고객 서명 없음"
+    g = req.get("guardians") or []
+    if len(g) > 2 or any(not (x.get("kind") and x.get("name") and x.get("sign")) for x in g):
+        return "법정대리인 정보 누락"
+    if len(g) == 1 and not req.get("jointOk"):
+        return "필수 동의 누락"
+    if len("".join(ch for ch in str(req.get("rrn") or "") if ch.isdigit())) != 13:
+        return "주민번호 자리 수 오류"
+    if not str(req.get("fcCode") or "").isdigit():
+        return "취급자 코드 없음"
+    return None
+
+
+def make_pdf(req):
+    """메리츠 가입설계동의서 만들기 + 체크·서명·날짜 덮기 → PDF bytes (consent_meritz.py).
+    실패하면 RuntimeError('메리츠 로그인 끊김' 같은 짧은 까닭, 고객 정보 넣지 않기)."""
+    import consent_meritz
+    return consent_meritz.make_pdf(req)
+
+
+def run():
+    import powerfc_sync as P
+    key = SB.load_or_make_key(KEY)
+    tok = P.login()
+    P.http("POST", "/rest/v1/rpc/pc_key_set", {"p_name": "meritz", "p_pubkey": SB.pub_jwk(key)}, tok)
+    say("동의서 요청 처리 시작 (Ctrl+C 로 끝)")
+    idle, last_tok = 0, time.time()
+    while True:
+        try:
+            if time.time() - last_tok > 1800:
+                tok, last_tok = P.login(), time.time()
+            rows = P.http("POST", "/rest/v1/rpc/consent_next", {}, tok) or []
+            if not rows:
+                idle += 1
+                time.sleep(3 if idle < 20 else 6)
+                continue
+            idle = 0
+            r = rows[0]
+            req = None
+            try:
+                req = json.loads(SB.open_(key, r["id"], r["sealed"], INFO_IN))
+                why = check(req)
+                if why:
+                    raise RuntimeError(why)
+                if r.get("requester_meritz_no") and str(req.get("fcCode")) != str(r["requester_meritz_no"]):
+                    raise RuntimeError("취급자 코드 불일치")
+                pdf = make_pdf(req)
+                P.http("POST", "/rest/v1/rpc/consent_set", {"p_id": r["id"], "p_status": "done", "p_payload": SB.seal(r["pubkey"], r["id"], pdf, INFO_OUT)}, tok)
+                say(f"동의서 1건 보냄 ({r.get('requester_name') or ''} FC, 남은 대기 {max(0, (r.get('waiting') or 1) - 1)}건)")
+            except Exception as e:
+                why = str(e)[:120] if isinstance(e, RuntimeError) else "생성 실패"
+                if "InvalidTag" in type(e).__name__:
+                    why = "PC 키가 바뀌었어요. 다시 요청해 주세요"
+                P.http("POST", "/rest/v1/rpc/consent_set", {"p_id": r["id"], "p_status": "fail", "p_msg": why}, tok)
+                say(f"동의서 못 만듦: {why}")
+            finally:
+                req = None   # 고객 정보는 바로 버림
+        except KeyboardInterrupt:
+            return
+        except Exception as e:
+            say(f"오류: {str(e)[:200]} (30초 뒤 다시)")
+            time.sleep(30)
+
+
+def selftest():
+    from cryptography.hazmat.primitives.asymmetric import ec
+    pc, phone = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    req = {"name": "테스트", "rrn": "0000000000000", "checks": [True] * 10, "sign": "x", "guardians": [], "fcCode": "412345678"}
+    s = SB.seal(SB.pub_jwk(pc), "id-9", req, INFO_IN)
+    got = json.loads(SB.open_(pc, "id-9", s, INFO_IN))
+    assert check(got) is None
+    assert check({**got, "checks": [True] * 9 + [False]}) == "필수 동의 누락"
+    assert check({**got, "guardians": [{"kind": "부", "name": "가", "sign": "x"}]}) == "필수 동의 누락"
+    out = SB.seal(SB.pub_jwk(phone), "id-9", b"%PDF-1.7 test", INFO_OUT)
+    assert SB.open_(phone, "id-9", out, INFO_OUT) == b"%PDF-1.7 test"
+    print("동의서 중계 OK")
+
+
+if __name__ == "__main__":
+    selftest() if "--selftest" in sys.argv else run()
