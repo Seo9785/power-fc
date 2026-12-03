@@ -203,7 +203,13 @@ def read(q, today=None):
     try:
         st, raw = fetch(str(q["name"]).strip(), str(q.get("birth") or ""))
     except Exception as e:
-        return "fail", ("메리츠 화면 오류" if not isinstance(e, RuntimeError) else str(e)[:60])
+        if isinstance(e, RuntimeError):
+            return "fail", str(e)[:60]
+        # 고객 정보 없이 오류 종류와 우리 코드 위치만 남긴다.
+        import traceback
+        here = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith(("bojang_meritz.py", "mz_common.py", "mz_consent.py"))]
+        at = f"{os.path.basename(here[-1].filename)}:{here[-1].lineno}" if here else "?"
+        return "fail", f"메리츠 화면 오류({type(e).__name__} @ {at})"
     if st != "done":
         return st, raw
     cus = raw["cus"]
