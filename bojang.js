@@ -40,7 +40,7 @@
     return (neg ? '-' : '') + (eok ? eok + '억' : '') + (r ? r + '만' : (eok ? '' : '0만'));
   }
   const won = (n) => Number(n || 0).toLocaleString('ko-KR');
-  const premOf = (c) => Number(String(c.premium || '').replace(/[^\d]/g, '')) || 0;
+  const premOf = (c) => c.paidUp ? 0 : (Number(String(c.premium || '').replace(/[^\d]/g, '')) || 0);   // 납입 끝난 계약은 월 보험료 합계에서 뺌
 
   // 계약 하나의 칸 값 → 표에 쓰는 글자
   function cellText(item, v) {
@@ -203,7 +203,9 @@
       if (/갱신/.test(c.name)) notes.push('갱신형');
       const count = d ? d.count : 0;
       const end = ((d && d.period) || '').split('~')[1];
-      const con = { side: 'old', keep: true, ins, kind, product: productType(c.name), full: (d && d.product) || c.name, start: d ? d.date : '', end: end ? end.trim() : '', renew: /갱신/.test(c.name), cov,
+      let paidUp = false;   // 계약일 + 총 납입횟수(월납) 가 오늘 전이면 납입 끝남 (리포트 '남은 보험료 0원'과 같은 뜻)
+      if (d && d.date && d.count) { const [y, mo] = d.date.split('.').map(Number), t = new Date(y, mo - 1 + d.count, 1); paidUp = t <= new Date(); }
+      const con = { side: 'old', keep: true, ins, kind, product: productType(c.name), full: (d && d.product) || c.name, start: d ? d.date : '', end: end ? end.trim() : '', renew: /갱신/.test(c.name), paidUp, cov,
         premium: String(c.premium || (d && d.premium) || ''), term: count && count % 12 === 0 ? `${count / 12}년납` : (count ? `${count}회` : ''), note: notes.join(', ') };
       if (!Object.keys(cov).length) {   // 주요보장이 없어도 보유 계약은 모두 기재. 대표 보장 2개를 비고에
         const top = Object.entries(R).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k.replace(/\s+/g, ' ')} ${fmt(v / 10000)}`);

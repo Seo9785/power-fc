@@ -2002,7 +2002,7 @@ function bjContractHtml(c, i){
   const head = `<div class="row-b" data-bjtoggle="${c.id}" style="cursor:pointer"><div><b>${i + 1}. ${esc(c.ins || '보험사 미선택')}</b> <span class="muted">${esc(c.product || '')}</span>
       ${c.side === 'old' ? (c.keep === false ? ' <span class="tag t-bad">해지·대체</span>' : ' <span class="tag t-ok">유지</span>') : ' <span class="tag t-sub">신규</span>'}
       ${c.full ? `<div class="muted" style="font-size:11.5px;margin-top:2px">${esc(c.full)}${c.start ? ' · ' + esc(c.start) + ' 가입' : ''}</div>` : ''}
-      <div class="muted" style="font-size:12px;margin-top:2px">${c.premium ? '월 ' + esc(won(BOJANG.premOf(c))) + '원' : '보험료 미입력'}${summary && !open ? ' · ' + esc(summary) : ''}</div></div>
+      <div class="muted" style="font-size:12px;margin-top:2px">${c.paidUp ? `납입 끝남 (월 ${esc(c.premium)}원 냈음)` : c.premium ? '월 ' + esc(won(BOJANG.premOf(c))) + '원' : '보험료 미입력'}${summary && !open ? ' · ' + esc(summary) : ''}</div></div>
       <span class="muted" style="font-size:12px;white-space:nowrap">${open ? '접기' : '수정'}</span></div>`;
   if (!open) return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px">${head}</div>`;
   const field = (x) => {
@@ -2165,7 +2165,7 @@ function bjTableHtml(title, name, t, mark){
     <div class="scroll" style="padding:4px 6px 10px"><table style="border-collapse:collapse;width:100%;font-size:13px;color:${U.ink}">
     <thead><tr><th style="padding:12px;text-align:left;font-size:11.5px;color:${U.sub};font-weight:600;vertical-align:bottom;background:${U.soft};border-bottom:1px solid ${U.line}">주요보장</th>${cols.map(head).join('')}<th style="padding:12px 12px 10px;text-align:right;vertical-align:bottom;background:${U.navy};color:#fff;font-size:13px;font-weight:800;min-width:104px">합계</th></tr></thead>
     <tbody>${t.rows.map(r => `<tr><td style="${cell}text-align:left;font-weight:700">${bjLabel(r.item)}</td>${r.cells.map(val).join('')}<td style="${tot}">${esc(r.total.text) || `<span style="color:${U.faint}">–</span>`}</td></tr>`).join('')}
-    <tr><td style="${cell}border-top:2px solid ${U.navy};font-weight:800;color:${U.navy}">월 보험료</td>${t.premium.map(p => `<td style="${cell}border-top:2px solid ${U.navy};text-align:right;font-weight:700">${p ? won(p) : '–'}</td>`).join('')}<td style="${tot}border-top:2px solid ${U.navy};font-size:15px">${won(t.premTotal)}</td></tr>
+    <tr><td style="${cell}border-top:2px solid ${U.navy};font-weight:800;color:${U.navy}">월 보험료</td>${cols.map((c, i) => c.paidUp ? `<td style="${cell}border-top:2px solid ${U.navy};text-align:right;font-size:11.5px;color:${U.sub}">납입 끝남</td>` : t.premium[i]).map((p, i) => cols[i].paidUp ? p : `<td style="${cell}border-top:2px solid ${U.navy};text-align:right;font-weight:700">${p ? won(p) : '–'}</td>`).join('')}<td style="${tot}border-top:2px solid ${U.navy};font-size:15px">${won(t.premTotal)}</td></tr>
     <tr><td style="${cell}color:${U.sub};font-weight:600">납입기간</td>${cols.map(c => `<td style="${cell}text-align:right;color:${U.sub}">${esc(c.term || '')}</td>`).join('')}<td style="${tot}"></td></tr>
     <tr><td style="${cell}border-bottom:0;color:${U.sub};font-weight:600;vertical-align:top">비고</td>${cols.map(c => `<td style="${cell}border-bottom:0;text-align:left;vertical-align:top;white-space:normal;min-width:120px;font-size:11.5px;line-height:1.5;color:${U.sub}">${esc(c.note || '')}</td>`).join('')}<td style="${tot}border-bottom:0"></td></tr>
     </tbody></table></div>
