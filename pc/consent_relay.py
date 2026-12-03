@@ -51,9 +51,10 @@ def check(req):
 
 
 def make_pdf(req):
-    """메리츠 가입설계동의서 만들기 + 체크·서명·날짜 덮기 → PDF bytes. (메리츠 자동화 쪽에서 채움)
+    """메리츠 가입설계동의서 만들기 + 체크·서명·날짜 덮기 → PDF bytes (consent_meritz.py).
     실패하면 RuntimeError('메리츠 로그인 끊김' 같은 짧은 까닭, 고객 정보 넣지 않기)."""
-    raise RuntimeError("동의서 만들기가 아직 연결 안 됐어요")
+    import consent_meritz
+    return consent_meritz.make_pdf(req)
 
 
 def run():
