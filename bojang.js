@@ -214,7 +214,10 @@
         cov.cancer = live ? { a: m(w), live: true } : { a: m(w) };
         if (live) lifeNotes.push('암진단 생활자금 포함');
       }
-      if (g('암 수술비') || g('표적항암약물허가 치료비')) cov.cancerSurg = { a: m(g('암 수술비')), b: m(g('표적항암약물허가 치료비')) };
+      // 암수술비는 '암수술' 이름의 담보가 있는 계약만 (보맵 '암 수술비' 줄에는 신수술·종수술처럼 암에도 나오는 일반 수술비가 섞임, 메리츠 기준이 맞음 서정원 2026-12-03)
+      const rsAll = d ? d.riders.map(([nm]) => nm).join(' ') : '';
+      const csA = g('암 수술비') && (!rsAll || /암\s*수술|암수술/.test(rsAll + c.name)) ? g('암 수술비') : 0;
+      if (csA || g('표적항암약물허가 치료비')) cov.cancerSurg = { a: m(csA), b: m(g('표적항암약물허가 치료비')) };
       if (g('암 입원 일당(1일 이상)') || g('암 통원비')) cov.cancerHosp = { a: m(g('암 입원 일당(1일 이상)')), b: m(g('암 통원비')) };   // 왼쪽 입원 / 오른쪽 통원
       if (g('뇌혈관질환 진단비')) cov.brain = { a: m(g('뇌혈관질환 진단비')) };
       if (g('허혈성심장질환 진단비')) cov.heart = { a: m(g('허혈성심장질환 진단비')) };
