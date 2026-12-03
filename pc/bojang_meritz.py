@@ -65,6 +65,13 @@ RAW_JS = """() => {
 }"""
 
 
+SRCH_JS = """() => { try {
+  if (typeof angular === 'undefined') return 'angular 없음';
+  const s=[...document.querySelectorAll('.ng-scope')].map(e=>angular.element(e).scope()).find(s=>s&&s.cusSrchRslInfCoVoLst);
+  if (!s) return [];
+  return JSON.parse(JSON.stringify((s.cusSrchRslInfCoVoLst||[]).map(c => ({n:c.cusNm, b:c.bdt, g:c.gndrCd, e:c.agrEdDt}))));
+} catch (e) { return String(e && e.name || 'err') + ': ' + String(e && e.message || '').slice(0, 60); } }"""
+
 def fetch(name, birth):
     """보장분석에서 원본(고객 1명) 읽기 → ('done', raw) / ('no_consent', ..) / ('fail', ..)"""
     sys.path.insert(0, str(_mz_dir()))
@@ -93,10 +100,28 @@ def fetch(name, birth):
             box = p.locator("#searchCustomer:visible").first
             box.wait_for(timeout=30000)
             box.fill(name)
+            alerts = []
+            p.on("dialog", lambda d: (alerts.append(d.message[:60]), d.accept()))
             p.locator("a[ng-click='srchSlzCusLstNm()']:visible").first.click()
             time.sleep(3)
-            rows = p.evaluate("""() => { const s=[...document.querySelectorAll('.ng-scope')].map(e=>angular.element(e).scope()).find(s=>s&&s.cusSrchRslInfCoVoLst);
-                return s ? JSON.parse(JSON.stringify(s.cusSrchRslInfCoVoLst.map(c => ({n:c.cusNm, b:c.bdt, g:c.gndrCd, e:c.agrEdDt})))) : [] }""")
+            # 검색 뒤 화면이 다시 그려지는 중이면 읽기가 실패하므로 몇 번 다시 읽는다.
+            rows, err = None, ""
+            for _ in range(8):
+                try:
+                    rows = p.evaluate(SRCH_JS)
+                except Exception as e:
+                    err = str(e).splitlines()[0][:80]
+                    rows = None
+                if isinstance(rows, list):
+                    break
+                if isinstance(rows, str):      # 화면 쪽 오류 문구 (고객 정보 없음)
+                    err, rows = rows[:80], None
+                time.sleep(2)
+            if rows is None:
+                why = f"고객 목록 못 읽음({err or '?'})"
+                if alerts:
+                    why += " 알림: " + alerts[-1].replace(name, "○○")   # 고객 이름은 빼고
+                return "fail", why[:150]
             want = re.sub(r"\D", "", birth)[-6:]
             hit = [i for i, r in enumerate(rows) if re.sub(r"\s", "", r["n"] or "") == re.sub(r"\s", "", name)]
             if not hit:
