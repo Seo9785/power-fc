@@ -56,10 +56,17 @@
     if (item.kind === 'gen') { const g = [...new Set(vals.map(v => v.a).filter(Boolean))]; return { text: g.join(', '), score: g.length ? 1 : 0, dup: g.length > 1 }; }
     if (item.kind === 'text') {
       const pure = (t) => /^[\d.,\s]+(억[\d.,\s]*)?(천|백)?만?원?$/.test(t);   // '2000만' 같은 금액만 더함, '벌금 2000만'은 글자 그대로
-      const strs = vals.map(v => String(v.a || '').trim()).filter(Boolean);
-      const nums = strs.filter(pure).map(man).filter(x => x != null), txt = strs.filter(t => !pure(t));
-      const n = nums.length ? fmt(nums.reduce((s, x) => s + x, 0)) : '';
-      return { text: [n, ...new Set(txt)].filter(Boolean).join(', '), score: nums.reduce((s, x) => s + x, 0) + txt.length };
+      // '벌금 2000만, 처리지원금 1억'처럼 이름+금액이면 같은 이름끼리 더함 (계약 여러 개의 운전자 보장 합계)
+      const by = new Map(), txt = [];
+      vals.map(v => String(v.a || '').trim()).filter(Boolean).forEach(str => str.split(/\s*[,·]\s*/).filter(Boolean).forEach(tok => {
+        const mm = tok.match(/^(.*?)\s*([\d.,]+\s*(?:억[\d.,\s]*)?(?:천|백)?만?원?)$/);
+        const amt = mm && pure(mm[2]) ? man(mm[2]) : null;
+        if (amt == null) { txt.push(tok); return; }
+        const k = mm[1].trim(); by.set(k, (by.get(k) || 0) + amt);
+      }));
+      const parts = [...by].map(([k, x]) => (k ? k + ' ' : '') + fmt(x));
+      const total = [...by.values()].reduce((s, x) => s + x, 0);
+      return { text: [...parts, ...new Set(txt)].join(', '), score: total + txt.length };
     }
     const add = (key) => { const xs = vals.map(v => man(v[key])).filter(x => x != null); return xs.length ? xs.reduce((s, x) => s + x, 0) : null; };
     const a = add('a'), b = item.kind === 'amt' ? null : add('b');
@@ -270,10 +277,26 @@
     return { items, prem, count: list.length, renew: renew.length, renewSum, noMain: noMain.length, noMainSum, short, ended, dups, tips, age: by ? Number(today.slice(0, 4)) - by : null };
   }
 
+
+  // 메리츠 보장분석(공용 PC가 읽은 결과)을 앱 계약 형식으로. cov 값이 '3000'처럼 문자열이면 {a}로, 운전자 '10000만'은 '1억'으로
+  function fromMeritz(j) {
+    const cu = j['고객'] || j.customer || {}, list = j['계약'] || j.contracts || [];
+    const wonText = (t) => String(t || '').replace(/(\d+(?:\.\d+)?)만/g, (_, n) => fmt(Number(n))).replace(/\s*·\s*/g, ', ');
+    const contracts = list.map(c => {
+      const cov = {};
+      Object.entries(c.cov || {}).forEach(([k, v]) => { const o = (v && typeof v === 'object') ? { ...v } : { a: String(v) }; if (k === 'driver') o.a = wonText(o.a); cov[k] = o; });
+      const renew = !!c.renew || /갱신/.test(c.full || '');
+      const base = productType(c.full || c.product) !== '보험' ? productType(c.full || c.product) : (c.product ? c.product + '보험' : '보험');
+      return { side: 'old', keep: true, ins: insName(c.ins), kind: c.kind, product: base.replace(/\(갱신\)$/, '') + (renew ? '(갱신)' : ''), full: c.full || '', start: c.start || '', end: c.end || '', renew, paidUp: !!c.paidUp, cov,
+        premium: String(c.premium == null ? '' : c.premium), term: c.term || '', note: [c.note, renew ? '갱신형' : ''].filter(Boolean).join(', ') };
+    });
+    return { name: cu.name || '', birth: cu.birth || '', gender: cu.gender || '', contracts, source: 'meritz' };
+  }
+
   // "안성호" → "안 성 호"
   const spaced = (n) => String(n || '').trim().split('').join(' ');
   const colTitle = (c) => [c.ins || '', c.product || ''].filter(Boolean).join('\n');
   const signed = (n) => (n > 0 ? '+ ' : n < 0 ? '- ' : '') + won(Math.abs(n));
 
-  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, parseReport, insName, silbiGen, diagnose, BENCH };
+  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, parseReport, insName, silbiGen, diagnose, BENCH, fromMeritz };
 })(typeof window !== 'undefined' ? window : globalThis);
