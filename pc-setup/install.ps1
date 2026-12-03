@@ -196,6 +196,17 @@ if ($logged -and ($logged.Split("\")[-1] -ne $env:USERNAME)) {
 powercfg /change standby-timeout-ac 0 | Out-Null
 powercfg /change hibernate-timeout-ac 0 | Out-Null
 Ok "절전 모드 끔 (전원 연결 시)"
+# 월~금 내내 로그인을 유지해야 하므로 윈도우 업데이트가 멋대로 재부팅하지 않게
+try {
+    $au = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
+    New-Item -Path $au -Force | Out-Null
+    New-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -Value 1 -PropertyType DWord -Force | Out-Null
+    $ux = "HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings"
+    New-Item -Path $ux -Force | Out-Null
+    New-ItemProperty -Path $ux -Name ActiveHoursStart -Value 6 -PropertyType DWord -Force | Out-Null
+    New-ItemProperty -Path $ux -Name ActiveHoursEnd -Value 23 -PropertyType DWord -Force | Out-Null
+    Ok "윈도우 업데이트 자동 재부팅 끔 (로그인 중일 때), 사용 시간 06~23시"
+} catch { Warn "업데이트 재부팅 설정 못 함 (설정 → Windows 업데이트에서 직접)" }
 # 바탕화면 바로가기
 try {
     $desk = [Environment]::GetFolderPath("Desktop")

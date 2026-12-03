@@ -31,31 +31,46 @@ def frames(page):
     return page.frames  # WebSquare 창이 iframe 일 수 있어 전 프레임 검색
 
 
+def ev(f, js, arg=None, default=None):
+    """프레임이 닫히며 detached 될 수 있어 실패는 빈 값으로."""
+    try:
+        return f.evaluate(js, arg) if arg is not None else f.evaluate(js)
+    except Exception:
+        return default if default is not None else []
+
+
 def find(page, css):
     for f in frames(page):
-        loc = f.locator(css)
-        if loc.count():
-            return loc
+        try:
+            loc = f.locator(css)
+            if loc.count():
+                return loc
+        except Exception:
+            pass
     return None
 
 
 def ids(page, pattern):
     out = []
     for f in frames(page):
-        out += f.evaluate("(p) => [...document.querySelectorAll('[id]')].map(e=>e.id).filter(i=>new RegExp(p).test(i))", pattern)
+        out += ev(f, "(p) => [...document.querySelectorAll('[id]')].map(e=>e.id).filter(i=>new RegExp(p).test(i))", pattern)
     return out
 
 
 def close_windows(page, pred, label):
     """id 가 pred 를 만족하는 최상위 창들 닫기. 못 닫으면 False."""
-    for f in frames(page):
-        wins = f.evaluate("""() => [...document.querySelectorAll('[id]')].map(e=>e.id)
-            .filter(i => /_PU|FNGCM/.test(i) && !/_PU.*_PU|_(close|header|body|title)$/.test(i))""")
+    for f in list(frames(page)):
+        wins = ev(f, """() => [...document.querySelectorAll('[id]')].map(e=>e.id)
+            .filter(i => /_PU[0-9]+_$|_FNGCM[A-Z]{2}[0-9]{4}$/.test(i))""")
         for wid in [w for w in wins if pred(w)]:
-            btn = f.locator(f"[id='{wid}'] >> {CLOSE_BTN}").first
-            if btn.count():
-                btn.click(); time.sleep(0.8); print(f"{label} 닫음: {wid}")
-    return not any(pred(w) for f in frames(page) for w in f.evaluate("() => [...document.querySelectorAll('[id]')].filter(e=>e.offsetParent!==null).map(e=>e.id)"))
+            try:
+                btn = f.locator(f"[id='{wid}'] >> {CLOSE_BTN}").first
+                if btn.count():
+                    btn.click(); time.sleep(0.8); print(f"{label} 닫음: {wid}")
+            except Exception:
+                pass
+    time.sleep(0.5)
+    return not any(pred(w) for f in frames(page) for w in ev(f, "() => [...document.querySelectorAll('[id]')].filter(e=>e.offsetParent!==null).map(e=>e.id).filter(i=>/_PU[0-9]+_$|_FNGCM[A-Z]{2}[0-9]{4}$/.test(i))"))
 
 
 def matrix_page(ctx):
@@ -66,7 +81,30 @@ def matrix_page(ctx):
 
 
 def cell(page, r, c):
-    return find(page, f"[id*='Grid00_cell_{r}_{c}']")
+    return find(page, f"[id*='tabpage3_content_body_Grid00_cell_{r}_{c}']")
+
+
+def finish_row(page, r):
+    """모집경로 autoComplete 에서 '소개' 항목 클릭, 국적 '한국' 확인, 줄 체크(이미 체크면 그대로)."""
+    blur = find(page, "[id$='tabpage3_content_body_Static00']")
+    if blur:
+        blur.first.click(); time.sleep(0.4)
+    if "소개" not in cell(page, r, 3).first.inner_text():
+        cell(page, r, 3).first.click(); time.sleep(0.8)
+        item = find(page, "[id*='autoComplete_0_rcrtPthCd_rcrtPthCd_itemTable_']:visible >> text='소개'")
+        if item:
+            item.first.click()
+        else:
+            page.keyboard.press("Control+a"); page.keyboard.type("소개"); time.sleep(0.8); page.keyboard.press("Enter")
+        time.sleep(0.5)
+        if blur:
+            blur.first.click(); time.sleep(0.4)
+    if "한국" not in cell(page, r, 4).first.inner_text():
+        print("국적이 한국 아님 → 확인 필요(자동 변경 안 함)")
+    chk = cell(page, r, 0).first.locator("input[type=checkbox]")
+    if chk.count() and not chk.is_checked():
+        cell(page, r, 0).first.click(); time.sleep(0.3)
+    return chk.is_checked() if chk.count() else "?"
 
 
 def main():
@@ -76,6 +114,11 @@ def main():
     with sync_playwright() as pw:
         ctx = connect(pw, MATRIX_PORT)
         page = matrix_page(ctx)
+        if "--finish" in sys.argv:  # 이미 채운 0번 줄의 모집경로·체크만 마무리 (주민번호 재입력 없음)
+            checked = finish_row(page, 0)
+            txt = [cell(page, 0, c).first.inner_text().strip() for c in range(5)]
+            print(f"줄 0 | 동의자 {mask(txt[2])} | 주민번호 칸 {len(re.sub(r'[^0-9*]', '', txt[1]))}자리 | 모집경로 {txt[3]} | 국적 {txt[4]} | 체크 {checked}")
+            return
         if probe:
             for pat in ("_PU", AGREE, PREVIEW, "btnAdd$", "Grid00_cell_\\d+_[0-4]$", "btnCreateSbcDsgAgr", "QuickBar_icn01", "tab"):
                 found = ids(page, pat)
@@ -97,46 +140,54 @@ def main():
         print(f"동의창 열림 {time.time()-t:.1f}s")
         time.sleep(1.5)
         # 4. 출력 탭 → [추가] → 새 줄
-        tab = find(page, f"[id*='{AGREE}'] [class*='tab']:has-text('출력')") or find(page, "[class*='tab']:has-text('출력')")
+        # 실측: 탭 = …FNGCMCC0900_wframe_divContent_Tab00_tab_tabpage3 (출력). 1=모바일(고객입력) 2=모바일 4=녹취 5=팩스 6=고객직접
+        tab = find(page, f"[id*='{AGREE}'][id$='Tab00_tab_tabpage3_tabHTML'], [id*='{AGREE}'][id$='Tab00_tab_tabpage3']")
         if not tab:
-            raise SystemExit("출력 탭 못 찾음 (--probe 로 구조 확인)")
-        tab.first.click(); time.sleep(1)
-        before = len(ids(page, r"Grid00_cell_\d+_1$"))
-        add = find(page, f"[id*='{AGREE}'][id$='btnAdd'], [id$='btnAdd']")
+            raise SystemExit("출력 탭(Tab00_tab_tabpage3) 못 찾음")
+        tab.first.click()
+        t = time.time(); add = None
+        while time.time() - t < 15:  # 탭 내용은 클릭 후 그려짐
+            add = find(page, f"[id*='{AGREE}'][id$='btnAdd']:visible")
+            if add:
+                break
+            time.sleep(0.5)
         if not add:
+            print("btnAdd 후보:", [i for i in ids(page, "tabpage3") if "btn" in i.lower()][:20])
             raise SystemExit("[추가](btnAdd) 못 찾음")
-        add.first.click(); time.sleep(1)
-        r = len(ids(page, r"Grid00_cell_\d+_1$")) - 1
-        if r < before:
-            raise SystemExit("새 줄이 안 생김")
+        print(f"출력 탭 → btnAdd 보임 {time.time()-t:.1f}s: {add.first.get_attribute('id')[-50:]}")
+        def empty_row():  # 보이는 줄 중 주민번호(1번 칸) 빈 첫 줄
+            for f in frames(page):
+                r = ev(f, """() => { const c=[...document.querySelectorAll("[id*='tabpage3_content_body_Grid00_cell_'][id$='_1']")]
+                    .filter(e=>e.offsetParent!==null && !e.innerText.trim()); return c.length? +c[0].id.match(/_cell_(\\d+)_1$/)[1] : -1 }""", default=-1)
+                if r >= 0:
+                    return r
+            return -1
+        r = empty_row()
+        if r < 0:
+            add.first.click(); time.sleep(1); r = empty_row()
+            if r < 0:
+                raise SystemExit("새 줄이 안 생김")
+        print(f"채울 줄: {r}")
         name, rrn = ask_secret()
         try:
-            # 5. 주민번호 → Tab → 자동채움 확인
+            # 5. 주민번호 → Tab → 자동채움 확인 (WebSquare: 칸 클릭 시 G_…Grid00__{col} 편집 input 이 위에 뜸)
+            def active():
+                return page.evaluate("""() => { const a=document.activeElement; return {id:(a.id||'').split('Grid00__')[1]||a.id.slice(-30),
+                    tag:a.tagName, n:(a.value||'').length, opts: a.tagName=='SELECT'? [...a.options].map(o=>o.text) : null} }""")
+            t0 = time.time()
             cell(page, r, 1).first.click(); time.sleep(0.3)
             page.keyboard.type(rrn, delay=40); page.keyboard.press("Tab"); time.sleep(2)
-            got = cell(page, r, 1).first.inner_text().strip()
-            fnm = cell(page, r, 2).first.inner_text().strip()
-            if not fnm:
-                cell(page, r, 2).first.click(); page.keyboard.type(name, delay=40); page.keyboard.press("Tab"); time.sleep(0.5)
-                fnm = cell(page, r, 2).first.inner_text().strip(); src = "입력창 이름"
-            else:
-                src = "자동"
+            a = active(); print(f"주민번호 입력 후 포커스: {a['id']} {a['tag']} 값길이 {a['n']}")
+            src = "자동"
+            if a["id"] == "fnm" and a["n"] == 0:
+                page.keyboard.type(name, delay=40); src = "입력창 이름"
             # 6. 모집경로(소개)·국적(한국)·체크
-            for c, want in ((3, "소개"), (4, "한국")):
-                if want not in cell(page, r, c).first.inner_text():
-                    cell(page, r, c).first.click(); time.sleep(0.5)
-                    sel = find(page, "select:visible")
-                    if sel:
-                        sel.first.select_option(label=want)
-                    else:
-                        page.keyboard.type(want); page.keyboard.press("Enter")
-                    time.sleep(0.5)
-            chk = cell(page, r, 0).first.locator("input[type=checkbox]")
-            (chk if chk.count() else cell(page, r, 0).first).click(); time.sleep(0.3)
-            checked = chk.is_checked() if chk.count() else "?"
-            print("=== 생성 전 요약 (생성 버튼은 누르지 않음) ===")
-            print(f"줄 {r} | 동의자 {mask(fnm)} ({src}) | 주민번호 칸 숫자 {len(re.sub(r'[^0-9*]', '', got))}자리"
-                  f" | 모집경로 {cell(page, r, 3).first.inner_text().strip()} | 국적 {cell(page, r, 4).first.inner_text().strip()} | 체크 {checked}")
+            finish_row(page, r)
+            txt = [cell(page, r, c).first.inner_text().strip() for c in range(5)]
+            checked = cell(page, r, 0).first.locator("input[type=checkbox]").is_checked()
+            print(f"=== 생성 전 요약 (생성 버튼은 누르지 않음, {time.time()-t0:.0f}s) ===")
+            print(f"줄 {r} | 동의자 {mask(txt[2])} ({src}) | 주민번호 칸 {len(re.sub(r'[^0-9*]', '', txt[1]))}자리"
+                  f" | 모집경로 {txt[3]} | 국적 {txt[4]} | 체크 {checked}")
             if DIALOGS:
                 print("알림:", [m[:60] for m in DIALOGS[-3:]])
         finally:

@@ -255,7 +255,9 @@ Deno.serve(async (req) => {
       const { data: ppl } = await sb.from("profiles").select("id").eq("active", true).or("is_owner.eq.true,can_sync.eq.true");
       const ids = (ppl || []).map((p: any) => p.id);
       const login = body.kind === "login";
-      const msg = login
+      const msg = body.kind === "mz_login"
+        ? { title: "메리츠 로그인이 풀렸어요", body: String(body.detail || "전용 PC에서 메리츠 공용 아이디로 다시 로그인해 주세요").slice(0, 160), url: APP, tag: "sync-mz-login" }
+        : login
         ? { title: "에즈 로그인이 풀렸어요", body: "동기화 PC에서 '5_에즈로그인' 실행 → 총무님 폰으로 온 인증번호 입력\n그 전까지 앱 계약 동기화가 멈춰요", url: APP, tag: "sync-login" }
         : { title: "에즈 동기화 실패", body: String(body.detail || "동기화 PC의 out\\pf_error.txt 를 확인해 주세요").slice(0, 160), url: APP, tag: "sync-error" };
       const r = await sendTo(ids, () => msg);
