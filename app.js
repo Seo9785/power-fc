@@ -140,7 +140,7 @@ function renderLogin(mode = 'login'){
       : `
         <label>이름</label><input id="nm" autocomplete="name" />
         <label>사원번호 (로그인 아이디)</label><input id="emp" inputmode="numeric" autocomplete="username" />
-        <label>메리츠 사번 <span class="sub">— 메리츠화재 코드가 있으면</span></label><input id="mz" inputmode="numeric" autocomplete="off" placeholder="예: 메리츠 사용자코드" />
+        <label>메리츠 사번 <span class="sub">— 메리츠화재 코드가 있으면</span></label><input id="mz" inputmode="numeric" autocomplete="off" placeholder="숫자 9자리" /><div class="sub" id="mzHint" style="margin-top:4px"></div>
         <label>직급</label><select id="rg"><option value="FC">FC · ASM (설계사)</option><option value="SM">SM (팀장)</option><option value="BM">지점장 (BM)</option><option value="스태프">총무</option></select>
         <div id="teamWrap"><label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select></div>
         <label>휴대폰 번호</label><input id="ph" inputmode="tel" placeholder="010-0000-0000" />
@@ -155,6 +155,7 @@ function renderLogin(mode = 'login'){
   if ($('rg')) $('rg').onchange = () => { const g = $('rg').value; $('teamWrap').style.display = (g === 'BM' || g === '스태프') ? 'none' : '';
     $('rgHint').textContent = g === 'FC' ? '가입 신청 후 소속 팀 SM이 승인하면 사용할 수 있어요.' : '가입 신청 후 운영자(서정원)가 승인하면 사용할 수 있어요.'; };
   $('go').onclick = mode === 'login' ? doLogin : doSignup;
+  mzHint($('mz'), $('mzHint'));
   ['pw', 'pw2'].forEach(id => { const el = $(id); if (el) el.onkeydown = (e) => { if (e.key === 'Enter') $('go').click(); }; });
 }
 async function doLogin(){
@@ -182,6 +183,8 @@ async function doSignup(){
   if (e2) return err(/duplicate|unique/i.test(e2.message) ? '이미 등록된 사원번호예요. 소속 SM에게 문의하세요.' : '저장 실패: ' + e2.message);
   route();
 }
+/* 메리츠 사번은 보통 숫자 9자리 — 다르면 안내만 하고 막지는 않음 */
+function mzHint(inp, out){ if (!inp || !out) return; const f = () => { const v = inp.value.replace(/\s/g, ''); out.textContent = v && !/^\d{9}$/.test(v) ? '메리츠 사번은 보통 숫자 9자리예요. 한 번 더 확인해 주세요.' : ''; out.style.color = 'var(--warn)'; }; inp.addEventListener('input', f); f(); }
 /* 가입 저장 — DB에 메리츠 사번 칸(038)이 아직 없으면 그 칸만 빼고 다시 저장(가입이 막히지 않게) */
 async function profileInsert(row){
   const r = await sb.from('profiles').insert(row);
@@ -192,10 +195,10 @@ function renderSignupProfile(){ // 계정은 있는데 프로필이 없는 경�
   const teamOpts = S.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>가입 마무리</h1></header>
     <div class="card"><label>이름</label><input id="nm" /><label>사원번호</label><input id="emp" value="${esc((S.user.email || '').split('@')[0])}" />
-    <label>메리츠 사번 <span class="sub">— 있으면</span></label><input id="mz" inputmode="numeric" />
+    <label>메리츠 사번 <span class="sub">— 있으면</span></label><input id="mz" inputmode="numeric" placeholder="숫자 9자리" /><div class="sub" id="mzHint" style="margin-top:4px"></div>
     <label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select><label>휴대폰 번호</label><input id="ph" />
     <button class="btn block" id="go">가입 신청</button><div class="err" id="err"></div><button class="btn ghost block" id="out">로그아웃</button></div>`;
-  $('out').onclick = () => sb.auth.signOut();
+  $('out').onclick = () => sb.auth.signOut(); mzHint($('mz'), $('mzHint'));
   $('go').onclick = async () => {
     const { error } = await profileInsert({ id: S.user.id, name: $('nm').value.trim(), emp_no: $('emp').value.trim(), meritz_no: $('mz').value.replace(/\s/g, '') || null, team_id: $('team').value || null, phone: $('ph').value.trim() || null });
     if (error) $('err').textContent = error.message; else route();
@@ -3456,7 +3459,7 @@ function viewMore(){
   v.innerHTML = `<div id="noticeCard"></div><div id="fbCard"></div><div class="card"><h2>내 정보</h2>
       <label>이름</label><input id="mName" value="${esc(S.me.name)}" />
       <label>휴대폰</label><input id="mPhone" value="${esc(S.me.phone || '')}" />
-      <label>메리츠 사번</label><input id="mMz" inputmode="numeric" value="${esc(S.me.meritz_no || '')}" placeholder="메리츠화재 코드가 있으면" />
+      <label>메리츠 사번</label><input id="mMz" inputmode="numeric" value="${esc(S.me.meritz_no || '')}" placeholder="숫자 9자리" /><div class="sub" id="mMzHint" style="margin-top:4px"></div>
       <button class="btn block" id="saveMe">저장</button></div>
     <div class="card"><h2>🚗 다이렉트 자동차보험 내 주소</h2>
       <div class="muted" style="font-size:12px">에즈라이프 전산에 있는 <b>내 고유 주소</b>(azm.kr/…)를 붙여넣어 주세요. 고객이 이 주소로 가입해야 수수료가 나에게 잡혀요.</div>
@@ -3470,6 +3473,7 @@ function viewMore(){
     ${installHint()}
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
+  mzHint($('mMz'), $('mMzHint'));
   $('saveMe').onclick = async () => { const mz = $('mMz').value.replace(/\s/g, ''); if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return toast('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요');
     const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null, ...('meritz_no' in S.me || mz ? { meritz_no: mz || null } : {}) }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('carSave').onclick = async () => {
