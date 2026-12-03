@@ -121,7 +121,7 @@
     return t + (/갱신/.test(n) ? '(갱신)' : '');
   }
   // 실손 세대: 가입일 기준 (2009.10 / 2017.04 / 2021.07 개편). 5세대 등은 FC가 고쳐 주세요
-  function silbiGen(date) { const d = String(date || '').replace(/\./g, '-'); if (!d) return '4세대'; if (d < '2009-10') return '1세대'; if (d < '2017-04') return '2세대'; if (d < '2021-07') return '3세대'; return '4세대'; }
+  function silbiGen(date) { const d = String(date || '').replace(/\./g, '-'); if (!d) return ''; if (d < '2009-10') return '1세대'; if (d < '2017-04') return '2세대'; if (d < '2021-07') return '3세대'; if (d < '2026-05-06') return '4세대'; return '5세대'; }
 
   function parseReport(pages) {
     const out = { name: '', contracts: [], skipped: [], cols: 0 };
@@ -178,10 +178,20 @@
       const d = details.find(x => !x.used && same(x) && x.premium === c.premium) || details.find(x => !x.used && same(x)) || null;
       if (d) d.used = true;
       const ins = d ? d.ins : '', kind = kindOfIns(ins), R = c.rows, g = (k) => R[k] || 0, m = (w) => w ? String(Math.round(w / 100) / 100) : '';
-      const cov = {};
+      const cov = {}, lifeNotes = [];
       if (kind === 'life') {
-        if (g('일반 사망')) cov.death = { a: m(g('일반 사망')) };
-        if (g('질병 입원 일당')) cov.hosp = { a: m(g('질병 입원 일당')) };
+        // 일반사망·일반입원 = 질병과 재해(상해)에 똑같이 나오는 금액(둘 중 작은 쪽). 재해만 더 큰 부분은 재해 특약이라 비고에 적음
+        // 예: 질병 입원 2만 + 재해 입원 4만 → 일반입원 2만, 비고 '재해입원 +2만' (서정원 2026-12-03)
+        const both = (dz, ac) => { const x = g(dz), y = g(ac); return { gen: x && y ? Math.min(x, y) : 0, dz: x, ac: y }; };
+        const won = (w) => fmt(w / 10000);
+        const dt = both('질병 사망', '상해 사망'), dGen = g('일반 사망') || dt.gen;
+        if (dGen) cov.death = { a: m(dGen) };
+        if (dt.ac > dGen) lifeNotes.push(`재해사망 ${dGen ? '+' : ''}${won(dt.ac - dGen)}`);
+        if (dt.dz > dGen) lifeNotes.push(`질병사망 ${dGen ? '+' : ''}${won(dt.dz - dGen)}`);
+        const ht = both('질병 입원 일당', '상해 입원 일당');
+        if (ht.gen) cov.hosp = { a: m(ht.gen) };
+        if (ht.ac > ht.gen) lifeNotes.push(`재해입원 ${ht.gen ? '+' : ''}${won(ht.ac - ht.gen)}`);
+        if (ht.dz > ht.gen) lifeNotes.push(`질병입원 ${ht.gen ? '+' : ''}${won(ht.dz - ht.gen)}`);
         const rs = (d ? d.riders : []), jong = (k) => (rs.find(([nm]) => /질병/.test(nm) && /수술/.test(nm) && new RegExp('[\\[(（]?(질병)?' + k + '종[\\])）]').test(nm)) || [])[1];
         const j1 = jong(1), j5 = jong(5);
         // 리포트의 '질병 수술비' = 1종, '종수술비' = 5종 (예: ABL 소중한종신 20만~600만). 특약에 1종/5종이 따로 있으면 그걸 우선
@@ -196,7 +206,7 @@
       if (g('질병 입원 의료비')) cov.silbi = { a: silbiGen(d && d.date) };
       const drv = [['운전자 벌금(인)', '벌금'], ['교통사고 처리 지원금(중상해 시)', '교통사고처리'], ['변호사 선임 비용(경찰 조사 미포 함)', '변호사']].filter(([k]) => g(k)).map(([k, l]) => `${l} ${fmt(g(k) / 10000)}`);
       if (drv.length) cov.driver = { a: drv.join(', ') };
-      const notes = [];
+      const notes = [...lifeNotes];
       if (!g('뇌혈관질환 진단비') && g('뇌졸중 진단비')) notes.push(`뇌졸중 ${fmt(g('뇌졸중 진단비') / 10000)}`);
       if (!g('허혈성심장질환 진단비') && g('급성심근경색 진단비')) notes.push(`급성심근경색 ${fmt(g('급성심근경색 진단비') / 10000)}`);
       if (g('소액·유사암 진단비')) notes.push(`유사암 ${fmt(g('소액·유사암 진단비') / 10000)}`);
@@ -208,7 +218,7 @@
       const con = { side: 'old', keep: true, ins, kind, product: productType(c.name), full: (d && d.product) || c.name, start: d ? d.date : '', end: end ? end.trim() : '', renew: /갱신/.test(c.name), paidUp, cov,
         premium: String(c.premium || (d && d.premium) || ''), term: count && count % 12 === 0 ? `${count / 12}년납` : (count ? `${count}회` : ''), note: notes.join(', ') };
       if (!Object.keys(cov).length) {   // 주요보장이 없어도 보유 계약은 모두 기재. 대표 보장 2개를 비고에
-        const top = Object.entries(R).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k.replace(/\s+/g, ' ')} ${fmt(v / 10000)}`);
+        const top = Object.entries(R).filter(([k, v]) => v > 0 && !(kind === 'life' && /^(상해|질병) (사망|입원 일당)$/.test(k))).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k.replace(/\s+/g, ' ')} ${fmt(v / 10000)}`);
         con.note = [top.join(', '), con.note].filter(Boolean).join(', ');
         out.skipped.push(con);
       }
