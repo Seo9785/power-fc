@@ -124,14 +124,19 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
                     raise RuntimeError("취급자 칸을 누를 수 없음")
             page.keyboard.press("Control+a")
             page.keyboard.type(str(fc_code), delay=30); page.keyboard.press("Tab")
-            got = _wait(lambda: (M.find(page, f"[id*='{AG}'][id$='_Edit01']") or None) and
-                        _norm(M.find(page, f"[id*='{AG}'][id$='_Edit01']").first.input_value()), 5)
+            # 숨은 예전 창 조각의 빈 이름 칸을 읽지 않도록 보이는 칸만 본다.
+            def fc_name_now():
+                e = M.find(page, f"[id*='{AG}'][id$='_Edit01']:visible")
+                return _norm(e.first.input_value()) if e else None
+            got = _wait(fc_name_now, 15)
             if not got:
-                raise RuntimeError("취급자 코드 확인 안 됨")
+                if M.find(page, "[id*='FNGCMCC0002']:visible"):
+                    raise RuntimeError("취급자 코드 확인 안 됨(직원조회 창이 뜸: 사번 확인 필요)")
+                raise RuntimeError("취급자 코드 확인 안 됨(15초 안에 이름이 안 채워짐)")
             if fc_name and _norm(fc_name) != got:
                 raise RuntimeError("취급자 이름이 요청 FC와 다름")
             # 출력 탭 → 빈 줄
-            tab = M.find(page, f"[id*='{AG}'][id$='Tab00_tab_tabpage3_tabHTML'], [id*='{AG}'][id$='Tab00_tab_tabpage3']")
+            tab = M.find(page, f"[id*='{AG}'][id$='Tab00_tab_tabpage3_tabHTML']:visible, [id*='{AG}'][id$='Tab00_tab_tabpage3']:visible")
             if not tab:
                 raise RuntimeError("출력 탭을 못 찾음")
             tab.first.click()
