@@ -761,7 +761,7 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  box.innerHTML = `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="cmpToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
     <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
@@ -792,7 +792,7 @@ async function viewToday(){
       ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
         : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
-  if (edit){ renderPendToday($('pendToday')); renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
+  if (edit){ renderPendToday($('pendToday')); renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); if (typeof renderCmpToday === 'function') renderCmpToday($('cmpToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
@@ -2936,16 +2936,17 @@ async function viewWork(){
   if (!$('wkMain')) v.innerHTML = `<div class="card"><div class="empty loading">불러오는 중…</div></div>`;
   S.workView = S.workView || 'todo';
   const sbar = await subjBar(viewWork);
-  const [pol, del, hcq] = await Promise.all([
+  const [pol, del, hcq, cmpq] = await Promise.all([
     (async () => { const all = []; for (let i = 0; i < 20; i++){   // 계약이 1,000건 넘어도 전부 (1,000건씩)
       const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id')
         .or(`owner_id.eq.${who().id},recruiter_id.eq.${who().id}`).order('receipt_date', { ascending: false }).order('id').range(i * 1000, i * 1000 + 999);
       if (r.error) return r; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all, error: null }; })(),
     sb.from('deliveries').select('*').eq('member_id', who().id).not('policy_id', 'is', null),
     sb.from('happycalls').select('*').eq('member_id', who().id).neq('status', 'cleared').order('deadline'),
+    typeof cmpLoadMine === 'function' ? cmpLoadMine() : [],
   ]);
   if (pol.error){ v.innerHTML = `<div class="card"><div class="empty">불러오기 실패: ${esc(pol.error.message)}</div></div>`; return; }
-  S.work = { sbar, P: pol.data || [], D: Object.fromEntries((del.data || []).map(d => [d.policy_id, d])), HC: hcq?.data || [] };
+  S.work = { sbar, P: pol.data || [], D: Object.fromEntries((del.data || []).map(d => [d.policy_id, d])), HC: hcq?.data || [], CMP: cmpq || [] };
   drawWork();
 }
 /* 프로세스 6단계는 계약자 한 분당 한 번만 — 같은 계약자의 계약이 여러 건이면 한 카드로 묶고, 누르면 그 계약들에 한꺼번에 완료 표시 */
@@ -2962,7 +2963,7 @@ function gStep(g, s, D, today){
 const gSteps = (g, D, today) => STEPS.map(s => gStep(g, s, D, today)).filter(Boolean);
 function drawWork(){
   const v = $('view'); const W = S.work; if (!v || !W || S.tab !== 'work') return;
-  const { sbar, P, D, HC } = W;
+  const { sbar, P, D, HC, CMP = [] } = W;
   const today = iso(new Date()), since = iso(addD(new Date(), -120));
   const fresh = P.filter(x => ['정상', '미결'].includes(x.status) && (x.contract_date || x.receipt_date || '') >= since);
   const unpaid = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).sort(lapseOrder);
@@ -2973,13 +2974,15 @@ function drawWork(){
   const every = P.slice().sort((a, b) => (b.contract_date || b.receipt_date || '').localeCompare(a.contract_date || a.receipt_date || ''));
   const hcOpen = HC.filter(x => x.status === 'open').length;
   if (S.workView === 'hc' && !HC.length) S.workView = 'todo';
+  if (S.workView === 'cmp' && !CMP.length) S.workView = 'todo';
   const SIL = silsonRows(P); const silN = SIL.filter(r => r.old || (r.dl >= -365 && r.dl <= 180)).length;
   if (S.workView === 'silson' && !SIL.length) S.workView = 'todo';
-  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todoG.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ...(SIL.length ? [['silson', `실손 5세대 ${silN}`]] : []), ['every', `전체 ${P.length}`]];
+  const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ...(CMP.length ? [['cmp', `비교확인서 ${CMP.filter(t => t.state === 'open').length}`]] : []), ['todo', `할 일 ${todoG.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ...(SIL.length ? [['silson', `실손 5세대 ${silN}`]] : []), ['every', `전체 ${P.length}`]];
   const wv = S.workView; const more = S.workMore || 100;
   let body;
   if (wv === 'hc') body = `${HC[0]?.memo ? `<div class="card warn"><b>${esc(HC[0].insurer)} 안내</b><div class="foot" style="white-space:pre-line">${esc(HC[0].memo)}</div></div>` : ''}${HC.map(x => hcCard(x, { mark: mine() })).join('')}`;
   else if (wv === 'silson') body = silsonHtml(SIL);
+  else if (wv === 'cmp') body = cmpWorkHtml(CMP);
   else if (wv === 'todo' || wv === 'all'){ const L = wv === 'todo' ? todoG : freshG;
     body = L.length ? L.map(x => procCard(x.g, x.st)).join('') : `<div class="card"><div class="empty">${wv === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`; }
   else { const L = wv === 'unpaid' ? unpaid : wv === 'lapsed' ? lapsed : every;
@@ -3007,6 +3010,7 @@ function drawWork(){
   m.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; drawWork(); });
   if (wv === 'silson') bindSilson(m, SIL, viewWork);
   bindHc(m, viewWork);
+  if (wv === 'cmp') cmpBind(m, viewWork);
   m.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pids.split(','), b.dataset.step));
 }
 /* 실효·미납 모아보기 — SM: 우리 팀 / 지점장·운영자: 지점 전체 + 팀별 탭 */
@@ -3462,10 +3466,10 @@ async function hubHC(){
    지점장: 지점 현황 · 팀별 리딩 · 실효·미납 · 유지율 · 시책·CANP (인사는 운영자만)
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
-  if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
-  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
+  if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['cmp', '비교확인서'], ['canp', '시책·CANP']];   // 총무
+  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사'], ['feedback', '의견']] : [])];
-  return [['lead', '리딩'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
@@ -3481,6 +3485,7 @@ async function viewHub(){
   if (sec === 'canp') return viewCanp();
   if (sec === 'lapse') return hubLapse();
   if (sec === 'hc') return hubHC();
+  if (sec === 'cmp') return hubCmp();
   if (sec === 'ret') return hubRet();
   if (sec === 'funnel') return hubFunnel();
   if (sec === 'recruit') return hubRecruit();
@@ -4068,7 +4073,7 @@ function viewMore(){
 /* ---------------- 의견 보내기 (베타) ----------------
    어느 화면에서든 머리글 '의견' 버튼 → 지금 화면 이름이 같이 저장됨. 운영자는 지점 관리 › 의견에서 보고 '반영함' 처리 */
 const HV_L = { today: '오늘', cust: '고객', perf: '실적', pay: '급여' };
-const WV_L = { hc: '해피콜', todo: '할 일', all: '최근 계약', unpaid: '미납·실효예정', lapsed: '실효', silson: '실손 5세대', every: '전체' };
+const WV_L = { hc: '해피콜', cmp: '비교확인서', todo: '할 일', all: '최근 계약', unpaid: '미납·실효예정', lapsed: '실효', silson: '실손 5세대', every: '전체' };
 function screenLabel(){
   const t = S.tab;
   if (t === 'home') return '홈 › ' + (HV_L[S.homeView || 'today'] || '오늘');
