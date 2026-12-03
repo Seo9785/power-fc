@@ -74,7 +74,7 @@
     happycalls: [{ id: 'demo-h1', member_id: ME, insurer: '미래에셋생명', policy_no: policies[policies.length - 12].policy_no, contractor: policies[policies.length - 12].contractor_name, status: 'open', deadline: new Date(Date.now() + 5 * 864e5).toISOString(), c_result: '모니터링미시도', i_result: '모니터링미시도', memo: null }],
     member_settings: [{ member_id: ME, key: 'daily_goal', value: { ta: 20 } }],
     branch_settings: [{ key: 'last_sync', value: nowIso() }],
-    notices: [], incentives: [], award_events: [], rank_snapshots: [], week_calendar: [], canp_rates: [], insurer_claim_info: [], deliveries: [], car_sends: [], push_subs: [], recruits: [['최지원', '소개', 'meet', '학원 강사 · 30대', 3], ['문서진', '지인', 'seminar', '전직 은행원', 1], ['강하린', '채용공고', 'lead', '20대 · 영업 경험 없음', 0], ['임도현', 'SNS', 'offer', '자영업 정리 중', 2], ['백승우', '소개', 'appointed', '12월 위촉', null]]
+    notices: [], incentives: [], ez_incentive_docs: [], award_events: [], rank_snapshots: [], week_calendar: [], canp_rates: [], insurer_claim_info: [], deliveries: [], car_sends: [], push_subs: [], recruits: [['최지원', '소개', 'meet', '학원 강사 · 30대', 3], ['문서진', '지인', 'seminar', '전직 은행원', 1], ['강하린', '채용공고', 'lead', '20대 · 영업 경험 없음', 0], ['임도현', 'SNS', 'offer', '자영업 정리 중', 2], ['백승우', '소개', 'appointed', '12월 위촉', null]]
       .filter((_, i) => MODE_SM || i < 2).map(([n, src, st, job, nx], i) => ({ id: 'demo-r' + i, owner_id: i === 0 && MODE_SM ? 'demo-m0' : ME, name: n, phone: null, source: src, stage: st, job, memo: null, next_at: nx === null ? null : day(nx),
         meet_at: st === 'meet' || st === 'seminar' ? new Date(Date.now() + (i + 2) * 864e5).toISOString() : null, last_at: new Date(Date.now() - i * 864e5).toISOString(), created_at: day(-10 - i), updated_at: day(-i) })),
     recruit_logs: [],
@@ -177,6 +177,7 @@
       signOut: () => { location.href = 'intro.html'; return Promise.resolve({}); }, updateUser: () => Promise.resolve({ error: { message: '체험 모드에서는 바꿀 수 없어요' } }),
     },
     functions: { invoke: () => Promise.resolve({ data: null }) },
+    storage: { from: () => ({ createSignedUrl: () => Promise.resolve({ data: null, error: { message: '체험 모드에서는 원본을 볼 수 없어요' } }) }) },
   }; } };
 
   // ---- 체험 모드 띠

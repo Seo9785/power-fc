@@ -3641,14 +3641,54 @@ const parseTiers2 = (txt) => String(txt || '').split(/[\n,]+/).map(l => l.trim()
 const tiersText = (t) => (t || []).map(x => `${x.min / 10000}=${x.pay / 10000}`).join(', ');
 const capsText = (c) => (c || []).map(x => `${x.kw || '기본'}=${x.cap / 10000}`).join(', ');
 const parseCaps = (txt) => String(txt || '').split(/[\n,]+/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(.+?)\s*=\s*([\d.]+)$/); return m ? { kw: m[1] === '기본' ? '' : m[1], cap: Number(m[2]) * 10000 } : null; }).filter(Boolean);
+/* 에즈 '제휴사시책공지' 시책표 — 동기화 PC가 새 첨부를 올리면 서버가 읽어 자동 등록 (db/039) */
+const EZD_TAG = { parsed: ['자동 등록', 't-ok'], new: ['읽는 중', 't-warn'], manual: ['직접 등록 필요', 't-bad'], error: ['읽기 실패', 't-bad'], skip: ['건너뜀', 't-sub'] };
+function ezDocsCard(docs){
+  if (!docs) return '';
+  const groups = []; const by = {};
+  docs.forEach(d => { const k = d.post_title || d.file_name; if (!by[k]) { by[k] = { title: k, cat: d.category, posted: d.posted_at, files: [] }; groups.push(by[k]); } by[k].files.push(d); });
+  return `<div class="card"><div class="card-h"><h2>에즈 시책표</h2><span class="sub">제휴사시책공지 · 최근 ${docs.length}개 파일</span></div>
+    ${groups.length ? groups.map(g => `<div style="margin-bottom:10px"><div class="t1" style="font-weight:700;font-size:13px">${esc(g.title.replace(/^\[시상안\]\s*/, ''))} <span class="tag t-sub">${esc(g.cat || '')}</span></div>
+      ${g.files.map(d => { const [tl, tc] = d.status === 'new' && /읽기 실패/.test(d.note || '') ? EZD_TAG.error : (EZD_TAG[d.status] || EZD_TAG.new);
+        return `<div class="exp-item" data-ezd="${d.id}"><div style="min-width:0"><div class="t1">${esc(d.file_name)} <span class="tag ${tc}">${tl}${d.status === 'parsed' ? ' ' + d.n_items + '개' : ''}</span></div>
+          <div class="t2">${d.file_at ? esc(d.file_at.slice(0, 16).replace('T', ' ')) + ' 올라옴' : ''}${d.note ? ' · ' + esc(d.note.slice(0, 160)) : ''}</div></div>
+          <div style="display:flex;gap:4px;flex-shrink:0">${d.storage_path ? '<button class="btn small ghost" data-ezv="1">원본 보기</button>' : ''}${d.storage_path && /pdf|image/.test(d.mime || '') ? '<button class="btn small ghost" data-ezr="1">다시 읽기</button>' : ''}</div></div>`; }).join('')}</div>`).join('')
+      : '<div class="empty">아직 가져온 시책표가 없어요. 동기화 PC가 2시간마다 에즈 게시판을 확인해요.</div>'}
+    <div class="foot">에즈에 새 시상안이 올라오면 동기화 때 원본을 가져와 표를 읽고 아래 '등록된 시책'에 <b>자동</b>으로 넣어요. 직접 등록한 시책과 겹치면 직접 등록한 것을 써요. 자동 등록은 원본과 한 번 맞춰 보고, 틀리면 수정하거나 끄세요.</div></div>`;
+}
+function bindEzDocs(box, docs, reload){
+  box.querySelectorAll('[data-ezv]').forEach(b => b.onclick = async () => {
+    const d = docs.find(x => x.id === b.closest('[data-ezd]').dataset.ezd);
+    const w = window.open('', '_blank');
+    const { data, error } = await sb.storage.from('ez-docs').createSignedUrl(d.storage_path, 600);
+    if (error || !data) { if (w) w.close(); return toast('원본을 열지 못했어요' + (error ? ': ' + error.message : '')); }
+    if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+  });
+  box.querySelectorAll('[data-ezr]').forEach(b => b.onclick = async () => {
+    const d = docs.find(x => x.id === b.closest('[data-ezd]').dataset.ezd);
+    if (!confirm(`'${d.file_name}'을 다시 읽을까요? 이 파일로 자동 등록한 시책은 새로 읽은 내용으로 바뀌어요. 쪽수가 많으면 몇 분 걸려요.`)) return;
+    b.disabled = true;
+    const { data: ss } = await sb.auth.getSession();
+    const pages = Math.max(1, d.pages || 1), step = 3; let r = {};
+    for (let from = 1; from <= pages && !r.error; from += step) {   // 서버 시간 제한 때문에 3쪽씩
+      const to = Math.min(pages, from + step - 1); b.textContent = pages > step ? `읽는 중 ${to}/${pages}쪽` : '읽는 중…';
+      r = await fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'incentive_parse', doc_id: d.id, from_page: from, to_page: to, pages }) }).then(x => x.json()).catch(e => ({ error: e.message }));
+    }
+    toast(r.error ? '읽기 실패: ' + r.error : `시책 ${r.items || 0}개 등록했어요`); S.salLoaded = false; reload();
+  });
+}
 async function viewIncAdmin(box){
   box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
-  const { data, error } = await sb.from('incentives').select('*').order('period_to', { ascending: false }).limit(200);
+  const [{ data, error }, ezq] = await Promise.all([
+    sb.from('incentives').select('*').order('period_to', { ascending: false }).limit(200),
+    Promise.resolve(sb.from('ez_incentive_docs').select('id,category,post_title,posted_at,file_name,file_at,month,storage_path,mime,pages,status,n_items,note').order('file_at', { ascending: false }).limit(60)).catch(() => ({ data: null })),
+  ]);
   if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+  const ezDocs = ezq && !ezq.error ? (ezq.data || []) : null;   // 039 적용 전이면 카드 안 보임
   const ed = S.incEdit || null;
   const c = (ed && ed.config) || {};
   const std = [10, 20, 30, 50, 70, 100];
-  box.innerHTML = `
+  box.innerHTML = (ed ? '' : ezDocsCard(ezDocs)) + `
     <div class="card"><div class="card-h"><h2>${ed && ed.id ? '시책 수정' : '시책 등록'}</h2>${ed ? '<button class="btn small ghost" id="incCancel">취소</button>' : ''}</div>
       <div class="grid2">
         <div><label>보험사 (비우면 전 보험사)</label><input id="iIns" list="iInsList" value="${esc(ed?.insurer || '')}" placeholder="예: 삼성화재" /><datalist id="iInsList">${[...new Set((window.INSURERS || []).map(x => x[1]))].map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
@@ -3676,11 +3716,12 @@ async function viewIncAdmin(box){
         <div style="grid-column:1/-1"><label>메모 (FC 화면에 보여요)</label><input id="iNote" value="${esc(c.note || '')}" placeholder="예: 본인계약/단체/실손/펫 제외" /></div>
       </div>
       <button class="btn block" id="iSave">${ed && ed.id ? '수정 저장' : '등록'}</button>
-      <div class="foot">시책표 이미지를 받으면 Claude에게 보내도 바로 등록해 줘요. 등록된 보험사·기간은 급여 계산의 기본 가정(익월 400%·주간 13회차 800%) 대신 이 시책으로 계산해요.</div></div>
+      <div class="foot">에즈 시책표는 위 '에즈 시책표'에서 자동으로 등록돼요. 에즈에 없는 시책만 여기서 직접 넣으세요. 등록된 보험사·기간은 급여 계산의 기본 가정(익월 400%·주간 13회차 800%) 대신 이 시책으로 계산해요.</div></div>
     <div class="card"><div class="card-h"><h2>등록된 시책</h2><span class="sub">${data.length}개</span></div>
-      ${data.length ? data.map(x => `<div class="exp-item${x.active ? '' : ' done'}" data-id="${x.id}"><div><div class="t1">${esc(x.name)} <span class="tag t-sub">${INC_KIND[x.kind]}</span>${x.active ? '' : ' <span class="tag t-sub">꺼짐</span>'}</div>
-        <div class="t2">${esc(x.insurer || '전 보험사')} · ${x.period_from} ~ ${x.period_to}${x.config?.rate ? ' · ' + x.config.rate + '%' : ''}${(x.config?.tiers || []).length ? ' · 구간 ' + x.config.tiers.length + '개' : ''}</div></div>
+      ${data.length ? data.map(x => `<div class="exp-item${x.active ? '' : ' done'}" data-id="${x.id}"><div><div class="t1">${esc(x.name)} <span class="tag t-sub">${INC_KIND[x.kind]}</span>${x.config?.auto ? ' <span class="tag t-warn">자동</span>' : ''}${x.active ? '' : ' <span class="tag t-sub">꺼짐</span>'}</div>
+        <div class="t2">${esc(x.insurer || '전 보험사')} · ${x.period_from} ~ ${x.period_to}${x.config?.rate ? ' · ' + x.config.rate + '%' : ''}${(x.config?.tiers || []).length ? ' · 구간 ' + x.config.tiers.length + '개' : ''}${x.config?.auto && x.config?.src ? ' · 원본 ' + esc(x.config.src) : ''}</div></div>
         <div style="display:flex;gap:4px"><button class="btn small ghost" data-ie="1">수정</button><button class="btn small ghost" data-it="1">${x.active ? '끄기' : '켜기'}</button><button class="icon-btn" data-id2="1" aria-label="삭제">${ic('x')}</button></div></div>`).join('') : '<div class="empty">아직 없어요.</div>'}</div>`;
+  if (ezDocs) bindEzDocs(box, ezDocs, () => viewIncAdmin(box));
   const sync = () => { const k = $('iKind').value, mode = $('iMode').value; $('iStreakBox').classList.toggle('hidden', k !== 'streak'); $('iTierBox').classList.toggle('hidden', k === 'streak'); $('iCustom').classList.toggle('hidden', mode !== 'custom'); };
   $('iKind').onchange = sync; $('iMode').onchange = sync; sync();
   if ($('incCancel')) $('incCancel').onclick = () => { S.incEdit = null; viewIncAdmin(box); };
