@@ -2717,9 +2717,13 @@ function claimForm(){
     const keep = ($('pf_vfax') || {}).value || '';
     $('clFaxInfo').innerHTML = name ? (fx ? `청구 FAX <b>${esc(fx)}</b>` : life ? vfaxHtml(name) : '등록된 청구 FAX가 없어요 — 보험사 앱·웹 접수를 이용하세요') : '';
     if (name && !fx && life){ if ($('pf_vfax')) $('pf_vfax').value = keep; bindVfax(name, drawIns); }
-    $('clForm').innerHTML = t ? `<button class="btn block" id="pfGo">${esc(t.name)} 공식 청구서 PDF 만들기</button>`
+    $('clForm').innerHTML = t ? `<button class="btn block" id="pfSign">고객 서명 받고 청구서 만들기</button>
+      <div class="muted" style="font-size:12px;margin:6px 2px 0">폰을 고객에게 건네면 고객이 내용을 확인하고 필수 동의에 체크한 뒤 손가락으로 서명해요. 서명은 ${esc(t.name)} 청구서와 동의서 서명란에 바로 들어가요.</div>
+      <button class="btn ghost block" id="pfGo" style="margin-top:8px">서명 없이 PDF 만들기 (종이에 서명)</button>`
       : name ? '<div class="foot">이 보험사는 아직 공식 청구서 양식이 없어요. 양식 PDF를 받으면 추가할게요. (FAX 표지는 만들 수 있어요)</div>' : '';
-    if (t) $('pfGo').onclick = () => go(t); drawAuto(); };
+    if (t){ $('pfGo').onclick = () => go(t); $('pfSign').onclick = () => { const v = collect(); if (!v.insured) return toast('피보험자(또는 계약자) 성함을 넣어 주세요'); if (!types.length) return toast('청구 유형을 골라 주세요');
+      clSignOpen({ t, v, r: rOf(v), d: $('clDate').value || '', onEnd: (made) => { if (made) wipe(); } }); }; }
+    drawAuto(); };
   const autoOk = () => { const t = formFor($('clIns').value.trim()); return !!(t && (window.CLAIM_AUTO || {})[t.name]); };
   const drawAuto = () => { const on = $('clAuto').checked, name = $('clIns').value.trim(), ok = autoOk();
     $('clAcct').classList.toggle('hidden', on && ok);
@@ -2892,8 +2896,119 @@ async function buildClaimPdf(t, r, v, d){
     if (cs.dateBoxes){ const b = cs.dateBoxes, P = pgOf(b.p), y = P.getHeight() - b.y;
       [['yyyy', ty], ['mm', tm.padStart(2, '0')], ['dd', td.padStart(2, '0')]].forEach(([k, val]) => (b[k] || []).forEach((x, i) => val[i] && P.drawText(val[i], { x: x - 2.7, y, size: 10, font }))); }
   }
+  // 고객 손서명 (고객 화면에서 받은 것만. 없으면 비워 둠 → 종이에 직접 서명)
+  if (v.signs){
+    const imgs = {};
+    for (const who of ['insured', 'payee']){ const b = v.signs[who] || (who === 'payee' ? v.signs.insured : null); if (b) imgs[who] = await clSignTrim(b).then(s => s && doc.embedPng(s.bytes).then(png => ({ png, ar: s.w / s.h }))); }
+    ((window.CLAIM_SIGN || {})[t.name] || []).forEach(([cx, y, p, who, h0]) => { const s = imgs[who]; if (!s) return;
+      const P = pgOf(p), h = h0 || 22, w = Math.min(h * s.ar, h * 3.6), hh = w / s.ar;
+      P.drawImage(s.png, { x: cx - w / 2, y: P.getHeight() - y - 6 + (h - hh) / 2, width: w, height: hh }); });
+  }
   const bytes = await doc.save();
-  return deliverPdf(bytes, `청구서_${t.name}_${v.insured || '고객'}_${iso(today)}.pdf`);
+  return deliverPdf(bytes, `청구서_${t.name}_${v.insured || '고객'}_${iso(today)}${v.signs ? '_서명' : ''}.pdf`);
+}
+/* 청구서 고객 확인·동의·서명 (한 화면 전체를 덮는 창, 메리츠 동의서와 같은 모양)
+   · 서명은 이 폰 메모리에만 있다가 PDF에 들어가면 바로 지움. 서버로 아무것도 안 보냄
+   · 서명은 반드시 고객 화면에서 고객이 직접 (FC가 대신 서명하는 일 없게) */
+const CL_AGREE = [
+  ['수집·이용', '보험금 심사·지급을 위한 개인(신용)정보 수집·이용', '청구 내용 확인, 보험금 심사·지급, 손해사정, 분쟁 처리에 이름·연락처·계좌와 진료 기록 같은 건강정보(민감정보), 주민등록번호(고유식별정보)를 써요. 보험금 지급 후 법에서 정한 기간 동안 보관돼요.'],
+  ['조회', '개인(신용)정보 조회', '보험금 심사를 위해 보험사가 신용정보집중기관·보험협회와 다른 보험사의 가입·청구 정보를 조회해요. 조회해도 신용등급에는 영향이 없어요.'],
+  ['제공', '개인(신용)정보 제공', '심사·지급에 필요한 범위에서 손해사정회사, 재보험사, 의료기관(진료 확인), 보험협회 등에 제공돼요.'],
+];
+function clSignOpen(o){
+  S.cls = { ...o, step: 'check', checks: CL_AGREE.map(() => false), open: -1, signs: { insured: null, payee: null } };
+  clSignDraw();
+}
+function clSignClose(force, made){
+  const C = S.cls; if (!C) return;
+  if (!force && C.step !== 'done' && (C.checks.some(Boolean) || C.signs.insured) && !confirm('고객 확인·서명을 그만둘까요? 받은 서명은 지워져요.')) return;
+  C.signs = { insured: null, payee: null }; C.v = null;   // 서명·주민번호는 메모리에서도 비움
+  S.cls = null; $('clSheet')?.remove(); document.body.style.overflow = '';
+  if (C.onEnd) C.onEnd(made);
+}
+function clSignDraw(){
+  const C = S.cls; if (!C) return;
+  let d = $('clSheet'); if (!d){ d = document.createElement('div'); d.id = 'clSheet'; d.className = 'mzc-sheet'; document.body.appendChild(d); document.body.style.overflow = 'hidden'; }
+  const v = C.v, r = C.r, two = !!v.payee && v.payee !== v.insured;
+  const done = C.checks.filter(Boolean).length, N = CL_AGREE.length;
+  const head = (t, cust) => `<div class="mzc-top"><button class="mzc-back" id="clBack">이전</button><b>${t}</b>${cust ? '<span class="mzc-pill">고객 화면</span>' : ''}</div>`;
+  const foot = (label, ok) => `<div class="mzc-foot"><button class="btn block" id="clNext"${ok ? '' : ' disabled'}>${label}</button></div>`;
+  const copy = `<div class="mzc-copy">© 2026 서정원. All rights reserved.</div>`;
+  const kv = (k, val) => val ? `<div class="row-b mzc-kv"><span>${k}</span><b style="text-align:right">${val}</b></div>` : '';
+  const acct = v.auto ? '보험료 자동이체 계좌' : v.account ? `${esc(v.bank)} ****${esc(v.account.replace(/\D/g, '').slice(-4))}${v.holder ? ' · ' + esc(v.holder) : ''}` : '';
+  const today = new Date(), ds = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`;
+  let h = '';
+  if (C.step === 'check'){
+    h = `<div class="mzc-hero"><button class="mzc-back light" id="clBack">이전</button><div class="mzc-brand">POWER BRANCH</div><div class="mzc-h1">${esc(v.insured)} 님, 보험금 청구</div><div class="mzc-h2">${esc(C.t.name)} · 담당 ${esc(S.me?.name || '')} FC</div><span class="mzc-pill light">내용을 확인하고 직접 동의·서명해 주세요</span></div>
+      <div class="mzc-body">
+      <div class="card"><div class="muted" style="font-size:12px;font-weight:700;margin-bottom:4px">청구 내용</div>
+        ${kv('보험사', esc(C.t.name))}${kv('청구 유형', esc((r.claim_types || []).join(', ')))}${kv('진료·사고일', esc(C.d))}${kv('피보험자', esc(v.insured))}${v.contractor && v.contractor !== v.insured ? kv('계약자', esc(v.contractor)) : ''}
+        ${kv('받을 분', esc(v.payee) + (v.relation && v.relation !== '본인' ? ` (${esc(v.relation)})` : ''))}${kv('받을 계좌', acct)}${kv('병원·진단', esc([v.hospital, v.diagnosis].filter(Boolean).join(' · ')))}</div>
+      <div class="muted" style="font-size:12.5px;margin:0 2px 12px">내용이 다르면 담당 FC에게 말씀해 주세요. 아래는 보험금 청구에 꼭 필요한 동의예요.</div>
+      <div class="mzc-all${done === N ? ' on' : ''}" id="clAll"><span class="mzc-box">${done === N ? ic('check', 16) : ''}</span><div><b>필수 동의 전체</b><div class="muted" style="font-size:12px">누르면 아래 ${N}개가 모두 '동의함'이 돼요</div></div></div>
+      <div class="row-b" style="font-size:12px;color:var(--sub);margin:12px 2px 4px"><span>${N}개 중 <b style="color:var(--navy)">${done}개</b> 동의 · 모두 필수</span><span>문항을 누르면 내용이 펼쳐져요</span></div>
+      ${CL_AGREE.map(([g, t, s], i) => `<div class="mzc-item${C.open === i ? ' open' : ''}${C.checks[i] ? ' ok' : ''}"><div class="mzc-q"><div data-clq="${i}" style="flex:1;cursor:pointer"><span class="mzc-req">필수 · ${g}</span><div class="mzc-t">${t}</div></div>
+        <div class="mzc-yn"><button data-cln="${i}" class="${C.checks[i] ? '' : 'on-no'}">동의 안 함</button><button data-cly="${i}" class="${C.checks[i] ? 'on' : ''}">동의함</button></div></div>
+        ${C.open === i ? `<div class="mzc-sum">${s}<div class="muted" style="margin-top:6px">필수 동의라 거부하면 보험금 청구를 진행할 수 없어요.</div></div>` : ''}</div>`).join('')}
+      <div class="muted" style="font-size:12px;margin:8px 2px">${esc(C.t.name)} 보험금 청구서에 붙은 「개인(신용)정보 처리 동의서」의 필수 문항이에요. [선택] 동의(상품 안내 등)는 체크하지 않아요.</div>${copy}</div>`
+      + foot(done === N ? '다음: 서명하기' : `${N}개 모두 동의해야 다음으로 가요`, done === N);
+  } else if (C.step === 'sign'){
+    const ok = !!C.signs.insured && (!two || !!C.signs.payee);
+    h = head('서명', true) + `<div class="mzc-body">
+      <div class="card">${kv('청구', esc(C.t.name) + ' 보험금')}${kv('필수 동의', '<span style="color:var(--ok)">모두 동의함</span>')}${kv('서명일', ds)}</div>
+      <div class="muted" style="font-size:12px;margin:2px 2px 6px">피보험자 <b>${esc(v.insured)}</b> 님 서명${two ? '' : ' (보험금 받을 분 서명란에도 같이 들어가요)'}</div>
+      <div class="mzc-pad" data-pad="insured"><canvas></canvas><button class="mzc-clear" data-padclr="insured">다시 쓰기</button><span class="mzc-ph">서명 칸</span></div>
+      ${two ? `<div class="muted" style="font-size:12px;margin:14px 2px 6px">보험금 받을 분 <b>${esc(v.payee)}</b> 님 서명</div>
+      <div class="mzc-pad" data-pad="payee"><canvas></canvas><button class="mzc-clear" data-padclr="payee">다시 쓰기</button><span class="mzc-ph">서명 칸</span></div>` : ''}
+      <div class="muted" style="font-size:12px;margin:10px 2px;line-height:1.6">미성년자는 친권자(법정대리인)가 서명해 주세요. 서명은 청구서와 동의서 서명란에 그대로 들어가고, 서버에 저장되지 않아요.</div>${copy}</div>`
+      + foot('서명 마치기', ok);
+  } else if (C.step === 'done'){
+    h = `<div class="mzc-body" style="padding-top:60px;text-align:center"><div class="mzc-okc">${ic('check', 30)}</div><div style="font-size:20px;font-weight:800;margin-top:14px">서명을 받았어요</div>
+      <div class="muted" style="margin-top:8px;line-height:1.6">${esc(v.insured)} 님, 감사합니다.<br>폰을 담당 FC에게 돌려주세요.</div>
+      <div class="card" style="text-align:left;margin-top:24px;font-size:13px">FC 확인: 아래 버튼을 누르면 ${esc(C.t.name)} 청구서 PDF가 서명까지 들어간 채로 만들어져요. 공유 창에서 모바일 팩스 앱을 골라 보내세요. PDF를 만들면 서명과 주민번호는 이 폰에서도 지워져요.</div>
+      <button class="btn ghost block" id="clRedo" style="margin-top:10px">서명 다시 받기</button>${copy}</div>`
+      + foot('청구서 PDF 만들기', true);
+  }
+  d.innerHTML = h; d.scrollTop = C.keepScroll || 0; C.keepScroll = 0;
+  clSignBind(d);
+}
+function clSignBind(d){
+  const C = S.cls; const redraw = () => { C.keepScroll = d.scrollTop; clSignDraw(); };
+  const back = $('clBack'); if (back) back.onclick = () => { if (C.step === 'check') return clSignClose(false); if (C.step === 'sign'){ C.step = 'check'; return clSignDraw(); } };
+  const next = $('clNext'), two = !!C.v.payee && C.v.payee !== C.v.insured;
+  if (C.step === 'check'){
+    $('clAll').onclick = () => { const all = C.checks.every(Boolean); C.checks = C.checks.map(() => !all); redraw(); };
+    d.querySelectorAll('[data-clq]').forEach(b => b.onclick = () => { const i = +b.dataset.clq; C.open = C.open === i ? -1 : i; redraw(); });
+    d.querySelectorAll('[data-cly]').forEach(b => b.onclick = () => { C.checks[+b.dataset.cly] = true; redraw(); });
+    d.querySelectorAll('[data-cln]').forEach(b => b.onclick = () => { C.checks[+b.dataset.cln] = false; redraw(); });
+    next.onclick = () => { if (C.checks.every(Boolean)){ C.step = 'sign'; clSignDraw(); } };
+  } else if (C.step === 'sign'){
+    const refresh = () => { next.disabled = !(C.signs.insured && (!two || C.signs.payee)); };
+    d.querySelectorAll('[data-pad]').forEach(p => mzcPad(p, C.signs[p.dataset.pad], (val) => { C.signs[p.dataset.pad] = val; refresh(); }));
+    next.onclick = () => { if (!next.disabled){ C.step = 'done'; clSignDraw(); } };
+  } else if (C.step === 'done'){
+    $('clRedo').onclick = () => { C.signs = { insured: null, payee: null }; C.step = 'sign'; clSignDraw(); };
+    next.onclick = async () => {
+      next.disabled = true; next.textContent = '만드는 중… (처음엔 글꼴 받느라 몇 초 걸려요)';
+      try {
+        const how = await buildClaimPdf(C.t, C.r, { ...C.v, signs: { insured: C.signs.insured, payee: two ? C.signs.payee : C.signs.insured } }, C.d);
+        clSignClose(true, true);
+        toast(how === 'button' ? 'PDF 준비 완료 — 아래 "저장·공유"를 눌러 주세요' : how === 'cancel' ? '공유를 취소했어요 — 서명은 지웠어요. 다시 받으려면 처음부터 해 주세요' : '서명 들어간 청구서를 만들었어요 — 서명·주민번호는 지웠어요');
+      } catch (e) { next.disabled = false; next.textContent = '청구서 PDF 만들기'; toast('PDF 만들기 실패: ' + e.message); }
+    };
+  }
+}
+/* 서명 PNG(base64)의 빈 테두리를 잘라냄 → { bytes, w, h } */
+async function clSignTrim(b64){
+  const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = 'data:image/png;base64,' + b64; });
+  const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  const px = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (px[(y * c.width + x) * 4 + 3] > 20){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(c.width - 1, x1 + pad); y1 = Math.min(c.height - 1, y1 + pad);
+  const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  const bytes = Uint8Array.from(atob(o.toDataURL('image/png').split(',')[1]), ch => ch.charCodeAt(0));
+  return { bytes, w: o.width, h: o.height };
 }
 /* PDF 넘기기 — PC: 바로 다운로드 / 폰: 공유 창(파일 저장·카톡·팩스 앱). 폰은 만드는 사이 '누름'이 만료되면 버튼을 한 번 더 누르게 함 */
 const isMobile = () => /android|iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /macintosh/i.test(navigator.userAgent));
