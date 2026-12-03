@@ -57,12 +57,57 @@ def make_pdf(req):
     return consent_meritz.make_pdf(req)
 
 
+BJ_IN, BJ_OUT = "powerfc-bojang-q-v1", "powerfc-bojang-v1"
+
+
+def read_meritz(q):
+    """메리츠 보장분석 읽기 (bojang_meritz.py, 메리츠 자동화 쪽에서 채움).
+    q: {"name": 고객 이름, "birth": "YYMMDD", "fcCode", "fcName"}
+    돌려줌: ("done", {"고객": {name, birth, gender}, "계약": [...], "동의만료": "YYYY-MM-DD"})
+          | ("no_consent", "동의 없음") | ("fail", "짧은 까닭")  — 까닭에 고객 정보 넣지 않기"""
+    try:
+        import bojang_meritz
+    except ImportError:
+        return "fail", "메리츠 보장분석 읽기가 아직 연결 안 됐어요"
+    return bojang_meritz.read(q)
+
+
+def one_bojang(P, key, tok):
+    """보장분석 불러오기 요청 1건 처리. 처리했으면 True"""
+    rows = P.http("POST", "/rest/v1/rpc/bojang_next", {}, tok) or []
+    if not rows:
+        return False
+    r = rows[0]
+    q = res = None
+    try:
+        q = json.loads(SB.open_(key, r["id"], r["sealed"], BJ_IN))
+        if not q.get("name") or len("".join(c for c in str(q.get("birth") or "") if c.isdigit())) != 6:
+            raise RuntimeError("이름·생년월일 누락")
+        st, res = read_meritz(q)
+        if st == "done":
+            res.setdefault("읽은시각", datetime.datetime.now().isoformat(timespec="seconds"))
+            P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": "done", "p_payload": SB.seal(r["pubkey"], r["id"], res, BJ_OUT)}, tok)
+            say(f"보장분석 1건 보냄 ({r.get('requester_name') or ''} FC)")
+        else:
+            P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": st, "p_msg": str(res)[:120]}, tok)
+            say(f"보장분석 {st}: {res}")
+    except Exception as e:
+        why = str(e)[:120] if isinstance(e, RuntimeError) else "읽기 실패"
+        if "InvalidTag" in type(e).__name__:
+            why = "PC 키가 바뀌었어요. 다시 눌러 주세요"
+        P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": "fail", "p_msg": why}, tok)
+        say(f"보장분석 못 읽음: {why}")
+    finally:
+        q = res = None   # 고객 정보는 바로 버림
+    return True
+
+
 def run():
     import powerfc_sync as P
     key = SB.load_or_make_key(KEY)
     tok = P.login()
     P.http("POST", "/rest/v1/rpc/pc_key_set", {"p_name": "meritz", "p_pubkey": SB.pub_jwk(key)}, tok)
-    say("동의서 요청 처리 시작 (Ctrl+C 로 끝)")
+    say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
     while True:
         try:
@@ -70,6 +115,15 @@ def run():
                 tok, last_tok = P.login(), time.time()
             rows = P.http("POST", "/rest/v1/rpc/consent_next", {}, tok) or []
             if not rows:
+                try:
+                    if one_bojang(P, key, tok):   # 동의서가 없을 때 보장분석 불러오기 (같은 메리츠 창을 차례로)
+                        idle = 0
+                        continue
+                except Exception as e:
+                    if "bojang_next" in str(e) or "404" in str(e)[:4]:
+                        pass   # 서버에 041 이 아직 없으면 조용히 넘김
+                    else:
+                        raise
                 idle += 1
                 time.sleep(3 if idle < 20 else 6)
                 continue
