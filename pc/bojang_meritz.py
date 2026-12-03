@@ -67,9 +67,23 @@ RAW_JS = """() => {
 
 SRCH_JS = """() => { try {
   if (typeof angular === 'undefined') return 'angular 없음';
-  const s=[...document.querySelectorAll('.ng-scope')].map(e=>angular.element(e).scope()).find(s=>s&&s.cusSrchRslInfCoVoLst);
+  const sc=[...document.querySelectorAll('.ng-scope')].map(e=>angular.element(e).scope());
+  // 배열을 가진 스코프를 먼저 (상속된 다른 값 잡지 않게)
+  const s=sc.find(s=>s&&Array.isArray(s.cusSrchRslInfCoVoLst)) || sc.find(s=>s&&s.cusSrchRslInfCoVoLst);
   if (!s) return [];
-  return JSON.parse(JSON.stringify((s.cusSrchRslInfCoVoLst||[]).map(c => ({n:c.cusNm, b:c.bdt, g:c.gndrCd, e:c.agrEdDt}))));
+  // 검색 결과 모양이 경우마다 다름: 배열 / 객체 하나 / 배열을 품은 객체 / 번호 키 객체 / 빈 값
+  let v = s.cusSrchRslInfCoVoLst, list = null;
+  if (Array.isArray(v)) list = v;
+  else if (v && typeof v === 'object') {
+    if ('cusNm' in v) list = [v];
+    else {
+      const inner = Object.values(v).find(x => Array.isArray(x));
+      if (inner) list = inner;
+      else { const vals = Object.values(v).filter(x => x && typeof x === 'object' && 'cusNm' in x); if (vals.length) list = vals; }
+    }
+  } else if (!v) list = [];
+  if (!list) return '모르는 형태: ' + (typeof v) + ' ' + (v && typeof v === 'object' ? Object.keys(v).slice(0, 8).join(',') : String(v).length);
+  return JSON.parse(JSON.stringify(list.map(c => ({n:c.cusNm, b:c.bdt, g:c.gndrCd, e:c.agrEdDt}))));
 } catch (e) { return String(e && e.name || 'err') + ': ' + String(e && e.message || '').slice(0, 60); } }"""
 
 def fetch(name, birth):
