@@ -17,7 +17,7 @@ foreach ($c in @("C:\Program Files\Python312\python.exe", "$env:LOCALAPPDATA\Pro
 if (-not $py) { $g = Get-Command python -ErrorAction SilentlyContinue; if ($g -and $g.Source -notlike "*WindowsApps*") { $py = $g.Source } }
 if ($py) {
     Line $true "파이썬" (& $py --version 2>&1)
-    foreach ($m in @("playwright", "openpyxl", "pdfplumber", "faster_whisper")) {
+    foreach ($m in @("playwright", "openpyxl", "pdfplumber", "pymupdf", "cryptography", "faster_whisper")) {
         $v = & $py -c "import importlib.metadata as m;print(m.version('$($m.Replace('_','-'))'))" 2>$null
         if ($LASTEXITCODE -eq 0) { Line $true $m $v } elseif ($m -eq "faster_whisper") { Line $null $m "선택 (영상 전사할 때만)" } else { Line $false $m "1_새PC_설치.bat 다시 실행" }
     }
@@ -32,6 +32,11 @@ Line (Test-Path "C:\NEXT_UI\MatrixGear") "메리츠 MatrixGear" "C:\NEXT_UI\Matr
 Write-Host "== 스크립트" -ForegroundColor Cyan
 Line (Test-Path "$Root\sync\az.py") "에즈 동기화 (sync)" "$Root\sync"
 Line (Test-Path "$Root\ezmeritz\mz_consent.py") "메리츠 동의서 (ezmeritz)" "$Root\ezmeritz"
+Line (Test-Path "$Root\sync\consent_relay.py") "동의서 요청 처리" "$Root\sync\consent_relay.py"
+Line (Test-Path (Join-Path ([Environment]::GetFolderPath("Startup")) "파워지점 동의서 요청처리.lnk")) "요청 처리 자동 시작" "윈도우 로그인 때"
+if (Test-Path "$Root\sync\out\pc_key.pem") { Line $true "이 PC 열쇠 (pc_key.pem)" "앱에 등록됨" } else { Line $null "이 PC 열쇠 (pc_key.pem)" "요청 처리를 처음 켜면 만들어짐" }
+$rp = Get-CimInstance Win32_Process -Filter "Name like 'python%'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*consent_relay*" }
+if ($rp) { Line $true "요청 처리 실행 중" "" } else { Line $null "요청 처리 실행 중" "꺼짐 → sync\11_동의서_요청처리_켜기.bat" }
 
 Write-Host "== 환경 변수 (글자 수만)" -ForegroundColor Cyan
 $want = @{ "AZ_ID" = $true; "AZ_PW" = $null; "MZ_ID" = $true; "MZ_PW" = $true; "AZ_NAME" = $null; "MZ_PIN" = $null; "MZ_BIRTH" = $null }

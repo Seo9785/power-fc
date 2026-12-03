@@ -102,7 +102,7 @@ if (-not $UpdateOnly) {
     Step "3/7 파이썬 부품 (Playwright, 엑셀, PDF$(if ($Whisper) {', 영상 전사'}))"
     if ($py) {
         & $py -m pip install --upgrade pip 2>&1 | Out-Null
-        $pkgs = @("playwright", "openpyxl", "pdfplumber")
+        $pkgs = @("playwright", "openpyxl", "pdfplumber", "pymupdf", "cryptography")
         if ($Whisper) { $pkgs += "faster-whisper" }
         & $py -m pip install --upgrade @pkgs 2>&1 | Out-Host
         if ($LASTEXITCODE -eq 0) { Ok ("부품 설치: " + ($pkgs -join ", ")) } else { Bad "pip 설치 중 오류 (위 기록 확인)" }
@@ -215,6 +215,16 @@ try {
     Ok "바탕화면에 '파워지점 도구' 바로가기"
     if ($desk -like "*OneDrive*") { Warn "바탕화면이 원드라이브와 동기화됨. 고객 자료는 $Root 안에만 두세요" }
 } catch { Warn "바로가기 못 만듦" }
+# 메리츠 동의서 요청 처리: 윈도우 로그인하면 자동으로 켜지게 (창은 최소화)
+try {
+    $startup = [Environment]::GetFolderPath("Startup")
+    $relay = Join-Path $Root "sync\11_동의서_요청처리_켜기.bat"
+    if (Test-Path $relay) {
+        $l2 = $ws.CreateShortcut((Join-Path $startup "파워지점 동의서 요청처리.lnk"))
+        $l2.TargetPath = $relay; $l2.WorkingDirectory = (Join-Path $Root "sync"); $l2.WindowStyle = 7; $l2.Save()
+        Ok "동의서 요청 처리: 윈도우 로그인 때 자동 시작 (sync\11_동의서_요청처리_켜기.bat)"
+    }
+} catch { Warn "동의서 요청 처리 자동 시작 등록 못 함" }
 # 메리츠 프로그램
 if (Test-Path "C:\NEXT_UI\MatrixGear") { Ok "메리츠 MatrixGear 있음" } else { Warn "메리츠 MatrixGear 없음 → 메리츠 영업지원 프로그램을 직접 설치해 주세요" }
 
