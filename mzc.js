@@ -41,7 +41,7 @@ async function renderMzc(){
     return `<span class="tag t-sub">대기${s.ahead ? ' · 앞에 ' + s.ahead + '건' : ''}</span>`;
   };
   box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">메리츠 동의서</h2><button class="btn small" id="mzcNew">동의 요청 만들기</button></div>
-    <div class="muted" style="font-size:12px;margin-top:6px">고객이 이 폰에서 직접 체크하고 서명하면, 메리츠 전산이 켜진 PC가 가입설계동의서를 만들어 서명을 넣어 보내요. PDF가 오면 모바일 팩스로 <b>${MZC_FAX}</b>에 보내 주세요. 동의가 들어가면 보장분석을 메리츠에서 읽을 수 있어요(90일).</div>
+    <div class="muted" style="font-size:12px;margin-top:6px">고객이 이 폰에서 직접 체크하고 서명하면, 메리츠 전산이 켜진 PC가 가입설계동의서를 만들어 서명을 넣어 보내요. PDF(FC용·공용 코드용 2장, 6쪽)가 오면 모바일 팩스로 <b>${MZC_FAX}</b>에 한 번에 보내 주세요. 동의가 들어가면 보장분석을 메리츠에서 읽을 수 있어요(90일).</div>
     ${list.length ? `<div style="margin-top:10px">${list.slice().reverse().map(x => {
       const s = st[x.id] || {};
       return `<div style="padding:11px 0;border-top:1px solid var(--line2)"><div class="row-b"><b>${esc(x.name)} <span class="muted" style="font-size:12px;font-weight:500">${mzcTime(x.at)}</span></b>${tag(x)}</div>
@@ -162,6 +162,7 @@ function mzcDraw(){
   } else if (M.step === 'check'){
     h = `<div class="mzc-hero"><button class="mzc-back light" id="mzcBack">이전</button><div class="mzc-brand">POWER BRANCH</div><div class="mzc-h1">${esc(M.name)} 님, 보험 설계 동의</div><div class="mzc-h2">메리츠화재 · 담당 ${esc(S.me?.name || '')} FC</div><span class="mzc-pill light">고객님이 직접 체크하고 서명해 주세요</span></div>
       <div class="mzc-body">
+      <div class="muted" style="font-size:12.5px;margin:0 2px 12px">이 동의는 담당 FC 코드와 지점 공용 코드(보장분석용) 두 곳으로 접수돼요. 동의서 두 장에 같은 체크와 서명이 들어가요.</div>
       <div class="mzc-all${done === 10 ? ' on' : ''}" id="mzcAll"><span class="mzc-box">${done === 10 ? ic('check', 16) : ''}</span><div><b>전체 동의</b><div class="muted" style="font-size:12px">누르면 아래 10개가 모두 '동의함'이 돼요</div></div></div>
       <div class="row-b" style="font-size:12px;color:var(--sub);margin:12px 2px 4px"><span>10개 중 <b style="color:var(--navy)">${done}개</b> 동의 · 모두 필수</span><span>문항을 누르면 내용이 펼쳐져요</span></div>
       <div class="bar" style="margin:0 2px 12px"><i style="width:${done * 10}%"></i></div>

@@ -305,11 +305,42 @@ def overlay(pdf, req, when=None):
     return out
 
 
+def shared_code():
+    """공용 메리츠 코드(로그인 아이디 9자리). POWERFC_SHARED_CODE, 없으면 MZ_ID (사용자 환경변수)."""
+    for k in ("POWERFC_SHARED_CODE", "MZ_ID"):
+        v = os.environ.get(k, "")
+        if not v and sys.platform == "win32":
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
+                    v = winreg.QueryValueEx(h, k)[0]
+            except Exception:
+                v = ""
+        v = re.sub(r"\D", "", str(v or ""))
+        if len(v) == 9:
+            return v
+    return ""
+
+
 def make_pdf(req):
+    """요청 한 건 → 동의서 두 장(취급자 FC, 취급자 공용 코드)을 고객 체크·서명으로 덮어 6쪽 PDF 하나로.
+    공용 코드 쪽 동의가 있어야 공용 코드 보장분석에서 고객이 검색된다 (서정원 결정 2026-12-03)."""
+    import fitz
     rrn = re.sub(r"\D", "", str(req["rrn"]))
-    raw = meritz_pdf(str(req["name"]).strip(), rrn, str(req["fcCode"]), str(req.get("fcName") or ""))
-    rrn = None
-    return overlay(raw, req)
+    name = str(req["name"]).strip()
+    shared = shared_code()
+    if not shared:
+        raise RuntimeError("공용 코드가 설정 안 됨(POWERFC_SHARED_CODE)")
+    try:
+        fc = overlay(meritz_pdf(name, rrn, str(req["fcCode"]), str(req.get("fcName") or "")), req)
+        if shared == str(req["fcCode"]):
+            return fc
+        sh = overlay(meritz_pdf(name, rrn, shared, ""), req)
+    finally:
+        rrn = None
+    out = fitz.open(stream=fc, filetype="pdf")
+    out.insert_pdf(fitz.open(stream=sh, filetype="pdf"))
+    return out.tobytes(garbage=3, deflate=True)
 
 
 def selftest():
