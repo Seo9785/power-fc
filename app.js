@@ -252,7 +252,7 @@ function renderShell(){
   $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
-  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><button class="fb-top menu-top-btn" id="menuTop" type="button">메뉴</button><button class="fb-top" id="fbTop" type="button">의견</button></header><div id="view"></div>`;
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><div class="top-acts"><button class="ta-menu" id="menuTop" type="button" aria-label="전체 메뉴 열기">메뉴</button><button class="ta-fb" id="fbTop" type="button" aria-label="의견 보내기">의견</button></div></header><div id="view"></div>`;
   $('fbTop').onclick = () => fbSheet(screenLabel());
   $('menuTop').onclick = openMenu;
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
@@ -294,29 +294,99 @@ function menuItems(){
   out.push(T('more', '내 정보', [['내 정보', null, null]]));
   return out;
 }
-function openMenu(){
-  if ($('menuWrap')) return;
+/* 즐겨찾기 — 각자 고른 메뉴가 전체 메뉴 맨 위에. 이 폰에 사람별로 기억 (키: 탭|이름) */
+const favKey = () => 'pf_favs_' + (S.me?.id || '');
+function favGet(G){
+  const ok = new Set(G.flatMap(g => g.items.map(it => g.tab + '|' + it[0])));
+  let a; try { a = JSON.parse(lsGet(favKey()) || '[]'); } catch (_) { a = []; }
+  return (Array.isArray(a) ? a : []).filter(k => ok.has(k));
+}
+const favSet = (a) => lsSet(favKey(), JSON.stringify(a));
+function favFind(G, k){ const i = k.indexOf('|'), g = G.find(x => x.tab === k.slice(0, i)); const it = g && g.items.find(x => x[0] === k.slice(i + 1)); return it ? { g, it } : null; }
+const swipeOn = () => lsGet('pf_swipe_menu') !== '0';
+function menuGo(g, it){
+  if (it[1]) S[it[1]] = it[2];
+  if (g.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel();
+  S.tab = g.tab; renderShell(); scrollTo(0, 0);
+  if (it[3]){ const t0 = Date.now(); const seek = () => { const el = document.querySelector(it[3]);
+    if (el && (el.offsetHeight || el.tagName === 'INPUT')){ const c = el.closest('.card') || el; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); if (el.tagName === 'INPUT') setTimeout(() => el.focus({ preventScroll: true }), 300); }
+    else if (Date.now() - t0 < 5000) setTimeout(seek, 120); }; setTimeout(seek, 60); }
+}
+/* opt.drag: 손가락으로 밀어서 여는 중 — 패널 위치를 손가락이 정함 */
+function openMenu(opt = {}){
+  if ($('menuWrap')) return null;
   const G = menuItems();
+  let edit = !!opt.edit;
   const isOn = (g, it) => g.tab === S.tab && it[1] && !it[3] && S[it[1]] === it[2];
   const d = document.createElement('div'); d.id = 'menuWrap'; d.className = 'menu-wrap';
-  d.innerHTML = `<nav class="menu-panel" role="dialog" aria-label="전체 메뉴"><div class="menu-top"><b>전체 메뉴</b><button class="btn small ghost" id="menuX">닫기</button></div>
-    ${G.map(g => `<div class="menu-sec"><div class="menu-h">${esc(g.label)}</div>${g.items.map((it, i) => `<button class="menu-it${isOn(g, it) ? ' on' : ''}" data-mt="${g.tab}" data-mi="${i}">${esc(it[0])}</button>`).join('')}</div>`).join('')}
-    <div class="menu-copy">© 2026 서정원. All rights reserved.</div></nav>`;
+  d.innerHTML = '<nav class="menu-panel" role="dialog" aria-label="전체 메뉴"></nav>';
+  const P = d.firstChild;
+  const q = (id) => P.querySelector('#' + id);
+  const draw = () => {
+    const F = favGet(G), fs = new Set(F);
+    const favRows = F.map((k, n) => { const f = favFind(G, k); return edit
+      ? `<div class="menu-it fav-ed"><span>${esc(f.it[0])}<small>${esc(f.g.label)}</small></span><span class="fav-acts">${n ? `<button class="fav-b" data-up="${n}">위로</button>` : ''}<button class="fav-b out" data-rm="${esc(k)}">빼기</button></span></div>`
+      : `<button class="menu-it" data-fk="${esc(k)}">${esc(f.it[0])}<small>${esc(f.g.label)}</small></button>`; }).join('');
+    P.innerHTML = `<div class="menu-top"><b>전체 메뉴</b><button class="btn small ghost" id="menuX">닫기</button></div>
+      <div class="menu-sec menu-fav"><div class="menu-h row-b"><span>즐겨찾기</span><button class="fav-edit" id="favEd">${edit ? '완료' : '편집'}</button></div>
+        ${favRows || `<div class="fav-empty">${edit ? '아래 메뉴 옆 <b>담기</b>를 누르면 여기에 모여요.' : '자주 쓰는 메뉴를 골라 두면 여기 맨 위에 떠요.'}${edit ? '' : '<button class="btn small" id="favStart">즐겨찾기 고르기</button>'}</div>`}</div>
+      ${edit ? '<div class="fav-guide">담을 메뉴를 고르세요. 고른 순서대로 위에 쌓이고, 위로 버튼으로 순서를 바꿀 수 있어요.</div>' : ''}
+      ${G.map(g => `<div class="menu-sec"><div class="menu-h">${esc(g.label)}</div>${g.items.map((it, i) => { const k = g.tab + '|' + it[0];
+        return edit ? `<div class="menu-it fav-ed${fs.has(k) ? ' in' : ''}"><span>${esc(it[0])}</span><button class="fav-b${fs.has(k) ? ' done' : ''}" data-tg="${esc(k)}">${fs.has(k) ? '담김' : '담기'}</button></div>`
+          : `<button class="menu-it${isOn(g, it) ? ' on' : ''}" data-mt="${g.tab}" data-mi="${i}">${esc(it[0])}</button>`; }).join('')}</div>`).join('')}
+      <div class="menu-sw"><span>화면을 오른쪽으로 밀어서 메뉴 열기</span><button class="fav-b${swipeOn() ? ' done' : ''}" id="swTg">${swipeOn() ? '켜짐' : '꺼짐'}</button></div>
+      <div class="menu-copy">© 2026 서정원. All rights reserved.</div>`;
+    q('menuX').onclick = () => close();
+    q('favEd').onclick = () => { edit = !edit; draw(); };
+    if (q('favStart')) q('favStart').onclick = () => { edit = true; draw(); };
+    q('swTg').onclick = () => { lsSet('pf_swipe_menu', swipeOn() ? '0' : '1'); draw(); };
+    P.querySelectorAll('[data-tg]').forEach(b => b.onclick = () => { const F = favGet(G), k = b.dataset.tg; favSet(F.includes(k) ? F.filter(x => x !== k) : [...F, k]); draw(); });
+    P.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { favSet(favGet(G).filter(x => x !== b.dataset.rm)); draw(); });
+    P.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const F = favGet(G), n = +b.dataset.up; [F[n - 1], F[n]] = [F[n], F[n - 1]]; favSet(F); draw(); });
+    P.querySelectorAll('[data-fk]').forEach(b => b.onclick = () => { const f = favFind(G, b.dataset.fk); close(); if (f) menuGo(f.g, f.it); });
+    P.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { const g = G.find(x => x.tab === b.dataset.mt); close(); menuGo(g, g.items[+b.dataset.mi]); });
+  };
+  draw();
   document.body.appendChild(d); document.documentElement.style.overflow = 'hidden';
-  requestAnimationFrame(() => d.classList.add('open'));
-  const close = () => { d.classList.remove('open'); document.documentElement.style.overflow = ''; setTimeout(() => d.remove(), 200); };
+  const W = () => P.offsetWidth || 300;
+  const set = (x) => { const p = Math.max(0, Math.min(1, x / W())); P.style.transform = `translateX(${(p - 1) * 100}%)`; d.style.background = `rgba(10,18,40,${(.45 * p).toFixed(3)})`; };
+  const settle = (open) => { d.classList.remove('drag'); P.style.transform = ''; d.style.background = ''; d.classList.toggle('open', open); if (!open){ document.documentElement.style.overflow = ''; setTimeout(() => d.remove(), 200); } };
+  const close = () => settle(false);
+  if (opt.drag){ d.classList.add('drag'); set(0); } else requestAnimationFrame(() => d.classList.add('open'));
   d.onclick = (e) => { if (e.target === d) close(); };
-  $('menuX').onclick = close;
-  d.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => {
-    const g = G.find(x => x.tab === b.dataset.mt), it = g.items[+b.dataset.mi];
-    close(); if (it[1]) S[it[1]] = it[2];
-    if (g.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel();
-    S.tab = g.tab; renderShell(); scrollTo(0, 0);
-    if (it[3]){ const t0 = Date.now(); const seek = () => { const el = document.querySelector(it[3]);
-      if (el && (el.offsetHeight || el.tagName === 'INPUT')){ const c = el.closest('.card') || el; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); if (el.tagName === 'INPUT') setTimeout(() => el.focus({ preventScroll: true }), 300); }
-      else if (Date.now() - t0 < 5000) setTimeout(seek, 120); }; setTimeout(seek, 60); }
-  });
+  // 열린 메뉴를 왼쪽으로 밀어서 닫기
+  let cs = null;
+  d.addEventListener('touchstart', (e) => { const t = e.touches[0]; cs = e.touches.length === 1 && d.classList.contains('open') ? { x: t.clientX, y: t.clientY, t: Date.now(), go: false } : null; }, { passive: true });
+  d.addEventListener('touchmove', (e) => { if (!cs) return; const t = e.touches[0], dx = t.clientX - cs.x, dy = t.clientY - cs.y;
+    if (!cs.go){ if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)){ cs = null; return; } if (dx < -12 && -dx > Math.abs(dy) * 1.4){ cs.go = true; d.classList.add('drag'); } else return; }
+    e.preventDefault(); set(W() + dx + 12); }, { passive: false });
+  d.addEventListener('touchend', (e) => { if (!cs || !cs.go){ cs = null; return; } const dx = e.changedTouches[0].clientX - cs.x, v = dx / Math.max(1, Date.now() - cs.t); cs = null;
+    settle(!(dx < -W() * .3 || v < -.5)); });
+  return { set, end: (dx, v) => settle(dx > W() * .3 || v > .5), close };
 }
+/* 갤럭시 사이드바처럼 화면을 오른쪽으로 밀면 메뉴가 손을 따라 열림.
+   화면 맨 왼쪽 끝(약 28px)은 갤럭시 '뒤로가기' 제스처 자리라 건드리지 않고, 그보다 안쪽에서 민 것만 받음.
+   서명 칸·입력칸·옆으로 넘기는 표·열린 창 위에서는 안 열림 */
+(function(){
+  const EDGE = 28, SLOP = 14;
+  let st = null, ctl = null;
+  const blocked = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement){
+    if (n.matches && n.matches('input,textarea,select,canvas,[contenteditable="true"],.no-swipe')) return true;
+    if (n.scrollWidth > n.clientWidth + 2){ const ox = getComputedStyle(n).overflowX; if (ox === 'auto' || ox === 'scroll') return true; } } return false; };
+  const overlay = () => document.querySelector('#menuWrap,.mzc-sheet,.nt-wrap,.pdf-ready,[role="dialog"]');
+  document.addEventListener('touchstart', (e) => { st = null; ctl = null;
+    const tb = $('tabbar'); if (e.touches.length !== 1 || !S.me || !swipeOn() || !tb || tb.classList.contains('hidden') || overlay()) return;
+    const t = e.touches[0]; if (t.clientX < EDGE || t.clientX > innerWidth * .7 || blocked(e.target)) return;
+    if ((getSelection()?.toString() || '').length) return;
+    st = { x: t.clientX, y: t.clientY, t: Date.now() }; }, { passive: true });
+  document.addEventListener('touchmove', (e) => { if (!st) return; const t = e.touches[0], dx = t.clientX - st.x, dy = t.clientY - st.y;
+    if (!ctl){ if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)){ st = null; return; } if (dx < -10){ st = null; return; }
+      if (dx > SLOP && dx > Math.abs(dy) * 1.6){ ctl = openMenu({ drag: true }); if (!ctl){ st = null; return; } } else return; }
+    e.preventDefault(); ctl.set(dx - SLOP); }, { passive: false });
+  const end = (e) => { if (!st) return; const c = ctl; st && c && c.end(e.changedTouches[0].clientX - st.x - SLOP, (e.changedTouches[0].clientX - st.x) / Math.max(1, Date.now() - st.t)); st = null; ctl = null; };
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', () => { if (ctl) ctl.close(); st = null; ctl = null; }, { passive: true });
+})();
 
 /* 긴 카드 접기·펼치기 — 제목이 있는 카드에 '접기' 버튼. 접은 상태는 이 폰에 기억 */
 const FOLD_KEY = 'pf_folds';
@@ -1923,6 +1993,13 @@ async function renderCarHist(){
     ${data.map(x => `<div class="row-b" style="padding:6px 0;font-size:13px"><span>${esc(x.customer || '(이름 없이 보냄)')}</span><span class="muted">${new Date(x.sent_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span></div>`).join('')}</div>`;
 }
 
+/* 보험사 로고 — 홈페이지 아이콘을 받아 쓰고, 못 받거나 너무 작으면 회사 색 글자 배지 */
+function insLogo(name){
+  const L = (window.INS_LOGO || {})[name]; if (!L) return '<span class="ins-logo"></span>';
+  const [dom, txt, col] = L, badge = `<span class="ins-badge" style="background:${col}">${esc(txt)}</span>`;
+  if (!dom) return `<span class="ins-logo">${badge}</span>`;
+  return `<span class="ins-logo">${badge}<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&amp;sz=64" alt="" loading="lazy" referrerpolicy="no-referrer" onload="if(this.naturalWidth<32)this.remove();else this.parentNode.classList.add('img')" onerror="this.remove()"></span>`;
+}
 function viewTools(){
   if (!S.insOv){ loadInsOverrides().then(viewTools).catch(() => { S.insOv = {}; viewTools(); }); return; }
   const v = $('view'); S.insKind = S.insKind || 'all'; S.insQ = S.insQ || '';
@@ -1931,7 +2008,7 @@ function viewTools(){
   v.innerHTML = `<div id="infoBox"></div>${isManager() ? '<div id="rcToolBox"></div>' : ''}<div class="card"><div class="row-b"><div><b>💰 예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
+      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line);align-items:center;gap:8px"><a href="${esc(x[2])}" target="_blank" rel="noopener" class="ins-name" style="font-weight:700;color:var(--text);text-decoration:none">${insLogo(x[1])}<span>${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</span></a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none;white-space:nowrap">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
     <div id="consentBox"></div>
     <div id="mzcBox"></div>
