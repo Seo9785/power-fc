@@ -101,3 +101,7 @@ grant execute on function public.consent_set(uuid, text, text, text) to authenti
 
 -- 2일 지난 줄은 무엇이든 삭제
 select cron.schedule('pf_consent_req_clean', '17 * * * *', $$delete from public.consent_requests where created_at < now() - interval '2 days'$$);
+
+-- 이 프로젝트는 새 표에 기본 권한이 없어서 따로 줌 (2026-12-03 실서버에 적용)
+grant select on public.pc_keys to authenticated;
+grant select, insert, delete on public.consent_requests to authenticated;
