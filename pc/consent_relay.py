@@ -103,7 +103,7 @@ def one_bojang(P, key, tok):
 
 
 
-KEEP_EVERY = int(os.environ.get("MZ_KEEP_EVERY", "10")) * 60
+KEEP_EVERY = int(os.environ.get("MZ_KEEP_EVERY", "8")) * 60   # 메리츠 sessionCheck 11분보다 짧게
 
 
 def keep_meritz(state):
@@ -120,6 +120,10 @@ def keep_meritz(state):
         say(f"메리츠 로그인 유지 확인 실패: {type(e).__name__}")
         return state
     if st == "ok":
+        try:
+            say("메리츠 세션 유지: " + consent_meritz.refresh_nav())
+        except Exception as e:
+            say(f"메리츠 세션 유지 이동 실패: {type(e).__name__}")
         if state != "ok":
             say("메리츠 로그인 정상")
         return "ok"

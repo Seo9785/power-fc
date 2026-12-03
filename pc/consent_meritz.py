@@ -189,8 +189,12 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
             M.finish_row(page, r)
             txt = [M.cell(page, r, c).first.inner_text().strip() for c in range(5)]
             chk = M.cell(page, r, 0).first.locator("input[type=checkbox]")
-            if not (len(re.sub(r"[^0-9*]", "", txt[1])) == 13 and txt[2] and "소개" in txt[3] and (not chk.count() or chk.is_checked())):
-                raise RuntimeError("동의서 줄 채우기 실패")
+            ok = {"주민": len(re.sub(r"[^0-9*]", "", txt[1])) == 13, "이름": bool(txt[2]),
+                  "경로": "소개" in txt[3], "체크": (not chk.count() or chk.is_checked())}
+            if not all(ok.values()):
+                # 어느 칸이 안 됐는지만 남김 (고객 정보 없음)
+                bad = ",".join(k for k, v in ok.items() if not v)
+                raise RuntimeError(f"동의서 줄 채우기 실패({bad}, {r}번 줄)")
             if "한국" not in txt[4]:
                 raise RuntimeError("국적이 한국이 아님")
             # 생성 → 미리보기 OZ
@@ -305,6 +309,38 @@ def overlay(pdf, req, when=None):
     return out
 
 
+def refresh_nav():
+    """쉬는 동안 메리츠 세션 유지: 동의 창을 바로가기로 열었다가 바로 닫는다(요청 처리 때와 같은 동작, 입력 없음).
+    '홈으로 가기'(goHome)는 바로가기 줄이 사라지고 화면이 멈춰서 쓰지 않음(2026-12-04 실측)."""
+    d = _mz_dir()
+    if str(d) not in sys.path:
+        sys.path.insert(0, str(d))
+    from playwright.sync_api import sync_playwright
+    import mz_consent as M
+    from mz_common import port_open, MATRIX_PORT
+    if not port_open(MATRIX_PORT):
+        return "closed"
+    with sync_playwright() as pw:
+        ctx = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{MATRIX_PORT}", timeout=20000).contexts[0]
+        for pg in ctx.pages:
+            pg.on("dialog", lambda dg: dg.accept())
+        page = M.matrix_page(ctx)
+        AG = M.AGREE
+        try:
+            q = M.find(page, "#mf_wfmQuickBar_icn01:visible")
+            if not q:
+                return "바로가기 없음"
+            q.first.click(timeout=5000)
+            ok = _wait(lambda: M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible"), 30)
+            try:
+                mp = page.evaluate("() => sessionStorage.getItem('movePage') || ''")
+            except Exception:
+                mp = ""
+            return ("ok" if ok else "창 안 열림") + (f" movePage {str(mp)[:20]}" if mp else "")
+        finally:
+            M.close_windows(page, lambda w: AG in w, AG)
+
+
 def shared_code():
     """공용 메리츠 코드(로그인 아이디 9자리). POWERFC_SHARED_CODE, 없으면 MZ_ID (사용자 환경변수)."""
     for k in ("POWERFC_SHARED_CODE", "MZ_ID"):
@@ -332,10 +368,16 @@ def make_pdf(req):
     if not shared:
         raise RuntimeError("공용 코드가 설정 안 됨(POWERFC_SHARED_CODE)")
     try:
-        fc = overlay(meritz_pdf(name, rrn, str(req["fcCode"]), str(req.get("fcName") or "")), req)
+        try:
+            fc = overlay(meritz_pdf(name, rrn, str(req["fcCode"]), str(req.get("fcName") or "")), req)
+        except RuntimeError as e:
+            raise RuntimeError(f"FC용: {e}")
         if shared == str(req["fcCode"]):
             return fc
-        sh = overlay(meritz_pdf(name, rrn, shared, ""), req)
+        try:
+            sh = overlay(meritz_pdf(name, rrn, shared, ""), req)
+        except RuntimeError as e:
+            raise RuntimeError(f"공용용: {e}")
     finally:
         rrn = None
     out = fitz.open(stream=fc, filetype="pdf")

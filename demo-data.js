@@ -38,13 +38,6 @@
         addPol({ insurer: ins, product: prod, kind: 'damage', premium: prem, canp: prem, contract_date: cd, receipt_date: cd, contractor_name: cust, paid_count: Math.max(1, m) }); }
     }
   }
-  // 접수 보고 화면용: 팀원들이 이번 주에 접수한 계약
-  [[0, 0, 0, 0], [1, 0, 1, 1], [2, -1, 0, 2], [3, 0, 2, 3], [4, -2, 1, 4], [0, -3, 3, 0], [4, 0, 4, 1]].forEach(([mi, dd, pi, ci]) => {
-    const life = pi % 2 === 0, prem = [50000, 80000, 120000, 35000, 60000][pi];
-    const [ins, prod, rate] = life ? LIFE[pi] : DMG[pi];
-    policies.push({ id: nid('p'), owner_id: 'demo-m' + mi, recruiter_id: 'demo-m' + mi, policy_no: String(2000000000 + mi * 1000 + pi), status: dd === 0 && pi === 4 ? '미결' : '정상', unpaid_count: 0, paid_count: 1, insurer: ins, product: prod,
-      kind: life ? 'life' : 'damage', premium: prem, canp: life ? prem * rate / 100 : prem, contract_date: day(dd), receipt_date: day(dd), contractor_name: names[40 + ci], insured_name: ci === 2 ? names[20] : null, canp_source: 'az' });
-  });
   // 미납·실효
   policies.slice(5, 7).forEach(p => { p.unpaid_count = 1; });
   policies[8].unpaid_count = 2; policies[10].status = '실효';
