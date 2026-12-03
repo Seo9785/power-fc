@@ -94,7 +94,7 @@ def timer_hint(p):
     """'남은 시간 29:59' 같은 세션 타이머 글자 찾기 (확인용)."""
     import re
     m = re.findall(r"[^\n]{0,15}\b\d{1,2}:\d{2}\b[^\n]{0,15}", all_frames_text(p))
-    return [x.strip() for x in m if any(k in x for k in ("남은", "자동", "로그아웃", "세션", "시간"))][:3]
+    return [x.strip() for x in m if any(k in x for k in ("남은", "자동", "로그아웃", "세션", "시간")) and "마감" not in x][:3]
 
 
 def ping(p):
