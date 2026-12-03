@@ -70,8 +70,9 @@
     }
     const add = (key) => { const xs = vals.map(v => man(v[key])).filter(x => x != null); return xs.length ? xs.reduce((s, x) => s + x, 0) : null; };
     const a = add('a'), b = item.kind === 'amt' ? null : add('b');
-    const score = (a || 0) + (b || 0);
-    return { text: cellText(item, { a: a == null ? '' : String(a), b: b == null ? '' : String(b) }), a, b, score };
+    const score = (a || 0) + (b || 0), live = vals.some(v => v.live);
+    const tx = cellText(item, { a: a == null ? '' : String(a), b: b == null ? '' : String(b) });
+    return { text: tx && live ? tx + ' (생활자금 포함)' : tx, a, b, score, live };
   }
 
   // 고객 한 명 → 기존 · 신규 · 비교
@@ -195,7 +196,10 @@
         if (dGen) cov.death = { a: m(dGen) };
         if (dt.ac > dGen) lifeNotes.push(`재해사망 ${dGen ? '+' : ''}${won(dt.ac - dGen)}`);
         if (dt.dz > dGen) lifeNotes.push(`질병사망 ${dGen ? '+' : ''}${won(dt.dz - dGen)}`);
-        const ht = both('질병 입원 일당', '상해 입원 일당');
+        // 1일 이상 입원일당이 없으면 4일 이상, 그다음 종합병원 입원일당으로 (라이나 골라담는건강 1만 = 일반입원, 서정원 2026-12-03)
+        let ht = both('질병 입원 일당', '상해 입원 일당');
+        if (!ht.dz && !ht.ac) { ht = both('질병 입원(4일 이상)', '상해(4일 이상)'); if (ht.gen) lifeNotes.push('입원 4일 이상'); }
+        if (!ht.dz && !ht.ac) { ht = both('질병 종합병원 입원 일당', '상해 종합병원 입원 일당'); if (ht.gen) lifeNotes.push('종합병원 입원'); }
         if (ht.gen) cov.hosp = { a: m(ht.gen) };
         if (ht.ac > ht.gen) lifeNotes.push(`재해입원 ${ht.gen ? '+' : ''}${won(ht.ac - ht.gen)}`);
         if (ht.dz > ht.gen) lifeNotes.push(`질병입원 ${ht.gen ? '+' : ''}${won(ht.dz - ht.gen)}`);
@@ -205,7 +209,11 @@
         const s1 = j1 || g('질병 수술비'), s5 = j5 || g('종수술비');
         if (s1 || s5) cov.surg = { a: m(s1), b: m(s5) };
       }
-      if (g('일반암 진단비')) cov.cancer = { a: m(g('일반암 진단비')) };
+      if (g('일반암 진단비')) {   // 생활비(자금) 지급형은 진단비에 생활자금이 들어 있음 → 표에 '생활자금 포함' (서정원 2026-12-03)
+        const w = g('일반암 진단비'), live = /생활비|생활자금/.test(c.name + ((d && d.product) || '')) || (w >= 1e8 && w % 1e7 !== 0);
+        cov.cancer = live ? { a: m(w), live: true } : { a: m(w) };
+        if (live) lifeNotes.push('암진단 생활자금 포함');
+      }
       if (g('암 수술비') || g('표적항암약물허가 치료비')) cov.cancerSurg = { a: m(g('암 수술비')), b: m(g('표적항암약물허가 치료비')) };
       if (g('암 입원 일당(1일 이상)') || g('암 통원비')) cov.cancerHosp = { a: m(g('암 입원 일당(1일 이상)')), b: m(g('암 통원비')) };   // 왼쪽 입원 / 오른쪽 통원
       if (g('뇌혈관질환 진단비')) cov.brain = { a: m(g('뇌혈관질환 진단비')) };
@@ -285,6 +293,7 @@
     const contracts = list.map(c => {
       const cov = {};
       Object.entries(c.cov || {}).forEach(([k, v]) => { const o = (v && typeof v === 'object') ? { ...v } : { a: String(v) }; if (k === 'driver') o.a = wonText(o.a); cov[k] = o; });
+      if (cov.cancer && /생활자금|생활비/.test((c.note || '') + (c.full || ''))) cov.cancer.live = true;
       const renew = !!c.renew || /갱신/.test(c.full || '');
       const base = productType(c.full || c.product) !== '보험' ? productType(c.full || c.product) : (c.product ? c.product + '보험' : '보험');
       return { side: 'old', keep: true, ins: insName(c.ins), kind: c.kind, product: base.replace(/\(갱신\)$/, '') + (renew ? '(갱신)' : ''), full: c.full || '', start: c.start || '', end: c.end || '', renew, paidUp: !!c.paidUp, cov,
