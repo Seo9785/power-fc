@@ -397,6 +397,7 @@ async function viewHome(){
       ${kpi([[mine[i].cnt, '건수'], [won(mine[i].cmip), 'CMIP'], [won(mine[i].canp), 'CANP']])}${exNote(i)}
       ${i === 1 ? tgtLine : ''}
       <div class="foot">지점 CANP 순위 <b>${rankOf(rows[i])}</b>${S.withExp ? ' <span class="sub">(실제 계약 기준)</span>' : ''}</div></div>`).join('') + `
+    <div id="monthPols"></div>
 
     <div class="card"><div class="card-h"><h2>${ranges[2].label}</h2>${pnav('conv')}</div><div class="sub" style="margin:-6px 0 6px">두 달 CANP 1,550만 달성</div>
       ${kpi([[pc(conv.canp, CONV_CANP) + '%', 'CANP ' + won(conv.canp)], [won(conv.cmip), 'CMIP (참고)'],
@@ -420,10 +421,39 @@ async function viewHome(){
     <div class="card"><div class="card-h"><h2>${ranges[3].label} 누적</h2>${pnav('year')}</div>
       ${kpi([[mine[3].cnt, '건수'], [won(mine[3].cmip), 'CMIP'], [won(mine[3].canp), 'CANP']])}${exNote(3)}</div>
     <div class="note">실적은 에즈 전산 동기화 기준이에요 (생보 · 정상+미결 · 접수일). 예상 계약은 나만 보이고 랭킹·시상 집계에는 들어가지 않아요.<br>마지막 동기화 <b>${ls ? new Date(ls).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 없음'}</b></div>`;
-  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt(); renderConvYear(+ranges[2].from.slice(0, 4));
+  bindTop(); renderIncentives(); renderExpected(); S.weekMonth = selYM; renderWeekly(); pushPrompt(); renderConvYear(+ranges[2].from.slice(0, 4)); renderMonthPols(ranges[1]);
   v.querySelectorAll('[data-pn]').forEach(b => b.onclick = () => { const k = b.dataset.pn; O[k] = Math.min(0, (O[k] || 0) + Number(b.dataset.d)); viewHome(); });
   v.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { O[b.dataset.pr] = 0; viewHome(); });
   const pm = $('pnMonth'); if (pm) pm.onchange = () => { if (!pm.value) return; const [y, m] = pm.value.split('-').map(Number), n = new Date(); O.month = Math.min(0, (y - n.getFullYear()) * 12 + (m - 1 - n.getMonth())); viewHome(); };
+}
+
+/* 실적 › 그달 계약 현황 (접수일 기준, 내가 모집한 계약) — 계약일 · 계약자/피보험자 · 상품명 · 납기 · 보험료 · CANP(생보) */
+function payTerm(x){
+  const pick = (t) => { const m = String(t || '').match(/(\d+\s*년\s*납(?:이상|이하|미만)?|\d+\s*세\s*납|전기납|일시납|종신납)/); return m ? m[1].replace(/\s/g, '') : ''; };
+  const fromNote = (x.canp_note || '').split(' · ').map(pick).find(Boolean);
+  return fromNote || pick(x.product) || '';
+}
+async function renderMonthPols(rg){
+  const box = $('monthPols'); if (!box) return;
+  const { data, error } = await sb.from('policies').select('id,kind,insurer,product,premium,canp,canp_note,contract_date,receipt_date,status,contractor_name,insured_name')
+    .eq('recruiter_id', who().id).gte('receipt_date', rg.from).lte('receipt_date', rg.to).order('receipt_date').order('id').limit(500);
+  if (!$('monthPols')) return;
+  if (error){ box.innerHTML = `<div class="card"><div class="empty">계약 현황을 불러오지 못했어요: ${esc(error.message)}</div></div>`; return; }
+  const L = data || [];
+  const kindL = { life: '생보', damage: '손보', auto: '자동차', general: '일반' };
+  const ok = (x) => ['정상', '미결'].includes(x.status);
+  const prem = L.filter(ok).reduce((a, x) => a + Number(x.premium || 0), 0);
+  const canp = L.filter(x => ok(x) && x.kind === 'life').reduce((a, x) => a + Number(x.canp || 0), 0);
+  const open = S.monthPolsOpen ?? true;
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>${rg.label} 계약 현황 <span class="sub">${L.length}건</span></h2>${L.length ? `<button class="btn small ghost" id="mpToggle">${open ? '접기' : '펼치기'}</button>` : ''}</div>
+    ${L.length ? `<div class="kpi"><div><b>${L.filter(ok).length}</b><span>정상·미결</span></div><div><b>${won(prem)}</b><span>보험료 합계</span></div><div><b>${won(canp)}</b><span>CANP (생보)</span></div></div>
+    <div class="mp-list${open ? '' : ' hidden'}">${L.map(x => { const term = payTerm(x);
+      return `<div class="mp-item${ok(x) ? '' : ' off'}"><div class="row-b"><b>${esc(x.contractor_name || '-')}${x.insured_name && x.insured_name !== x.contractor_name ? ` <span class="muted" style="font-weight:500">/ ${esc(x.insured_name)}</span>` : ''}</b><b style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(x.premium)}원</b></div>
+        <div class="mp-prod">${esc(x.product || '-')}</div>
+        <div class="muted" style="font-size:12px">계약 ${esc((x.contract_date || x.receipt_date || '').slice(2).replace(/-/g, '.'))} · ${esc(kindL[x.kind] || '')} ${esc(x.insurer || '')}${term ? ' · ' + esc(term) : ''}${x.kind === 'life' ? ` · CANP <b style="color:var(--ink)">${won(x.canp)}</b>` : ''}${ok(x) ? '' : ` · <b style="color:var(--bad)">${esc(x.status)}</b>`}</div></div>`; }).join('')}</div>
+    <div class="foot">접수일 기준 · 내가 모집한 계약이에요. 합계는 정상·미결만 셌어요. 납기는 에즈에 없어서 CANP 계산에 쓴 납기(또는 상품명)로 보여 줘요.</div>`
+    : '<div class="empty">이 달 접수된 계약이 없어요.</div>'}</div>`;
+  const t = $('mpToggle'); if (t) t.onclick = () => { S.monthPolsOpen = !open; renderMonthPols(rg); };
 }
 
 /* 급여 · 주차별 실적 — 급여계산기 '내 급여' / '계약 입력' 화면을 그대로 옮김 (계산은 salary.js) */
