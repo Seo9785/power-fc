@@ -308,6 +308,37 @@
   .sec-ttl{font-size:20px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
   .sec-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
   @media (max-width:900px){ .sec-grid{grid-template-columns:1fr} }
+  /* 총무 업무 화면 (chongmu.js) — PC: 왼쪽 메뉴 + 본문 / 폰: 위쪽 가로 메뉴 */
+  .ws{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:start}
+  .ws-nav{position:sticky;top:12px;display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px}
+  .ws-who{display:flex;flex-direction:column;padding:6px 10px 10px;border-bottom:1px solid var(--line);margin-bottom:6px}
+  .ws-who b{font-size:14px;color:var(--ink)} .ws-who span{font-size:11.5px;color:var(--sub)}
+  .ws-nav button{text-align:left;border:0;background:none;padding:11px 12px;border-radius:10px;font-size:14px;font-weight:600;color:var(--sub);cursor:pointer}
+  .ws-nav button:hover{background:#F2F4F8}
+  .ws-nav button.on{background:var(--navy);color:#fff}
+  .ws-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+  .ws-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+  .ws-kpi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;cursor:pointer}
+  .ws-kpi span{font-size:12px;color:var(--sub);font-weight:600} .ws-kpi b{font-size:28px;color:var(--ink);letter-spacing:-.02em} .ws-kpi em{font-style:normal;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .ws-kpi.warn b{color:var(--bad)}
+  .ws-chk{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .ws-chk label{flex:1;display:flex;align-items:center;gap:8px;font-size:13.5px;min-width:0;margin:0;color:var(--text);font-weight:500;text-align:left}
+  .ws-chk input{width:18px;height:18px;padding:0;margin:0;flex-shrink:0;box-shadow:none}
+  .ws-chk .t{flex:1;min-width:0} .ws-chk .tag{white-space:nowrap;flex-shrink:0} .ws-chk .btn{flex-shrink:0}
+  .ws-chk .d{font-size:12px;color:var(--sub);width:72px;flex-shrink:0} .ws-chk.done .t{text-decoration:line-through;color:var(--sub)}
+  .ws-tpl{display:flex;flex-wrap:wrap;gap:6px}
+  .ws-teams{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px} .ws-teams span{font-size:12px;background:#F2F4F8;border-radius:999px;padding:4px 10px;color:var(--sub)} .ws-teams b{color:var(--ink)}
+  .ws-tbl{width:100%;border-collapse:collapse;font-size:13px} .ws-tbl th{text-align:left;font-size:11.5px;color:var(--sub);font-weight:600;padding:6px 4px;border-bottom:1px solid var(--line)} .ws-tbl td{padding:7px 4px;border-bottom:1px solid var(--line)}
+  .ws-req.on{border-color:var(--navy)}
+  .ws-fc{padding:10px 0;border-bottom:1px solid var(--line)} .ws-fc:last-child{border-bottom:0} .ws-fc.chk{border-left:3px solid var(--bad);padding-left:10px}
+  @media (max-width:900px){
+    .ws{grid-template-columns:1fr;gap:10px}
+    .ws-nav{position:static;flex-direction:row;overflow-x:auto;padding:6px;gap:4px;-webkit-overflow-scrolling:touch}
+    .ws-who{display:none}
+    .ws-nav button{flex:0 0 auto;white-space:nowrap;padding:9px 12px;font-size:13.5px}
+    .ws-cols{grid-template-columns:1fr}
+    .ws-kpis{grid-template-columns:1fr 1fr 1fr;gap:6px} .ws-kpi{padding:10px} .ws-kpi b{font-size:22px} .ws-kpi em{display:none}
+  }
   .cal-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
   .cal-top b{font-size:16px}
   .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
@@ -371,6 +402,7 @@ document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><
 <script src="seal.js"></script>
 <script src="salary.js"></script>
 <script src="sec.js"></script>
+<script src="chongmu.js"></script>
 <script src="app.js"></script>
 <script src="mzc.js"></script>
 <script src="install.js"></script>
