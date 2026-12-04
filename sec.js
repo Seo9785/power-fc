@@ -720,7 +720,7 @@ window.SEC = (function(){
       sb.rpc('otp_list')]);
     if (error){ box.innerHTML = ''; return; }   // 서버에 아직 없음(043 적용 전)
     await SECF.demoSeed();
-    const FM = await SECF.byRequest((L || []).map(r => r.id));   // 첨부 (053)
+    const FM = await SECF.byRequest((L || []).map(r => r.id));   // 첨부 (054)
     const R = L || [], mine = (O || []).filter(o => o.member_id === S.me.id);
     const open = R.filter(r => ['new', 'doing', 'hold'].includes(r.status)).length;
     // 비서가 내 아이디로 로그인하며 인증번호를 보냈는데 아직 내가 안 보낸 것 (10분 안)
@@ -908,7 +908,7 @@ window.SEC = (function(){
     if (S.secView !== 'req' || !$('secMain')) return;
     if (error){ box.innerHTML = `<div class="card warn">요청함(DB 043)이 아직 서버에 없어요. (${esc(error.message)})</div>`; return; }
     await SECF.demoSeed();
-    const [FM, { data: PH }] = await Promise.all([SECF.byRequest((R || []).filter(r => r.status !== 'cancel').map(r => r.id).slice(0, 300)),   // 첨부 (053)
+    const [FM, { data: PH }] = await Promise.all([SECF.byRequest((R || []).filter(r => r.status !== 'cancel').map(r => r.id).slice(0, 300)),   // 첨부 (054)
       sb.from('profiles').select('id,phone,asm_id').eq('active', true)]);   // 가입·내 정보의 휴대폰 번호 (급할 때 전화)
     const phoneOf = (id) => String((PH || []).find(x => x.id === id)?.phone || '').replace(/[^\d+]/g, '');
     // 요청한 FC의 영업조직: 본인 · 팀 SM · 담당 ASM (서정원 2026-12-05 "보완이면 해당 영업조직에 알림, 폰에선 전화")

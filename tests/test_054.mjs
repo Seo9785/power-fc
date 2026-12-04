@@ -1,4 +1,4 @@
-// 053 비서 요청 첨부파일 권한·기록·자동 삭제 점검 (PGlite) — node tests/test_053.mjs
+// 054 비서 요청 첨부파일 권한·기록·자동 삭제 점검 (PGlite) — node tests/test_054.mjs
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import fs from 'fs';
@@ -18,8 +18,8 @@ await db.exec(`create table public.daily_plans (member_id uuid, day date); alter
 create table public.leads (id uuid primary key default gen_random_uuid(), member_id uuid, name text); alter table public.leads enable row level security; grant select on public.leads to authenticated;
 create table public.lead_logs (id uuid primary key default gen_random_uuid(), member_id uuid); alter table public.lead_logs enable row level security;
 create function app.call_daily_notify(p text) returns bigint language sql as $$ select 1::bigint $$;`);
-for (const f of ['043_secretary.sql', '045_sec_request_fields.sql', '046_sec_request_log.sql', '047_cred_extra.sql', '053_sec_request_files.sql']) await db.exec(fs.readFileSync('db/' + f, 'utf8'));
-await db.exec(fs.readFileSync('db/053_sec_request_files.sql', 'utf8'));   // 두 번 돌려도 됨
+for (const f of ['043_secretary.sql', '045_sec_request_fields.sql', '046_sec_request_log.sql', '047_cred_extra.sql', '054_sec_request_files.sql']) await db.exec(fs.readFileSync('db/' + f, 'utf8'));
+await db.exec(fs.readFileSync('db/054_sec_request_files.sql', 'utf8'));   // 두 번 돌려도 됨
 const id = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const U = { owner: id(1), sec: id(3), fc: id(4), fc2: id(5) };
 for (const v of Object.values(U)) await q('insert into auth.users values ($1)', [v]);

@@ -34,7 +34,7 @@ const SETUP = (function () {
       why: '메리츠 동의서·보장분석을 요청할 때 내 취급자 코드로 쓰여요.',
       how: () => '메리츠 사번(보통 숫자 9자리)을 넣고 "저장"을 눌러 주세요.',
       who: sales, done: () => !!S.me.meritz_no, tab: 'more', sel: () => $('mMz')?.closest('.card'), na: () => S.me.grade === 'BM' },
-    { id: 'phone', since: 'v6.0u', title: '휴대폰 번호',
+    { id: 'phone', since: 'v6.0v', title: '휴대폰 번호',
       why: '비서가 서류 보완이 급할 때 바로 전화할 수 있어요. 지점 사람(비서·SM)만 봐요.',
       how: () => '휴대폰 번호를 넣고 "저장"을 눌러 주세요.',
       who: sales, done: () => !!S.me.phone, tab: 'more', sel: () => $('mPhone')?.closest('.card') },

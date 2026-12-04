@@ -1,4 +1,4 @@
-/* 비서에게 요청 · 첨부파일 (db/053, 서정원 2026-12-04)
+/* 비서에게 요청 · 첨부파일 (db/054, 서정원 2026-12-04)
    · FC: 요청할 때(또는 보완할 때) 파일 선택 → 이 폰에서 파일마다 새 키로 잠근 뒤(AES-256-GCM) 비공개 저장소에 올림
    · 비서: 요청함에서 미리보기 · 저장 · 출력. 열 때마다 서버가 키를 내주며 기록을 남김(FC도 요청 기록에서 봄)
    · 완료·취소 7일 뒤 키와 파일이 지워짐. 저장소에는 잠긴 덩어리만 있어 주소가 새도 못 읽음
@@ -157,7 +157,7 @@ window.SECF = (function(){
   async function byRequest(ids){
     if (!ids.length) return {};
     const { data, error } = await sb.from('sec_request_files').select('id,request_id,name,mime,size,from_sec,uploader_id,created_at').in('request_id', ids).order('created_at');
-    if (error) return {};   // 053 적용 전
+    if (error) return {};   // 054 적용 전
     const m = {}; (data || []).forEach(f => (m[f.request_id] = m[f.request_id] || []).push(f)); return m;
   }
 
