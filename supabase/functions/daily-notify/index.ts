@@ -619,6 +619,10 @@ Deno.serve(async (req) => {
         const { data: r } = await sb.from("sec_requests").select("id,kind,insurer,status").eq("id", body.id).eq("member_id", me.id).maybeSingle();
         if (!r || r.status !== "new") return json({ error: "요청을 찾지 못했어요" }, 404);
         title = `새 요청 · ${KIND[r.kind] || "요청"}`; text = `${me.name}${r.insurer ? " · " + r.insurer : ""} — 비서 업무 > 요청함에서 확인해 주세요.`; tag = "secreq-" + r.id;
+      } else if (body.type === "file") {   // 054: FC가 진행 중 요청에 파일(보완 서류)을 더 붙임
+        const { data: r } = await sb.from("sec_requests").select("id,kind,status").eq("id", body.id).eq("member_id", me.id).maybeSingle();
+        if (!r || !["new", "doing", "hold"].includes(r.status)) return json({ error: "요청을 찾지 못했어요" }, 404);
+        title = `파일 도착 · ${me.name}`; text = `${KIND[r.kind] || "요청"} 건에 파일이 추가됐어요. 요청함에서 확인해 주세요.`; tag = "secfile-" + r.id + "-" + Date.now();
       } else if (body.type === "otp") {
         const { data: o } = await sb.from("cred_otps").select("id,insurer").eq("id", body.id).eq("member_id", me.id).maybeSingle();
         if (!o) return json({ error: "인증번호를 찾지 못했어요" }, 404);
@@ -666,6 +670,18 @@ Deno.serve(async (req) => {
       return json({ fc: fcMorning(f, b), sm: f.grade === "SM" ? smLead(f, (team || []).filter((x: any) => x.team_id === f.team_id), body.day || today) : null });
     }
     if (req.headers.get("x-cron-secret") !== c.cron_secret) return json({ error: "forbidden" }, 403);
+    if (body.kind === "sec_file_purge") {   // 054: 보관 기간 지난 비서 요청 첨부파일(이미 키는 지워짐)을 저장소에서 지움
+      const { data: paths, error } = await sb.rpc("sec_file_trash_list");
+      if (error) return json({ error: error.message }, 500);
+      const L = (paths || []).map((x: any) => typeof x === "string" ? x : x.sec_file_trash_list).filter(Boolean);
+      let removed = 0;
+      for (let i = 0; i < L.length; i += 100) {
+        const part = L.slice(i, i + 100);
+        const { error: e2 } = await sb.storage.from("sec-files").remove(part);
+        if (!e2) { await sb.rpc("sec_file_trash_done", { p_paths: part }); removed += part.length; }
+      }
+      return json({ sec_file_purge: removed, left: L.length - removed });
+    }
     if (!c.vapid_public) return json({ error: "푸시 키 없음 (rank-notify 를 한 번 실행해 주세요)" }, 500);
     const kind = body.kind; const dry = !!body.dry;
     if (kind === "event" && body.event === "feedback") {   // 앱 '의견 보내기' → 운영자 폰으로
