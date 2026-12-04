@@ -241,6 +241,7 @@ const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 const isBranch = () => S.me && (S.me.is_owner || S.me.grade === 'BM');   // 지점 관리 탭 (운영자·지점장)
+const canMvp = () => isBranch() || (S.me && S.me.grade === '스태프');   // 랭킹 'MVP 문구' (카톡 공지용)
 function tabs(){
   const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
@@ -289,7 +290,7 @@ function menuItems(){
     T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
     T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
     T('tools', '도구', [['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
-    T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('ASM', 'asm'), rv('진급경쟁전', 'promo'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]),
+    T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
   const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
   if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
@@ -3447,12 +3448,14 @@ async function toggleStep(pids, k){
 async function viewRank(){
   const v = $('view');
   const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['q0', '이번 분기'], ['year0', '올해'], ['pick', '날짜 지정']];
-  const views = [['fc', '개인(FC·SM)'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['promo', '진급경쟁전'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
+  /* ASM·진급경쟁전은 2026-12-04 서정원 요청으로 뺌. MVP 문구는 지점 관리(운영자·지점장)·총무만 */
+  const views = [['fc', '개인(FC·SM)'], ['sm', 'SM(팀)'], ['rookie', '신입'], ['w3', '3W'], ...(canMvp() ? [['mvp', 'MVP 문구']] : [])];
+  if (!views.some(([k]) => k === S.rankView)) S.rankView = 'fc';
   const rg = periodRange(S.period);
   v.innerHTML = `<div class="card">
-      <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${S.period === 'pick' ? pickHtml() : ''}
       <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="rk-period"><div class="rk-plabel">기간</div><div class="seg seg-sm">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      ${S.period === 'pick' ? pickHtml() : ''}
       <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준 <span id="snapTag"></span></div></div>
     <div class="card" id="rankBody"><div class="empty loading">불러오는 중…</div></div>`;
   v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; viewRank(); });
