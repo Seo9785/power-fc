@@ -248,7 +248,7 @@ const isSec = () => !!(S.me && S.me.is_secretary && S.me.active);   // 비서: �
 const wide = () => isBranch() || isSec() || isChongmu();   // 지점 전체를 보는 사람 (운영자·지점장·비서)
 const canMvp = () => isBranch() || (S.me && S.me.grade === '스태프');   // 랭킹 'MVP 문구' (카톡 공지용)
 function tabs(){
-  if (isChongmu()) return [['ws', ic('work', 22), '총무 업무'], ['work', ic('doc', 22), '계약관리'], ['more', ic('more', 22), '내 정보']];   // 총무 워크스테이션 (chongmu.js)
+  if (isChongmu()) return [['ws', ic('work', 22), '총무 업무'], ['sperf', ic('rank', 22), '실적'], ['work', ic('doc', 22), '계약관리'], ['office', ic('manage', 22), '지점 현황'], ['more', ic('more', 22), '내 정보']];   // 영업조직 실적·현황도 봄   // 총무 워크스테이션 (chongmu.js)
   if (isSec()) return [['sec', ic('work', 22), '비서 업무'], ['sperf', ic('rank', 22), '실적'], ['work', ic('doc', 22), '계약관리'], ['office', ic('manage', 22), '지점 현황'], ['more', ic('more', 22), '내 정보']];
   const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
@@ -273,6 +273,8 @@ function renderShell(){
     if (S.tab === 'sperf') return viewRank();   // 실적: 지점 랭킹(개인·팀·신입·3W·MVP 문구)
     if (S.tab === 'office') return viewHub();
   } else if (S.tab === 'sec' && S.me.is_owner) return SEC.view();   // 운영자: 메뉴에서 비서 화면 미리보기
+  if (isChongmu() && S.tab === 'sperf') return viewRank();   // 총무: 영업조직 실적(랭킹)
+  if (isChongmu() && S.tab === 'office') return viewHub();    // 총무: 지점 현황
   if (isChongmu() && !['more', 'work'].includes(S.tab)){   // 총무: 예전 주소(?tab=canp · ?tab=manage&f=hc)와 뒤로가기(홈)도 워크스테이션으로
     if (S.tab === 'canp') S.wsSec = 'canp'; else if (S.hubSec === 'hc' || S.workView === 'hc') S.wsSec = 'hc';
     S.hubSec = null; S.tab = 'ws'; $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === 'ws'));
@@ -316,7 +318,7 @@ function menuItems(){
     T('tools', '도구', [['비서에게 요청', null, null, '#secReqBox'], ['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['보험사 자료실', null, null, '#insDocBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
     T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
-  if (isChongmu()) return [T('ws', '총무 업무', WS_SECS.map(([k, l]) => [l, 'wsSec', k])), out[1], T('more', '내 정보', [['내 정보', null, null]])];
+  if (isChongmu()) return [T('ws', '총무 업무', WS_SECS.map(([k, l]) => [l, 'wsSec', k])), T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3')]), workT, T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null]])];
   const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
   if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
   if (S.me.is_owner) out.push(secT);   // 운영자: 비서 화면 미리보기
@@ -3916,6 +3918,7 @@ async function hubHC(){
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
   if (isSec()) return [['status', '지점 현황'], ['lapse', '실효·미납'], ['hc', '해피콜'], ['ret', '유지율']];
+  if (isChongmu()) return [['status', '지점 현황'], ['lapse', '실효·미납'], ['ret', '유지율']];   // 총무: 영업조직 현황 보기
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
   if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사'], ['feedback', '의견'], ['ws', '총무 화면']] : [])];
@@ -4076,6 +4079,7 @@ async function viewManage(){
           <div><label>위촉일</label><input type="date" data-k="appointed_at" value="${m.appointed_at || ''}" /></div>
           ${isBM && !['BM', '스태프'].includes(m.grade) ? `<div><label>팀</label><select data-k="team_id">${S.teams.map(t => `<option value="${t.id}" ${t.id === m.team_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}
           <div><label>신입 순위 대상</label><select data-k="rookie"><option value="false">아니오</option><option value="true" ${m.rookie ? 'selected' : ''}>예</option></select></div>
+          ${S.me.is_owner && m.grade === '스태프' && !m.is_secretary ? `<div><label>총무 담당</label><select data-k="staff_line"><option value="">-</option>${['생명', '손해'].map(x => `<option ${m.staff_line === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>` : ''}
           ${S.me.is_owner ? `<div><label>동기화 권한 (총무)</label><select data-k="can_sync"><option value="false">없음</option><option value="true" ${m.can_sync ? 'selected' : ''}>있음</option></select></div>` : ''}
         </div>
         <div class="row" style="margin-top:10px"><button class="btn small danger" data-act="leave">퇴사 처리</button></div>` : ''}

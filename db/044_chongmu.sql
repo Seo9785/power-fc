@@ -329,3 +329,7 @@ alter table public.insurer_docs drop constraint if exists insurer_docs_no_pii;
 alter table public.insurer_docs add constraint insurer_docs_no_pii check (app.no_plain_pii(title || ' ' || body));
 alter table public.notices drop constraint if exists notices_no_pii;
 alter table public.notices add constraint notices_no_pii check (app.no_plain_pii(title || ' ' || body)) not valid;   -- 예전 글은 검사 안 함
+
+-- 총무 담당 (서정원 2026-12-04): 이현정 = 생명, 장성희 = 손해. 아직 가입 전이면 가입 후 인사 화면에서 '총무 담당'으로 지정
+update public.profiles set staff_line = '생명' where name = '이현정' and grade = '스태프' and staff_line is null;
+update public.profiles set staff_line = '손해' where name = '장성희' and grade = '스태프' and staff_line is null;
