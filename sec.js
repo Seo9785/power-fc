@@ -837,7 +837,7 @@ window.SEC = (function(){
         <div class="t2">아이디·비번 <span data-cv="${x.id}">••••••</span> · 비번 바꾼 날 ${x.pw_changed_at ? md(x.pw_changed_at) : '-'}</div>
         <div class="sec-btns"><button class="btn small ghost" data-cg="${x.id}">보기</button>${staff ? `<button class="btn small" data-cpw="${x.id}">새 비번 저장</button>` : `<button class="btn small ghost" data-ce="${esc(x.insurer)}">고치기</button>`}<button class="btn small ghost" data-cd="${x.id}">지우기</button></div>
         <div data-cf="${x.id}"></div></div></div>`).join('') || '<div class="empty" style="padding:8px 0">아직 없어요.</div>'}
-      ${staff && !opts.add ? '' : `<div class="sec-btns"><button class="btn small ghost" id="crAdd">보험사 추가</button><button class="btn small" id="crBulk">메모에서 한꺼번에 붙여넣기</button></div>`}<div id="crForm"></div>`;
+      ${staff && !opts.add && member !== S.me.id ? '' : `<div class="sec-btns"><button class="btn small ghost" id="crAdd">보험사 추가</button><button class="btn small" id="crBulk">메모에서 한꺼번에 붙여넣기</button></div>`}<div id="crForm"></div>`;
     box.innerHTML = opts.inline || opts.bare ? body : `<div class="card"><div class="card-h"><h2>보험사 전산 로그인</h2><span class="sub">본인·비서만 열람</span></div>
       ${opts.signup || opts.mine ? `<div class="muted" style="margin-bottom:6px">${opts.signup ? '승인 기다리는 동안 ' : ''}보험사별로 등록해 두면, 비서에게 고객등록·제안서를 요청할 때 비서 화면에 바로 떠서 비서가 내 아이디로 로그인해 처리해요.</div>` : ''}${body}
       <div class="foot">서버에 암호화돼 본인과 비서·운영자만 열어 볼 수 있고, '보기'를 누르면 10분 동안 보이고 기록이 남아요. 비서가 비번을 바꾸면 여기서 새 비번을 확인하세요. 퇴사하면 바로 지워져요.</div></div>`;
