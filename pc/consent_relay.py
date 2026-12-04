@@ -106,11 +106,17 @@ def one_bojang(P, key, tok):
 KEEP_EVERY = int(os.environ.get("MZ_KEEP_EVERY", "8")) * 60   # 메리츠 sessionCheck 11분보다 짧게
 
 
-def mz_alert():
-    """메리츠 로그인 풀림 → 운영자·동기화 권한자 폰 알림 (az.py 없이 직접, 같은 알림은 1시간에 한 번)."""
+MZ_MSG = {
+    "mz_login": "메리츠 로그인이 풀렸어요. 공용 PC에서 영업포탈 다시 로그인 (동의서·보장분석 대기 중)",
+    "mz_idle": "메리츠 자동로그아웃 10분 전이에요. 공용 PC 화면의 '연장'을 눌러 주세요",
+}
+
+
+def mz_alert(kind="mz_login", gap=3600):
+    """메리츠 로그인 풀림·자동로그아웃 안내 → 운영자·동기화 권한자 폰 알림 (az.py 없이 직접, 같은 알림은 gap초에 한 번)."""
     import urllib.request
     now = time.time()
-    if now - _last_alert[0] < 3600:
+    if now - _last_alert.get(kind, 0.0) < gap:
         return
     try:
         import powerfc_sync as P
@@ -118,19 +124,18 @@ def mz_alert():
         if not token:
             say("알림 못 보냄: 앱 로그인 필요"); return
         c = P.cfg()
-        body = json.dumps({"action": "sync_alert", "kind": "mz_login",
-                           "detail": "메리츠 로그인이 풀렸어요. 공용 PC에서 영업포탈 다시 로그인 (동의서·보장분석 대기 중)"}, ensure_ascii=False).encode("utf-8")
+        body = json.dumps({"action": "sync_alert", "kind": kind, "detail": MZ_MSG[kind]}, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(c["url"].rstrip("/") + "/functions/v1/daily-notify", data=body, method="POST",
                                      headers={"apikey": c["key"], "Authorization": "Bearer " + token, "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=30) as r:
             r.read()
-        _last_alert[0] = now
-        say("메리츠 로그인 풀림 알림 보냄")
+        _last_alert[kind] = now
+        say(f"메리츠 알림 보냄 ({kind})")
     except Exception as e:
         say(f"알림 못 보냄: {type(e).__name__}")
 
 
-_last_alert = [0.0]
+_last_alert = {}
 
 
 def keep_meritz(state):
@@ -160,6 +165,19 @@ def keep_meritz(state):
     return st
 
 
+IDLE_EVERY = 120   # 자동로그아웃 안내 창은 10분 뒤 포탈을 닫으므로 2분마다 본다
+
+
+def check_idle_popup():
+    try:
+        import consent_meritz
+        if consent_meritz.idle_popup():
+            say("메리츠 자동로그아웃 안내가 떠 있어요. 공용 PC에서 '연장'을 눌러 주세요")
+            mz_alert("mz_idle", gap=900)
+    except Exception as e:
+        say(f"자동로그아웃 안내 확인 실패: {type(e).__name__}")
+
+
 # 감시: 메리츠 창이나 인터넷이 멈춰 한 작업이 너무 오래 서 있으면 프로그램을 끝내고
 # 켜기 파일(11_…bat)이 다시 켠다. 처리 중이던 요청은 서버가 10분 뒤 다시 줄 세운다.
 STUCK_SEC = int(os.environ.get("RELAY_STUCK_SEC", "300"))
@@ -186,12 +204,16 @@ def run():
     say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
     last_keep, mz_state = time.time(), "ok"
+    last_idle = time.time()
     _watchdog()
     while True:
         _beat[0] = time.time()
         try:
             if time.time() - last_keep > KEEP_EVERY:
                 mz_state, last_keep = keep_meritz(mz_state), time.time()
+            if mz_state == "ok" and time.time() - last_idle > IDLE_EVERY:
+                check_idle_popup()
+                last_idle = time.time()
             if time.time() - last_tok > 1800:
                 tok, last_tok = P.login(), time.time()
             if mz_state != "ok":
