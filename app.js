@@ -931,8 +931,8 @@ async function viewToday(){
     $('wgFavEd').onclick = () => openMenu();
     const ym0 = today.slice(0, 7);
     perf(periodAt('month', 0)).then(r => { const x = r.find(y => y.member_id === me.id); const el = $('wgMon'); if (el) el.innerHTML = x ? `${Math.round(Number(x.canp) / 10000).toLocaleString()}<small>만</small>` : '0<small>만</small>'; }).catch(() => {});
-    loadMyPols(me.id).then(P => {
-      const sil = silsonRows(P).filter(r => !r.old && r.rejoin.slice(0, 7) === ym0).length;
+    Promise.all([loadMyPols(me.id), silDoneGet(me.id).catch(() => ({}))]).then(([P, SD]) => {
+      const sil = silsonRows(P).filter(r => !r.old && r.rejoin.slice(0, 7) === ym0 && !SD[r.x.id]).length;
       const unp = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).length;
       if ($('wgSil')){ $('wgSil').innerHTML = `${sil}<small>명</small>`; $('wgSil').closest('.wg').classList.toggle('alert', sil > 0); }
       if ($('wgUnp')){ $('wgUnp').innerHTML = `${unp}<small>명</small>`; $('wgUnp').closest('.wg').classList.toggle('alert', unp > 0); }
@@ -1406,6 +1406,16 @@ function silsonRows(P){
   }
   return out;
 }
+/* 완료 표시: member_settings 'silson_done' = { 계약 id: 'YYYY-MM-DD' } (본인만 누르고, 다시 누르면 취소) */
+const SIL_DONE = 'silson_done';
+async function silDoneGet(mid){ const { data } = await sb.from('member_settings').select('value').eq('member_id', mid || S.me.id).eq('key', SIL_DONE).maybeSingle(); return data?.value || {}; }
+async function silDoneToggle(id){
+  const v = await silDoneGet(S.me.id); const undo = !!v[id];
+  if (undo) delete v[id]; else v[id] = iso(new Date());
+  const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: SIL_DONE, value: v });
+  if (error){ toast('저장 실패: ' + error.message); return null; }
+  toast(undo ? '완료를 취소했어요' : '완료로 옮겼어요 · 완료 탭에서 취소할 수 있어요'); return v;
+}
 const silName = (x) => x.insured_name || x.contractor_name || '고객';
 const ym = (d) => `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월`;
 function silMsg(r){
@@ -1423,32 +1433,35 @@ async function silToLead(r){
   return leadUpsertRef('silson:' + x.id, { name: silName(x), source: '실손', next_at: iso(new Date()),
     memo: r.old ? `초기 실손(${x.contract_date.slice(0, 7)} 가입) · 5세대 계약전환 할인 안내 · ${x.insurer}` : `4세대 실손 재가입 ${r.rejoin} → 5세대 · ${x.insurer} ${x.product || ''}`.trim() });
 }
-function silCard(r){
-  const x = r.x, nm = silName(x);
-  const tag = r.old ? '<span class="tag t-warn">전환 할인 대상</span>' : r.dl >= 0 ? `<span class="tag ${r.dl <= 60 ? 't-bad' : 't-warn'}">재가입 D-${r.dl}</span>` : `<span class="tag t-sub">5세대로 바뀜 · ${-r.dl}일 전</span>`;
+function silCard(r, SD = {}){
+  const x = r.x, nm = silName(x), dn = SD[x.id];
+  const tag = dn ? `<span class="tag t-ok">완료 ${dn.slice(5).replace('-', '/')}</span>` : r.old ? '<span class="tag t-warn">전환 할인 대상</span>' : r.dl >= 0 ? `<span class="tag ${r.dl <= 60 ? 't-bad' : 't-warn'}">재가입 D-${r.dl}</span>` : `<span class="tag t-sub">5세대로 바뀜 · ${-r.dl}일 전</span>`;
   return `<div class="card" style="padding:12px 14px"><div class="row-b" style="align-items:flex-start"><div style="min-width:0;flex:1"><b>${esc(nm)}</b> ${tag}
       <div class="muted" style="font-size:12px;margin-top:2px">${x.contractor_name && x.contractor_name !== nm ? `계약자 ${esc(x.contractor_name)} · ` : ''}${esc(x.insurer)} · ${x.contract_date.replace(/-/g, '.')} 가입${r.rejoin ? ` · 재가입 ${r.rejoin.replace(/-/g, '.')}` : ''}</div>
       <div class="muted" style="font-size:12px">${esc(x.product || '')}${x.policy_no ? ` · ${esc(x.policy_no)}` : ''}</div></div>
-    ${mine() ? `<div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0;margin-left:8px"><button class="btn small" data-silsend="${x.id}">안내 보내기</button><button class="btn small ghost" data-sillead="${x.id}">가망고객에 담기</button></div>` : ''}</div></div>`;
+    ${mine() ? `<div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0;margin-left:8px"><button class="btn small" data-silsend="${x.id}">안내 보내기</button><button class="btn small ghost" data-sillead="${x.id}">가망고객에 담기</button><button class="btn small ${dn ? 'ghost' : 'ok'}" data-sildone="${x.id}">${dn ? '완료 취소' : '완료'}</button></div>` : ''}</div></div>`;
 }
-function silsonHtml(rows){
+function silsonHtml(all, SD = {}){
   S.silSub = S.silSub || 'soon';
+  const rows = all.filter(r => !SD[r.x.id]);
+  const doneR = all.filter(r => SD[r.x.id]).sort((a, b) => SD[b.x.id].localeCompare(SD[a.x.id]));
   const soon = rows.filter(r => !r.old && r.dl >= 0 && r.dl <= 180).sort((a, b) => a.dl - b.dl);
   const passed = rows.filter(r => !r.old && r.dl < 0 && r.dl >= -365).sort((a, b) => b.dl - a.dl);
   const later = rows.filter(r => !r.old && r.dl > 180);
   const old = rows.filter(r => r.old);
   const byYear = {}; later.forEach(r => { const y = r.rejoin.slice(0, 4); byYear[y] = (byYear[y] || 0) + 1; });
-  const subs = { soon: ['6개월 안 재가입', soon], passed: ['5세대로 바뀐 고객', passed], old: ['초기 실손 전환 할인', old] };
+  const subs = { soon: ['6개월 안 재가입', soon], passed: ['5세대로 바뀐 고객', passed], old: ['초기 실손 전환 할인', old], done: ['완료', doneR] };
   const cur = subs[S.silSub] ? S.silSub : 'soon';
   return `<div class="card"><h2>실손 5세대 전환 안내</h2>
       <div class="muted" style="font-size:12px;line-height:1.6">4세대 실손(2021.7~2026.5 가입)은 <b>5년마다 재가입</b>하고, 재가입하면 <b>5세대 실손</b>(2026.5.6 출시)으로 바뀌어요. 보험료는 낮아지지만 비중증 비급여 보장 기준이 달라져서 <b>보장 점검·보완 상담의 좋은 계기</b>예요.</div>
       <div class="kpi" style="margin-top:10px"><div><b style="color:var(--bad)">${soon.length}</b><span>6개월 안</span></div><div><b>${passed.length}</b><span>최근 1년 바뀜</span></div><div><b>${later.length}</b><span>그 뒤</span></div></div>
       ${Object.keys(byYear).length ? `<div class="foot">앞으로: ${Object.entries(byYear).sort().map(([y, n]) => `${y}년 ${n}건`).join(' · ')}</div>` : ''}
-      <div class="foot">계약 상품명에 '실손'이 들어간 단독 실손만 찾아요. 종합보험 안의 실손 특약은 빠질 수 있어요.</div></div>
+      <div class="foot">계약 상품명에 '실손'이 들어간 단독 실손만 찾아요. 종합보험 안의 실손 특약은 빠질 수 있어요.</div>
+      <div class="foot">상담·전환을 마친 고객은 '완료'를 누르면 목록에서 빠지고 '완료' 탭으로 옮겨져요. 잘못 눌렀으면 거기서 '완료 취소'를 누르세요.</div></div>
     <div class="seg">${Object.entries(subs).map(([k, [l, a]]) => `<button data-ss="${k}" class="${cur === k ? 'on' : ''}">${l} ${a.length}</button>`).join('')}</div>
-    ${subs[cur][1].length ? subs[cur][1].slice(0, 300).map(silCard).join('') : `<div class="card"><div class="empty">해당 고객이 없어요</div></div>`}`;
+    ${subs[cur][1].length ? subs[cur][1].slice(0, 300).map(r => silCard(r, SD)).join('') : `<div class="card"><div class="empty">해당 고객이 없어요</div></div>`}`;
 }
-function bindSilson(root, rows, rerender, onSent){
+function bindSilson(root, rows, rerender, onSent, onDone){
   root.querySelectorAll('[data-ss]').forEach(b => b.onclick = () => { S.silSub = b.dataset.ss; rerender(); });
   const find = (id) => rows.find(r => r.x.id === id);
   root.querySelectorAll('[data-silsend]').forEach(b => b.onclick = async () => {
@@ -1458,6 +1471,10 @@ function bindSilson(root, rows, rerender, onSent){
   });
   root.querySelectorAll('[data-sillead]').forEach(b => b.onclick = async () => {
     const ld = await silToLead(find(b.dataset.sillead)); if (ld){ toast(`${ld.name} 고객을 가망고객에 담았어요`); b.textContent = '담았어요 ✓'; b.disabled = true; }
+  });
+  root.querySelectorAll('[data-sildone]').forEach(b => b.onclick = async () => {
+    b.disabled = true; const v = await silDoneToggle(b.dataset.sildone); b.disabled = false;
+    if (v){ if (S.work) S.work.SD = v; (onDone || rerender)(v); }
   });
 }
 
@@ -1475,7 +1492,8 @@ async function loadMyPols(mid){
 /* 이번 달 실손 5세대 전환 → 오늘 할 일 */
 async function renderSilToday(el){
   if (!el) return; const P = await loadMyPols().catch(() => []); const m = iso(new Date()).slice(0, 7);
-  const due = silsonRows(P).filter(r => !r.old && r.rejoin.slice(0, 7) === m).sort((a, b) => a.dl - b.dl);
+  const SD = await silDoneGet().catch(() => ({}));
+  const due = silsonRows(P).filter(r => !r.old && r.rejoin.slice(0, 7) === m && !SD[r.x.id]).sort((a, b) => a.dl - b.dl);
   if (!due.length){ el.innerHTML = ''; return; }
   const { data: ls } = await sb.from('leads').select('ref,last_at').eq('member_id', S.me.id).like('ref', 'silson:%');
   const done = new Set((ls || []).filter(l => l.last_at).map(l => l.ref.slice(7)));
@@ -1483,10 +1501,10 @@ async function renderSilToday(el){
   el.innerHTML = `<div class="card" style="border-left:4px solid var(--warn)"><div class="row-b"><b>🩺 이번 달 실손 5세대 전환 ${due.length}명</b><span class="sub">${left.length ? `안내 남은 ${left.length}명` : '모두 안내 ✓'}</span></div>
     ${due.slice(0, 5).map(r => `<div class="row-b" style="padding:8px 0;border-bottom:1px solid var(--line)"><div style="min-width:0;flex:1"><b>${esc(silName(r.x))}</b> <span class="tag ${r.dl < 0 ? 't-sub' : 't-bad'}">${r.dl < 0 ? `${-r.dl}일 지남` : `D-${r.dl}`}</span>${done.has(r.x.id) ? ' <span class="tag t-ok">연락함</span>' : ''}
       <div class="muted" style="font-size:12px">${esc(r.x.insurer)} · 재가입 ${r.rejoin.slice(5).replace('-', '/')}</div></div>
-      <button class="btn small ${done.has(r.x.id) ? 'ghost' : ''}" data-silsend="${r.x.id}">${done.has(r.x.id) ? '다시 보내기' : '안내 보내기'}</button></div>`).join('')}
+      <div style="display:flex;gap:6px;flex-shrink:0"><button class="btn small ${done.has(r.x.id) ? 'ghost' : ''}" data-silsend="${r.x.id}">${done.has(r.x.id) ? '다시 보내기' : '안내 보내기'}</button><button class="btn small ok" data-sildone="${r.x.id}">완료</button></div></div>`).join('')}
     <button class="btn ghost block" id="goSil" style="margin-top:10px">실손 5세대 전체 보기</button></div>`;
   $('goSil').onclick = () => { S.tab = 'work'; S.workView = 'silson'; S.silSub = 'soon'; renderShell(); };
-  bindSilson(el, due, () => {}, () => renderSilToday(el));
+  bindSilson(el, due, () => {}, () => renderSilToday(el), () => renderSilToday(el));
 }
 
 /* ---------------- 주간 정보전달 (토 청구 · 월 이슈/보장 빈틈) ---------------- */
@@ -3464,7 +3482,7 @@ async function viewWork(){
   const sbar = await subjBar(viewWork);
   const secAll = isSec() && mine();
   const byMember = (q) => secAll ? q : q.eq('member_id', who().id);
-  const [pol, del, hcq] = await Promise.all([
+  const [pol, del, hcq, silD] = await Promise.all([
     (async () => { const all = []; for (let i = 0; i < 20; i++){   // 계약이 1,000건 넘어도 전부 (1,000건씩)
       let rq = sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id');
       if (!secAll) rq = rq.or(`owner_id.eq.${who().id},recruiter_id.eq.${who().id}`);   // 비서(내 화면): 지점 전체 계약
@@ -3472,10 +3490,11 @@ async function viewWork(){
       if (r.error) return r; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all, error: null }; })(),
     byMember(sb.from('deliveries').select('*')).not('policy_id', 'is', null),
     byMember(sb.from('happycalls').select('*')).neq('status', 'cleared').order('deadline'),
+    secAll ? Promise.resolve({}) : silDoneGet(who().id).catch(() => ({})),
   ]);
   if (pol.error){ v.innerHTML = `<div class="card"><div class="empty">불러오기 실패: ${esc(pol.error.message)}</div></div>`; return; }
   if (secAll){ const nm = Object.fromEntries((S.subjPeople || []).map(p => [p.id, p.name])); (pol.data || []).forEach(x => { x._who = nm[x.owner_id] || nm[x.recruiter_id] || ''; }); }
-  S.work = { secAll, sbar, P: pol.data || [], D: Object.fromEntries((del.data || []).map(d => [d.policy_id, d])), HC: hcq?.data || [] };
+  S.work = { secAll, sbar, P: pol.data || [], D: Object.fromEntries((del.data || []).map(d => [d.policy_id, d])), HC: hcq?.data || [], SD: silD || {} };
   drawWork();
 }
 /* 프로세스 6단계는 계약자 한 분당 한 번만 — 같은 계약자의 계약이 여러 건이면 한 카드로 묶고, 누르면 그 계약들에 한꺼번에 완료 표시 */
@@ -3503,13 +3522,13 @@ function drawWork(){
   const every = P.slice().sort((a, b) => (b.contract_date || b.receipt_date || '').localeCompare(a.contract_date || a.receipt_date || ''));
   const hcOpen = HC.filter(x => x.status === 'open').length;
   if (S.workView === 'hc' && !HC.length) S.workView = 'todo';
-  const SIL = silsonRows(P); const silN = SIL.filter(r => r.old || (r.dl >= -365 && r.dl <= 180)).length;
+  const SIL = silsonRows(P), SD = W.SD || {}; const silN = SIL.filter(r => !SD[r.x.id] && (r.old || (r.dl >= -365 && r.dl <= 180))).length;
   if (S.workView === 'silson' && !SIL.length) S.workView = 'todo';
   const seg = [...(HC.length ? [['hc', `해피콜 ${hcOpen}`]] : []), ['todo', `할 일 ${todoG.length}`], ['all', `최근 계약 ${fresh.length}`], ['unpaid', `미납·실효예정 ${unpaid.length}`], ['lapsed', `실효 ${lapsed.length}`], ...(SIL.length ? [['silson', `실손 5세대 ${silN}`]] : []), ['every', `전체 ${P.length}`]];
   const wv = S.workView; const more = S.workMore || 100;
   let body;
   if (wv === 'hc') body = `${HC[0]?.memo ? `<div class="card warn"><b>${esc(HC[0].insurer)} 안내</b><div class="foot" style="white-space:pre-line">${esc(HC[0].memo)}</div></div>` : ''}${HC.map(x => hcCard(x, { mark: mine() })).join('')}`;
-  else if (wv === 'silson') body = silsonHtml(SIL);
+  else if (wv === 'silson') body = silsonHtml(SIL, SD);
   else if (wv === 'todo' || wv === 'all'){ const L = wv === 'todo' ? todoG : freshG;
     body = L.length ? L.map(x => procCard(x.g, x.st)).join('') : `<div class="card"><div class="empty">${wv === 'todo' ? '모두 끝났어요' : '해당 계약이 없어요'}</div></div>`; }
   else { const L = wv === 'unpaid' ? unpaid : wv === 'lapsed' ? lapsed : every;
@@ -3535,7 +3554,7 @@ function drawWork(){
   const mb = $('wkMore'); if (mb) mb.onclick = () => { S.workMore = more + 200; drawWork(); };
   const m = $('wkMain');
   m.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.workView = b.dataset.wv; drawWork(); });
-  if (wv === 'silson') bindSilson(m, SIL, viewWork);
+  if (wv === 'silson') bindSilson(m, SIL, viewWork, null, () => drawWork());
   bindHc(m, viewWork);
   m.querySelectorAll('[data-step]').forEach(b => b.onclick = () => toggleStep(b.dataset.pids.split(','), b.dataset.step));
 }
