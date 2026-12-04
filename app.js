@@ -2685,28 +2685,100 @@ async function bjDeliver(blob, filename){
   }
   const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
+/* 카톡으로 보내는 이미지: 폰 화면 폭(540)으로 세로 장을 나눠 만듦 → 2배로 찍어 1080px. 넓은 표 한 장은 카톡이 줄여서 글자가 깨짐 */
+function bjKakaoHead(cu, title, page, pages){
+  const U = BJ_UI;
+  return `<div style="background:linear-gradient(120deg,${U.navy} 0%,${U.navy2} 100%);padding:22px 24px 20px;color:#fff">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><img src="logo-white.png" alt="" style="height:38px;width:auto;opacity:.95" /><span style="font-size:13px;opacity:.7;font-weight:600">${page} / ${pages}</span></div>
+    <div style="font-size:13px;letter-spacing:.12em;opacity:.6;font-weight:700;margin-top:16px">INSURANCE REVIEW</div>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:4px"><div style="font-size:27px;font-weight:800;letter-spacing:-.02em">${esc(title)}</div><div style="font-size:22px;font-weight:800;white-space:nowrap">${esc(cu.name)}<span style="font-size:15px;font-weight:500;opacity:.75"> 님</span></div></div></div>`;
+}
+function bjKakaoFoot(){
+  return `<div style="padding:14px 24px 18px;font-size:13px;color:${BJ_UI.sub};display:flex;justify-content:space-between;gap:10px;border-top:1px solid ${BJ_UI.line}"><span>${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')}</span><span>에즈 파워지점</span></div>`;
+}
+function bjKakaoPill(x){
+  const U = BJ_UI, t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : '');
+  if (!t) return '';
+  const up = x.dir > 0, dn = x.dir < 0;
+  return `<span style="flex:none;font-size:15px;font-weight:800;border-radius:999px;padding:5px 12px;white-space:nowrap;color:${up ? U.up : dn ? U.dn : U.warn};background:${up ? U.upbg : dn ? U.dnbg : U.warnbg}">${esc(t)}</span>`;
+}
+function bjKakaoSummary(cu, r){   // 1장: 보험료 + 9가지 보장 (바꾸는 게 있으면 지금 → 바꾼 뒤)
+  const U = BJ_UI, change = r.added.length || r.dropped.length, pd = r.premDiff;
+  const lab = (it) => `<span style="display:inline-flex;align-items:center;gap:9px;font-size:18px;font-weight:700;color:${U.ink}"><span style="width:5px;height:19px;border-radius:3px;background:${U.grp[it.grp] || U.faint}"></span>${esc(it.short || it.label)}</span>`;
+  const prem = change ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div style="background:${U.soft};border-radius:14px;padding:14px 16px"><div style="font-size:14px;color:${U.sub};font-weight:600">지금 월 보험료</div><div style="font-size:24px;font-weight:800;margin-top:4px">${won(r.before.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></div></div>
+      <div style="background:${U.tint};border-radius:14px;padding:14px 16px"><div style="font-size:14px;color:${U.blue};font-weight:700">바꾼 뒤 월 보험료</div><div style="font-size:24px;font-weight:800;margin-top:4px;color:${U.navy}">${won(r.after.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></div></div></div>
+      <div style="margin-top:10px;border-radius:14px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:700;background:${pd > 0 ? U.dnbg : pd < 0 ? U.upbg : U.soft};color:${pd > 0 ? U.dn : pd < 0 ? U.up : U.ink}"><span>월 보험료 차이</span><span style="font-size:20px;font-weight:800">${pd ? esc(BOJANG.signed(pd)) + '원' : '같아요'}</span></div>`
+    : `<div style="background:${U.soft};border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:16px;color:${U.sub};font-weight:600">계약 ${r.before.cols.length}건 · 월 보험료</span><span style="font-size:24px;font-weight:800">${won(r.before.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></span></div>`;
+  const row = (x, last) => change
+    ? `<div style="padding:10px 0;border-bottom:${last ? 0 : 1}px solid ${U.line}"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px">${lab(x.item)}${bjKakaoPill(x)}</div>
+        <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:3px;padding-left:14px;font-size:17px"><span style="color:${U.sub}">${esc(x.before || '없음')}</span><span style="color:${U.faint}">→</span><b style="color:${x.before !== x.after ? U.blue : U.navy};font-size:19px">${esc(x.after || '없음')}</b></div></div>`
+    : `<div style="padding:14px 0;border-bottom:${last ? 0 : 1}px solid ${U.line};display:flex;align-items:center;justify-content:space-between;gap:12px">${lab(x.item)}<b style="font-size:19px;color:${x.before ? U.navy : U.faint};text-align:right">${esc(x.before || '없음')}</b></div>`;
+  return `<div style="padding:20px 24px 6px">${prem}
+    <div style="font-size:14px;color:${U.sub};font-weight:700;margin:20px 0 2px">${change ? '주요보장 · 지금 → 바꾼 뒤' : '주요보장 · 계약 합계'}</div>
+    ${r.cmp.map((x, i) => row(x, i === r.cmp.length - 1)).join('')}</div>`;
+}
+function bjKakaoCard(c, tag){   // 계약 1건
+  const U = BJ_UI, p = BOJANG.premOf(c);
+  const tags = { keep: [U.sub, '#e6ebf2', '유지'], drop: [U.dn, U.dnbg, '해지 예정'], add: ['#fff', U.blue, '신규'], now: null };
+  const tg = tags[tag];
+  const chips = BOJANG.ITEMS.map(it => (it.life && c.kind !== 'life') ? '' : [it, BOJANG.cellText(it, (c.cov || {})[it.k])]).filter(x => x && x[1])
+    .map(([it, v]) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;font-size:16px;border-top:1px solid ${U.line}"><span style="display:inline-flex;align-items:center;gap:8px;color:${U.sub};font-weight:600"><span style="width:4px;height:15px;border-radius:2px;background:${U.grp[it.grp] || U.faint}"></span>${esc(it.short || it.label)}</span><b style="color:${U.ink};text-align:right">${esc(v)}</b></div>`).join('');
+  return `<div class="bjk-card" style="border:1px solid ${U.line};border-radius:16px;padding:14px 16px 8px;margin-bottom:12px;background:#fff${tag === 'drop' ? ';opacity:.8' : ''}">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-size:18px;font-weight:800;color:${U.ink}">${esc(c.ins || '보험사 없음')}</div>${c.product ? `<div style="font-size:14px;color:${U.sub};margin-top:2px;line-height:1.4">${esc(c.product)}</div>` : ''}</div>
+      ${tg ? `<span style="flex:none;font-size:14px;font-weight:800;border-radius:999px;padding:4px 11px;color:${tg[0]};background:${tg[1]}">${tg[2]}</span>` : ''}</div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 6px;font-size:15px;color:${U.sub}"><span>${esc(c.term || '')}</span><span>${c.paidUp ? '<b style="color:' + U.sub + '">납입 끝남</b>' : `월 <b style="font-size:19px;color:${U.navy}">${p ? won(p) : '–'}</b>원`}</span></div>
+    ${chips || `<div style="font-size:15px;color:${U.faint};padding:7px 0;border-top:1px solid ${U.line}">9가지 주요보장에 해당하는 보장 없음</div>`}</div>`;
+}
 async function bjExportImage(cu){
   const b = $('bjImg'); b.disabled = true; b.textContent = '만드는 중…';
+  const nodes = [];
   try {
     if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
     await bjFont();
-    const r = BOJANG.build(cu);
-    const node = document.createElement('div');
-    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.max(760, 150 + 100 * Math.max(r.before.cols.length, r.after.cols.length))}px;`+'padding:28px 26px 18px;background:#f2f4f8;font-family:'+BJ_UI.font+';color:#111';
-    node.innerHTML = `${bjCompareHtml(cu.name, r)}${bjTableHtml('보장분석 · 지금', cu.name, r.before)}${bjTableHtml('보장분석 · 바꾼 뒤', cu.name, r.after, true)}<div style="font-size:11px;color:#6b7280;text-align:right">${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</div>`;
-    node.querySelectorAll('.scroll').forEach(s => s.style.overflow = 'visible');
-    document.body.appendChild(node);
+    const r = BOJANG.build(cu), change = r.added.length || r.dropped.length, W = 540, MAXH = 1000;
+    const shell = (inner) => { const n = document.createElement('div'); n.style.cssText = `position:fixed;left:-10000px;top:0;width:${W}px;background:#fff;font-family:${BJ_UI.font};color:${BJ_UI.ink};font-variant-numeric:tabular-nums;line-height:1.35`; n.innerHTML = inner; document.body.appendChild(n); nodes.push(n); return n; };
+    // 계약 카드: 지금 계약(유지·해지) → 신규
+    const cards = [];
+    const sec = (t) => `<div style="font-size:15px;font-weight:800;color:${BJ_UI.navy};margin:4px 2px 10px">${esc(t)}</div>`;
+    const olds = cu.contracts.filter(c => c.side === 'old');
+    if (olds.length) { cards.push({ sec: sec(change ? `지금 가입한 계약 ${olds.length}건` : `가입한 계약 ${olds.length}건`) }); olds.forEach(c => cards.push({ html: bjKakaoCard(c, !change ? 'now' : c.keep === false ? 'drop' : 'keep') })); }
+    if (r.added.length) { cards.push({ sec: sec(`새로 드리는 설계 ${r.added.length}건`) }); r.added.forEach(c => cards.push({ html: bjKakaoCard(c, 'add') })); }
+    // 카드 높이를 재서 장마다 MAXH 안으로 묶음 (머리·바닥 빼고)
+    const probe = shell(`<div style="padding:18px 24px">${cards.map(x => `<div>${x.sec || x.html}</div>`).join('')}</div>`);
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    await Promise.all([...node.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
-    const need = Math.max(...[...node.querySelectorAll('table')].map(t => t.scrollWidth)) + 60;   // 계약이 많아도 합계 칸까지 다 나오게
-    if (need > node.offsetWidth) node.style.width = need + 'px';
-    try {
-      const cv = await html2canvas(node, { scale: 2, backgroundColor: '#fff', logging: false });
+    const hs = [...probe.firstChild.children].map(e => e.offsetHeight + 12);
+    probe.remove(); nodes.pop();
+    const groups = []; let cur = [], h = 0;
+    cards.forEach((x, i) => {
+      const need = hs[i] + (x.sec ? (hs[i + 1] || 0) : 0);   // 제목만 장 끝에 남지 않게
+      if (cur.length && h + need > MAXH - 230) { groups.push(cur); cur = []; h = 0; }
+      cur.push(x); h += hs[i];
+    });
+    if (cur.length) groups.push(cur);
+    const pages = 1 + groups.length;
+    const htmls = [bjKakaoHead(cu, change ? '보장 전후 비교' : '보장 한눈에 보기', 1, pages) + bjKakaoSummary(cu, r) + bjKakaoFoot()]
+      .concat(groups.map((g, i) => bjKakaoHead(cu, '계약별 보장', i + 2, pages) + `<div style="padding:18px 24px 6px">${g.map(x => x.sec || x.html).join('')}</div>` + bjKakaoFoot()));
+    const files = [], day = iso(new Date());
+    for (let i = 0; i < htmls.length; i++){
+      const n = shell(htmls[i]);
+      await Promise.all([...n.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
+      const cv = await html2canvas(n, { scale: 2, backgroundColor: '#fff', logging: false });
       const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
-      await bjDeliver(blob, `보장분석_${cu.name}_${iso(new Date())}.png`);
-    } finally { node.remove(); }
+      files.push({ blob, name: `보장분석_${cu.name}_${day}_${i + 1}.png` });
+      n.remove();
+    }
+    await bjDeliverMany(files);
   } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
+  finally { nodes.forEach(n => n.remove()); }
   b.disabled = false; b.textContent = '이미지로 저장·공유';
+}
+async function bjDeliverMany(list){   // 여러 장을 한 번에 공유(카톡 등), 안 되면 한 장씩 저장
+  const fs = (() => { try { return list.map(x => new File([x.blob], x.name, { type: x.blob.type })); } catch (_) { return null; } })();
+  if (fs && isMobile() && navigator.canShare && navigator.canShare({ files: fs })){
+    try { await navigator.share({ files: fs }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  for (const x of list){ await bjDeliver(x.blob, x.name); await new Promise(ok => setTimeout(ok, 350)); }
 }
 async function bjExportExcel(cu, b){   // 고객에게 바로 보낼 수 있는 엑셀 (전후 비교 · 지금 · 바꾼 뒤)
   b = b || $('bjXls'); const label = b.textContent; b.disabled = true; b.textContent = '만드는 중…';
