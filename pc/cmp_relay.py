@@ -261,12 +261,23 @@ def cmd_probe():
 
 def cmd_practice(policy_no):
     """앱 목록에 있는 계약 하나로 채우기 연습. 계약 정보는 앱 서버(cmp_todo)에서 가져옴"""
-    import powerfc_sync as P
-    tok = P.login()
-    rows = P.http("GET", f"/rest/v1/cmp_todo?select=policy_no,insurer,product,contract_date,contractor,insured,fc_name&policy_no=eq.{re.sub(r'[^0-9A-Za-z-]', '', policy_no)}", None, tok) or []
-    if not rows:
-        say("앱 미완료 목록에 그 증권번호가 없어요. 먼저 `python cmp_relay.py 목록` 을 해 주세요."); return
+    want = re.sub(r"\D", "", policy_no or "")
+    rows = []
+    try:   # 앱 서버에 목록이 있으면 거기서 (db/042 적용 뒤)
+        import powerfc_sync as P
+        tok = P.login()
+        rows = P.http("GET", f"/rest/v1/cmp_todo?select=policy_no,insurer,product,contract_date,contractor,insured,fc_name&policy_no=eq.{re.sub(r'[^0-9A-Za-z-]', '', policy_no or '')}", None, tok) or []
+    except Exception:
+        rows = []
+    if not rows:   # 없으면 에즈 계약목록에서 바로 (몇 분)
+        say("에즈 계약목록에서 그 계약을 찾아요 (몇 분 걸려요)")
+        head, raw, smart = read_raw()
+        todo, _ = build(head, raw, smart)
+        rows = [t for t in todo if want and re.sub(r"\D", "", t["policy_no"]) == want]
+        if not rows:
+            say(f"미작성 목록({len(todo)}건)에 그 증권번호가 없어요. 증권번호를 다시 확인해 주세요."); return
     job = rows[0]
+    say(f"연습할 계약: {job.get('insurer')} {job.get('product')} · 계약일 {job.get('contract_date')} · 담당 {job.get('fc_name')}")
     reason = E.reason_for(job["product"]) or {"group": "가입목적", "key": "질병보장"}
     res = with_ez(lambda ctx: E.send(ctx, job, "010-0000-0000", reason, practice=True))
     say(("연습 끝: " if res["ok"] else "연습 실패: ") + res["msg"])

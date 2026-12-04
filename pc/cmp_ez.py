@@ -460,7 +460,18 @@ def send(ctx, job, phone, reason, practice=True):
         if is_login(p):
             return {"ok": False, "msg": "에즈 로그인 끊김", "notes": notes}
         blanks = fill_form(p, job, phone, reason, notes)
-        if practice:
+        if practice:   # 사람이 볼 수 있게 창은 열어 두고, 칸 목록(값 없이)과 화면을 out 에 남김
+            state["keep"] = True
+            try:
+                OUT.mkdir(exist_ok=True)
+                cs = controls(p)
+                for c in cs:
+                    c.pop("empty", None)
+                (OUT / "cmp_probe.json").write_text(json.dumps({"url": p.url, "controls": cs}, ensure_ascii=False, indent=1), encoding="utf-8")
+                p.screenshot(path=str(OUT / "cmp_practice.png"), full_page=True)
+                notes.append("채운 화면: out\\cmp_practice.png · 칸 목록: out\\cmp_probe.json · 에즈 크롬에 창이 열려 있어요 (전송은 누르지 마세요)")
+            except Exception as e:
+                notes.append(f"화면 저장 실패: {type(e).__name__}")
             return {"ok": True, "msg": "연습: 채우기까지만 (전송 안 누름)", "notes": notes, "blanks": blanks, "dialogs": dialogs}
         cs = controls(p)
         btn = next((c for c in cs if c["vis"] and (c["id"] == "btnAddDoc" or re.search(r"확인서\s*전송", c["text"]))), None)
@@ -482,7 +493,7 @@ def send(ctx, job, phone, reason, practice=True):
     finally:
         phone = None
         try:
-            if not p.is_closed():
+            if not p.is_closed() and not state.get("keep"):
                 p.close()
         except Exception:
             pass
