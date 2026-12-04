@@ -454,7 +454,7 @@ async function renderAckTop(){
       : x.type === 'check' ? `<button class="btn small ghost" data-akc="${x.id}">안내 보기</button><button class="btn small" data-akd="${x.id}">완료했어요</button>`
       : `<button class="btn small ghost" data-akh="1">해피콜 보기</button><button class="btn small" data-akhs="${esc(x.id.slice(3))}">확인함</button>`;
     return `<div class="ack-row ${x.type === 'check' ? 'must' : ''}"><div class="ack-t"><span class="tag ${x.type === 'check' ? 't-bad' : x.type === 'hc' ? 't-warn' : 't-sub'}">${ACK_LAB[x.type]}</span> <b>${esc(x.title)}</b>
-      <div class="sub">${x.deadline ? `<span style="${late ? 'color:var(--bad);font-weight:700' : ''}">마감 ${esc(kDeadline(x.deadline))}${late ? ' · 지남' : ''}</span>` : esc(String(x.created_at || '').slice(5, 10).replace('-', '.') + ' 올림')}${x.type === 'check' ? ' · 끝낼 때까지 여기 남아요' : ''} · 확인 전까지 평일 9~19시 10분마다 알림</div></div>
+      <div class="sub">${x.deadline ? `<span style="${late ? 'color:var(--bad);font-weight:700' : ''}">마감 ${esc(kDeadline(x.deadline))}${late ? ' · 지남' : ''}</span>` : esc(String(x.created_at || '').slice(5, 10).replace('-', '.') + ' 올림')}${x.type === 'check' ? ' · 끝낼 때까지 여기 남아요' : ''} · 확인 전까지 10분마다 알림</div></div>
       <div class="ack-b">${btns}</div></div>`; };
   box.innerHTML = `<div class="card ack-top" data-nofold><div class="card-h"><h2>꼭 확인해 주세요</h2><span class="sub">${L.length ? L.length + '건' : '내 것은 다 했어요'}</span></div>
     ${L.slice(0, S.ackAll ? 99 : 3).map(row).join('')}
@@ -504,7 +504,7 @@ async function hubAck(){
   h.innerHTML = `<div class="card"><div class="card-h"><h2>확인 현황</h2><span class="sub">${staff ? '영업조직 전체' : '우리 팀'}</span></div>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><div class="seg seg-pill" style="margin:0">${[['left', `안 한 사람 있는 것 ${leftItems.length}`], ['all', `전체 ${items.length}`]].map(([k, l]) => `<button data-af="${k}" class="${S.ackF === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${staff ? `<select id="ackTeam" style="max-width:160px"><option value="">전체 팀</option>${S.teams.map(t => `<option value="${t.id}" ${S.ackTeam === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}</div>
-      <div class="foot">공지(확인 받기) 2주 · 마감 전 취합 · 미완료 확인 요청 · 미완료 해피콜이에요. 확인 안 한 사람은 평일 9시~19시에 10분마다 폰이 다시 울리고, 확인하면 멈춰요. ${staff ? "그 팀 SM에게는 아침 9시 10분에 팀 요약이 가요." : "SM님께는 아침 9시 10분에 팀 요약이 가요."}</div></div>
+      <div class="foot">공지(확인 받기) 2주 · 마감 전 취합 · 미완료 확인 요청 · 미완료 해피콜이에요. 확인 안 한 사람은 10분마다 폰이 다시 울리고, 확인하면 멈춰요. ${staff ? "그 팀 SM에게는 아침 9시 10분에 팀 요약이 가요." : "SM님께는 아침 9시 10분에 팀 요약이 가요."}</div></div>
     ${show.map(g => { const left = g.rows.filter(r => !r.at), done = g.rows.filter(r => r.at);
       const byT = {}; left.forEach(r => (byT[tm(r.member_id)] = byT[tm(r.member_id)] || []).push(nm(r.member_id)));
       return `<div class="card ack-g"><div class="row-b"><div><span class="tag ${g.type === 'check' ? 't-bad' : g.type === 'hc' ? 't-warn' : 't-sub'}">${ACK_LAB[g.type]}</span> <b>${esc(g.title)}</b>

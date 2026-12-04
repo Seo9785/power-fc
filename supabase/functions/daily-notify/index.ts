@@ -10,6 +10,7 @@
 //  동기화 PC { action: 'incentive_parse', doc_id } → 에즈 시책표 원본을 Claude로 읽어 시책 자동 등록 (ANTHROPIC_API_KEY 필요)
 //  동기화 PC { action: 'incentive_notify', files, items, titles } → 운영자·총무·지점장 폰 알림
 //  앱 { action: 'info_suggest', keyword?, issue?, topic? } (로그인 토큰) → 정보전달 헤드라인·관심 멘트·보낼 문구 3안 (ANTHROPIC_API_KEY 필요)
+//  앱 { action: 'claim_read', files:[{mime,data}] } (로그인 토큰) → 병원서류(영수증·진단서 등)에서 진료비·질병코드만 읽어 돌려줌. 서류·결과 저장 안 함 (ANTHROPIC_API_KEY 필요)
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -207,6 +208,48 @@ async function infoSuggest(body: any) {
   if (!r.ok) return { error: `AI ${r.status}: ${j?.error?.message || ""}`.slice(0, 200) };
   const t = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
   try { const o = JSON.parse(t); return { ideas: (o.ideas || []).slice(0, 3) }; } catch (_) { return { error: "추천을 읽지 못했어요. 다시 눌러 주세요" }; }
+}
+// ── 병원서류 AI 읽기 (예상 보험금) — 받은 서류는 이 호출 안에서만 쓰고 저장·기록하지 않음. 결과에 이름·주민번호 같은 신원 정보는 넣지 않게 함
+const CLAIM_MODEL = Deno.env.get("CLAIM_MODEL") || "claude-sonnet-5-5";
+const CLAIM_DOC = { type: "object", additionalProperties: false,
+  required: ["type", "hospital", "place", "kind", "date", "in_days", "cov", "non", "special", "codes", "surgery", "surgery_names", "targeted", "severe", "note"],
+  properties: {
+    type: { type: "string", enum: ["bill", "rx", "detail", "dx", "surg", "stay", "script", "visit", "etc"] },
+    hospital: { type: "string" }, place: { type: "string", enum: ["clinic", "hospital", "general", "tertiary", "pharmacy", ""] },
+    kind: { type: "string", enum: ["out", "in", "rx", ""] }, date: { type: "string" }, in_days: { type: "integer" },
+    cov: { type: "integer" }, non: { type: "integer" }, special: { type: "integer" },
+    codes: { type: "array", items: { type: "string" } }, surgery: { type: "boolean" }, surgery_names: { type: "array", items: { type: "string" } },
+    targeted: { type: "boolean" }, severe: { type: "boolean" }, note: { type: "string" } } };
+const CLAIM_SCHEMA = { type: "object", additionalProperties: false, required: ["docs"], properties: { docs: { type: "array", items: CLAIM_DOC } } };
+const CLAIM_PROMPT = `한국 병원·약국 서류 사진(또는 PDF)이야. 보험설계사가 실손·정액 보험금 예상액을 계산하려고 해. 서류마다 docs 하나씩 만들어 (한 장에 서류가 여러 개면 나눠).
+- type: bill 진료비 계산서·영수증 / rx 약제비 계산서·영수증 / detail 진료비 세부내역서 / dx 진단서·소견서 / surg 수술확인서 / stay 입퇴원확인서 / script 처방전 / visit 진료·통원확인서 / etc 그 밖
+- hospital: 병원·약국 이름. place: 요양기관 종류(영수증 체크칸, 없으면 이름으로: ○○의원 clinic, ○○병원 hospital, 종합병원·대학병원·의료원 general, 상급종합병원 tertiary, 약국 pharmacy). 모르면 ""
+- kind: 외래 out / 입원 in / 약국 rx. date: 진료일(입원이면 입원일) YYYY-MM-DD, 모르면 "". in_days: 입원 일수(입원일~퇴원일 포함), 아니면 0
+- 금액은 원 단위 정수, 영수증 '합계' 줄 기준. cov = 급여 '일부본인부담 본인부담금' + '전액본인부담' (상한액 초과금은 빼). non = 비급여 합계(선택진료료 포함). 공단부담금은 넣지 마. 영수증이 아니면 0
+- special: 세부내역서에 보이는 도수치료·체외충격파·증식치료·비급여 주사·MRI 금액 합(비급여), 안 보이면 0
+- codes: 질병분류기호(KCD, 예 K35.8, C50.9, S82.2). 산정특례 V코드(V193 등)는 넣지 말고 severe=true로. 안 보이면 []
+- surgery: 수술을 받았다고 나오면 true(수술료·수술명·수술확인서). surgery_names: 수술명. targeted: 표적항암 치료가 보이면 true
+- severe: 산정특례(V코드)나 중증 등록이 보이면 true
+- note: 읽기 어려운 부분·확인할 점을 짧게. 없으면 ""
+환자 이름·주민번호·주소·전화번호·등록번호 같은 신원 정보는 어떤 칸에도 쓰지 마. 안 보이는 숫자는 지어내지 말고 0.`;
+async function claimRead(files: any[]): Promise<any> {
+  if (!AI_KEY) return { error: "AI 키가 아직 연결되지 않았어요 (ANTHROPIC_API_KEY)" };
+  const ok = (files || []).filter((f: any) => f && typeof f.data === "string" && /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.mime)).slice(0, 8);
+  if (!ok.length) return { error: "서류 사진(JPG·PNG) 또는 PDF를 올려 주세요" };
+  if (ok.reduce((t: number, f: any) => t + f.data.length, 0) > 14_000_000) return { error: "서류가 너무 커요. 한 번에 몇 장씩 나눠 올려 주세요" };
+  const content: any[] = ok.map((f: any) => f.mime === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: f.data } }
+    : { type: "image", source: { type: "base64", media_type: f.mime, data: f.data } });
+  content.push({ type: "text", text: CLAIM_PROMPT });
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST", headers: { "x-api-key": AI_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: CLAIM_MODEL, max_tokens: 4000, output_config: { format: { type: "json_schema", schema: CLAIM_SCHEMA } }, messages: [{ role: "user", content }] }),
+  });
+  const j = await r.json();
+  if (!r.ok) return { error: `AI ${r.status}: ${j?.error?.message || ""}`.slice(0, 200) };
+  if (j.stop_reason === "refusal") return { error: "AI가 이 서류를 읽지 않았어요. 직접 입력해 주세요" };
+  const t = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
+  try { const o = JSON.parse(t); return { docs: (o.docs || []).slice(0, 20), files: ok.length }; } catch (_) { return { error: "읽은 내용을 정리하지 못했어요. 다시 눌러 주세요" }; }
 }
 async function makeBrief(day: string, force = false) {
   if (!force) { const { data } = await sb.from("daily_briefs").select("*").eq("day", day).maybeSingle(); if (data && (data.items || []).length) return data; }
@@ -587,6 +630,18 @@ Deno.serve(async (req) => {
       const r = await sendTo(ids, () => ({ title, body: text, url, tag }));
       return json({ people: ids.length, ok: r.ok, fail: r.fail });
     }
+    if (body.action === "claim_read") {   // 앱: 병원서류 AI 읽기 (로그인한 활성 사용자, 하루 40번). 서류·결과는 저장하지 않고 '누가 몇 장 읽었는지'만 기록
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await sb.auth.getUser(token);
+      if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
+      const { data: me } = await sb.from("profiles").select("active,name").eq("id", u.user.id).maybeSingle();
+      if (!me?.active) return json({ error: "승인된 사용자만 쓸 수 있어요" }, 403);
+      const { data: quota, error: qe } = await sb.rpc("ai_quota_bucket", { p_member: u.user.id, p_bucket: "claim", p_max: 40 });
+      if (!qe && quota === false) return json({ error: "서류 읽기는 하루 40번까지예요. 내일 다시 써 주세요" }, 429);
+      const r = await claimRead(body.files);
+      if (!r.error) await sb.from("audit_log").insert({ actor_id: u.user.id, actor_name: me.name || null, tbl: "claim_read", action: `AI_READ ${r.files}` });
+      return json(r, r.error ? 400 : 200);
+    }
     if (body.action === "info_suggest") {   // 앱: 월요일 정보전달 AI 문구 추천 (로그인한 활성 사용자)
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);
@@ -631,7 +686,7 @@ Deno.serve(async (req) => {
       const r = await sendTo(ids, () => ({ title: `보안 알림 · ${label[a.kind] || a.kind}`, body: String(a.detail || "").slice(0, 160), url: APP + "?tab=branch", tag: "sec-alert-" + a.id }));
       return json({ event: "security", ...r });
     }
-    if (kind === "ack_ring") {   // 평일 9~19시 10분마다: 확인 안 한 사람 폰을 다시 울림 (확인하면 멈춤, 서정원 2026-12-04)
+    if (kind === "ack_ring") {   // 10분마다(시간대 상관없음): 확인 안 한 사람 폰을 다시 울림 (확인하면 멈춤, 서정원 2026-12-04)
       const { data: pend } = await sb.rpc("ack_pending_all");
       const by: Record<string, any[]> = {}; ((pend || []) as any[]).forEach(x => (by[x.member_id] = by[x.member_id] || []).push(x));
       const lab: Record<string, string> = { notice: "공지", collect: "취합", check: "확인 요청", hc: "해피콜" };

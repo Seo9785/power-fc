@@ -306,6 +306,11 @@
     b.innerHTML = `<span>체험 모드 · 가짜 데이터예요 (새로고침하면 처음으로)</span><span style="display:flex;gap:6px"><a href="?demo=${MODE_SM ? '1' : 'sm'}" style="color:#0E1730">${MODE_SM ? 'FC 화면' : 'SM 화면'}</a><a href="?demo=sec" style="color:#0E1730">비서 화면</a><a href="?demo=ops" style="color:#0E1730">총무 화면</a><a href="intro.html" style="color:#0E1730">소개</a></span>`;
     document.body.prepend(b);
   });
+  // 예상 보험금: 체험 모드에선 서류를 AI로 보내지 않고 이 가짜 읽기 결과를 씀 (지어낸 병원·금액)
+  window.EST_DEMO = { docs: [
+    { type: 'bill', hospital: '체험정형외과의원', place: 'clinic', kind: 'out', date: '2026-11-24', in_days: 0, cov: 18400, non: 120000, special: 100000, codes: [], surgery: false, surgery_names: [], targeted: false, severe: false, note: '' },
+    { type: 'rx', hospital: '체험약국', place: 'pharmacy', kind: 'rx', date: '2026-11-24', in_days: 0, cov: 6200, non: 0, special: 0, codes: [], surgery: false, surgery_names: [], targeted: false, severe: false, note: '' },
+    { type: 'script', hospital: '체험정형외과의원', place: 'clinic', kind: '', date: '2026-11-24', in_days: 0, cov: 0, non: 0, special: 0, codes: ['M54.5'], surgery: false, surgery_names: [], targeted: false, severe: false, note: '' }] };
   // 체험 모드: 데이터가 실제 서버로 가는 일이 없도록 알림·공유 등 바깥 호출 차단
   window.PF_DEMO = true;
   const _fetch = window.fetch.bind(window);
