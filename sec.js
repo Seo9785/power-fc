@@ -661,8 +661,8 @@ window.SEC = (function(){
      · FC는 넣기만 하고 다시 보지 않음. 화면에는 기본으로 가리고 '보기'를 눌러야 잠깐 보임
      · 인증번호는 10분 지나면 안 보이고 서버에서 지움. 알림 문구에는 번호·고객 정보를 넣지 않음 */
   const RQ_KIND = [['custreg', '고객등록'], ['proposal', '가입제안서'], ['application', '청약서'], ['claim', '청구'], ['etc', '기타']];
-  const RQ_ST = { new: ['접수', 't-warn'], doing: ['진행 중', 't-sub'], done: ['완료', 't-ok'], hold: ['보류', 't-bad'], cancel: ['취소', 't-sub'] };
-  const RQ_TO = { doing: '진행 중으로', done: '완료로', hold: '보류로' };
+  const RQ_ST = { new: ['접수', 't-warn'], doing: ['진행 중', 't-sub'], done: ['완료', 't-ok'], hold: ['보완', 't-bad'], cancel: ['취소', 't-sub'] };
+  const RQ_TO = { doing: '진행 중으로', done: '완료로', hold: '보완으로' };
   const RQ_PII = [['rrn', '주민번호', '000000-0000000'], ['phone', '연락처', '010-0000-0000'], ['address', '주소', ''], ['job', '직업', '']];
   const kindL = (k) => (RQ_KIND.find(x => x[0] === k) || [, '요청'])[1];
   const insNames = () => [...new Set((window.INSURERS || []).map(x => x[1]))];
@@ -800,7 +800,7 @@ window.SEC = (function(){
             ${r.memo ? `<div class="t2" style="color:var(--ink)">${esc(r.memo)}</div>` : ''}${r.reply ? `<div class="t2">답: ${esc(r.reply)}</div>` : ''}
             <div data-rp="${r.id}"></div>
             <div class="sec-btns">${hasP.has(r.id) ? `<button class="btn small ghost" data-rpi="${r.id}">고객 정보 보기</button>` : ''}${r.insurer ? `<button class="btn small ghost" data-rcr="${r.id}">${esc(r.insurer)} 로그인</button>` : ''}
-              ${['new', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="doing" data-id="${r.id}">진행 중으로</button>` : ''}${['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="done" data-id="${r.id}">완료</button><button class="btn small ghost" data-rs="hold" data-id="${r.id}">보류</button>` : ''}</div></div></div>`; }).join('') || '<div class="empty">없어요.</div>'}
+              ${['new', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="doing" data-id="${r.id}">진행 중으로</button>` : ''}${['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="done" data-id="${r.id}">완료</button><button class="btn small ghost" data-rs="hold" data-id="${r.id}">보완 요청</button>` : ''}</div></div></div>`; }).join('') || '<div class="empty">없어요.</div>'}
         <div class="foot">고객 정보는 완료·취소 7일 뒤 자동으로 지워져요. 열 때마다 기록이 남아요.</div></div>
     </div><div>
       <div class="card"><div class="card-h"><h2>보험사 전산 로그인</h2><span class="sub">FC별 · 암호화</span></div>
@@ -818,7 +818,7 @@ window.SEC = (function(){
       el.querySelector('[data-cp]').onclick = () => copyText(txt); el.querySelector('[data-hide]').onclick = () => { el.innerHTML = ''; }; setTimeout(() => { el.innerHTML = ''; }, 120000); });
     box.querySelectorAll('[data-rcr]').forEach(b => b.onclick = () => { const r = (R || []).find(x => x.id === b.dataset.rcr); S.crM = r.member_id; $('crM').value = r.member_id; credBox($('crBox'), { member: r.member_id, bare: true, add: true }); $('crBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     box.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { const r = (R || []).find(x => x.id === b.dataset.id), st = b.dataset.rs, el = box.querySelector(`[data-rp="${r.id}"]`);
-      el.innerHTML = `<label>FC에게 한마디 (선택)</label><input id="rr-${r.id}" maxlength="500" value="${esc(r.reply || (st === 'done' ? '처리했어요' : st === 'hold' ? '확인이 필요해요: ' : ''))}" /><button class="btn small" id="rg-${r.id}">${RQ_TO[st]} 바꾸고 알림</button>`;
+      el.innerHTML = `<label>FC에게 한마디 (선택)</label><input id="rr-${r.id}" maxlength="500" value="${esc(r.reply || (st === 'done' ? '처리했어요' : st === 'hold' ? '보완해 주세요: ' : ''))}" /><button class="btn small" id="rg-${r.id}">${RQ_TO[st]} 바꾸고 알림</button>`;
       $('rg-' + r.id).onclick = async () => { const reply = $('rr-' + r.id).value.trim() || null;
         const { error } = await sb.from('sec_requests').update({ status: st, reply, handled_by: S.me.id }).eq('id', r.id); if (error) return toast(error.message);
         await push({ key: `rq:${r.id}:${st}`, kind: 'req', msgs: [{ ids: [r.member_id], title: `${kindL(r.kind)} ${RQ_ST[st][0]} · ${r.customer || ''}`.trim(), body: reply || `요청하신 ${kindL(r.kind)} 건이 ${RQ_ST[st][0]} 상태예요.`, url: '?tab=tools' }] });
