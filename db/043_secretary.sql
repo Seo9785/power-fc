@@ -353,7 +353,7 @@ select cron.schedule('pf_purge_request_pii', '40 18 * * *', $$select app.purge_r
 -- ---------------------------------------------------------------- 6) FC별 보험사 전산 로그인 보관 + 인증번호 전달 (서정원 결정 2026-12-04)
 --  카톡 평문 대신 앱 안에서. 원칙: 꼭 필요한 것만, 서버에서 암호화, 볼 수 있는 사람 최소, 열람 기록, 쓰임 끝나면 삭제
 --  · 아이디·비밀번호는 한 덩어리로 암호화(2-1의 키). 표는 앱에서 직접 못 읽고 함수로만
---  · FC 본인: 가입 신청 직후(승인 전)부터 넣기·고치기·지우기만 (다시 보기 없음). 비서·운영자(서정원): 열람(기록 남음), 주기 변경 후 새 비번 저장
+--  · FC 본인: 가입 신청 직후(승인 전)부터 넣기·고치기·지우기·자기 것 보기. 비서·운영자(서정원): 전체 열람. 열 때마다 기록. 비서가 주기 변경 후 새 비번 저장
 --  · 퇴사(left_at)·비활성 처리되면 그 사람 로그인 정보·인증번호 바로 삭제
 --  · 인증번호: FC → 비서, 10분 지나면 안 보이고 5분마다 지움. 비서가 열면 기록
 --  · 고등 순서(서정원 2026-12-04): FC가 고객 동의 받고 정보와 함께 고등 요청 → 비서가 FC 아이디로 보험사 전산 로그인, 인증번호 발송
@@ -406,13 +406,14 @@ begin
   values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'insurer_logins', rid, 'write');
   return rid;
 end $$;
--- 열어 보기: 비서·운영자만, 기록
+-- 열어 보기: FC 본인(자기 것) · 비서 · 운영자, 기록 (서정원 2026-12-04: 본인 것은 계속 볼 수 있게)
 create or replace function public.cred_get(p_id uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare e bytea;
 begin
-  if not (app.is_secretary() or app.is_owner()) then raise exception '비서만 열 수 있어요'; end if;
-  select enc into e from public.insurer_logins where id = p_id;
+  select enc into e from public.insurer_logins
+   where id = p_id and ((member_id = auth.uid() and app.is_self_alive()) or app.is_secretary() or app.is_owner());
+  if e is null and not (app.is_secretary() or app.is_owner()) then raise exception '본인이나 비서만 열 수 있어요'; end if;
   if e is null then return null; end if;
   insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
   values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'insurer_logins', p_id, 'read');
