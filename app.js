@@ -320,7 +320,7 @@ function menuItems(){
   const out = [
     T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
     T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
-    T('tools', '업무', [['비서에게 요청', null, null, '#secReqBox'], ['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['보험사 자료실', null, null, '#insDocBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
+    T('tools', '업무', [['비서에게 요청', null, null, '#secReqBox'], ['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['보험사 자료실', null, null, '#insDocBox'], ['고지사항 분석', null, null, '#healthBox'], ['예상 보험금', null, null, '#estBox'], ['보험금 청구서', null, null, '#claimBox']]),
     T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
   if (isChongmu()) return [T('ws', '총무 업무', WS_SECS.map(([k, l]) => [l, 'wsSec', k])), T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3')]), workT, T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null], ['설정 안내', null, null, '#setupCard']])];
@@ -2168,7 +2168,7 @@ function viewTools(){
     .filter(x => (S.insKind === 'all' || x[0] === S.insKind) && (!S.insQ || x[1].toLowerCase().includes(S.insQ.toLowerCase())));
   const TG = [['요청 · 안내', [['비서에게 요청', '#secReqBox'], ['주간 정보전달', '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', '#rcToolBox']] : [])]],
     ['고객 상담', [['보장분석', '#bojangBox'], ['고지사항 분석', '#healthBox'], ['메리츠 동의서', '#mzcBox'], ['자동차 다이렉트', '#carBox'], ['소득 시뮬레이터', '#simBox']]],
-    ['전산 · 서류', [['보험사 전산', '#insQ'], ['보험사 자료실', '#insDocBox'], ['보험금 청구서', '#claimBox']]]];
+    ['전산 · 서류', [['보험사 전산', '#insQ'], ['보험사 자료실', '#insDocBox'], ['예상 보험금', '#estBox'], ['보험금 청구서', '#claimBox']]]];
   const map = `<div class="card tl-map" data-nofold><div class="card-h"><h2>업무 바로가기</h2></div>${TG.map(([h, L]) => `<div class="tl-g"><div class="tl-gh">${h}</div><div class="tl-row">${L.map(([l, sel]) => `<button class="tl-b" type="button" data-tl="${sel}">${l}</button>`).join('')}</div></div>`).join('')}</div>`;
   v.innerHTML = `${map}<div id="secReqBox"></div><div id="infoBox"></div>${isManager() ? '<div id="rcToolBox"></div>' : ''}<div class="card" id="simBox"><div class="row-b"><div><b>예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
@@ -2180,10 +2180,11 @@ function viewTools(){
     <div id="bojangBox"></div>
     <div id="insDocBox"></div>
     <div id="healthBox"></div>
+    <div id="estBox"></div>
     <div id="claimBox"></div>
     <div class="card muted">보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>`;
   SEC.reqBox($('secReqBox')).catch(() => {});   // 비서에게 요청 (고등·가입제안서·청약서·청구 등)
-  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); window.renderMzc?.(); renderBojang(); renderInsDocs($('insDocBox'), false).catch(() => {}); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
+  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderEstBox(); renderClaims(); window.renderMzc?.(); renderBojang(); renderInsDocs($('insDocBox'), false).catch(() => {}); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
   v.querySelectorAll('[data-tl]').forEach(b => b.onclick = () => { const el = v.querySelector(b.dataset.tl); if (!el) return; const c = el.closest('.card') || el.querySelector('.card') || el;
@@ -2280,7 +2281,8 @@ function renderHealth(res){
         const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
         const canvases = [];
         if (isImg) {
-          const bm = await createImageBitmap(f); const sc = Math.min(1, 1600 / bm.width); const c = mk(Math.round(bm.width * sc), Math.round(bm.height * sc));
+          let bm; try { bm = await createImageBitmap(f); } catch (_) { throw new Error('사진을 열지 못했어요 (' + (f.name || '파일') + ')'); }
+  const sc = Math.min(1, 1600 / bm.width); const c = mk(Math.round(bm.width * sc), Math.round(bm.height * sc));
           c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); canvases.push(c);
         } else {
           const doc = await pdfjsLib.getDocument({ data: buf.slice(0), password: pw || undefined }).promise;
@@ -3136,7 +3138,7 @@ async function renderClaims(){
   claimForm();
 }
 /* 보험금 청구서 만들기 — 입력값은 이 화면에서만 쓰고 어디에도 저장하지 않음 (PDF로 내려받기만) */
-function claimForm(){
+function claimForm(pre){
   const box = $('claimBox');
   const ins = [...new Set([...Object.keys(window.CLAIM_FORMS || {}), ...(window.INSURERS || []).map(x => x[1]), ...Object.keys(S.claimFax || {})])];
   const f = (k, l, ph = '', extra = '') => `<div><label>${l}</label><input id="pf_${k}" placeholder="${ph}" autocomplete="off" ${extra} /></div>`;
@@ -3210,8 +3212,191 @@ function claimForm(){
   };
   $('clIns').oninput = drawIns; $('clSame').onchange = drawSame; $('clAuto').onchange = drawAuto; drawSame(); drawIns(); drawDocs();
   box.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => { const t = b.dataset.ct; types = types.includes(t) ? types.filter(x => x !== t) : [...types, t]; b.classList.toggle('done'); drawDocs(); });
+  if (pre){   // 예상 보험금에서 넘어옴: 보험사·진료일·청구 유형·병원만 채움 (고객 신원 정보는 넘기지 않음)
+    if (pre.insurer) $('clIns').value = pre.insurer; if (pre.date) $('clDate').value = pre.date; if (pre.hospital && $('pf_hospital')) $('pf_hospital').value = pre.hospital;
+    box.querySelectorAll('[data-ct]').forEach(b => { if ((pre.types || []).includes(b.dataset.ct)) b.click(); }); drawIns();
+    const c = box.querySelector('.card'); if (c) scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); toast('예상 보험금 내용으로 보험사·진료일·청구 유형을 채웠어요');
+  }
   $('clFax').onclick = () => faxCover(rOf(collect()));
   $('clClear').onclick = () => claimForm();
+}
+/* ---------------- 병원서류로 예상 보험금 ----------------
+   · 고객이 보낸 병원서류(영수증·세부내역서·진단서 등)를 올리면 AI가 진료비·질병코드만 읽고(daily-notify claim_read), 계산은 이 폰에서
+   · 이 폰에 보장분석이 있는 고객이면 실손 + 정액 담보(암·뇌·심·수술·입원)까지, 없으면 실손 세대만 골라 실손 계산기로
+   · 서류·읽은 값·결과는 어디에도 저장하지 않음 (화면을 닫으면 지워짐). 예상일 뿐, 실제 지급은 보험사 심사 */
+function renderEstBox(){
+  const box = $('estBox'); if (!box) return;
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>병원서류로 예상 보험금</h2><span class="sub">저장 안 함</span></div>
+    <div class="muted" style="font-size:12.5px;line-height:1.6">고객이 보낸 영수증·진단서 사진을 올리면 진료비와 질병코드를 읽어서, 실손과 보장분석에 있는 담보로 받을 수 있는 금액을 미리 계산해요. 보장분석이 없으면 실손 세대만 골라 계산해요.</div>
+    <button class="btn block" id="estOpen" style="margin-top:10px">병원서류 올리기</button></div>`;
+  $('estOpen').onclick = () => estOpen();
+}
+function estOpen(cuId){
+  S.est = { cu: cuId || null, gen: '4세대', start: '', bills: [], ctx: { codes: [], surgery: false, surgeryName: '', inDays: 0, targeted: false, firstDx: true }, docs: [], busy: '', err: '' };
+  let d = $('estSheet'); if (!d){ d = document.createElement('div'); d.id = 'estSheet'; d.className = 'mzc-sheet'; document.body.appendChild(d); document.body.style.overflow = 'hidden'; }
+  estDraw();
+}
+function estClose(){ S.est = null; $('estSheet')?.remove(); document.body.style.overflow = ''; }
+const estCus = () => { const today = iso(new Date()); return bjLoad().list.filter(c => (c.contracts || []).some(k => k.side === 'old')).map(c => ({ ...c, live: !!(c.mzUntil && c.mzUntil >= today) })); };
+const estCu = () => S.est && S.est.cu ? estCus().find(c => c.id === S.est.cu) || null : null;
+function estDraw(){
+  const d = $('estSheet'), E = S.est; if (!d || !E) return;
+  const CE = window.CLAIMEST, cus = estCus(), cu = estCu();
+  const olds = cu ? cu.contracts.filter(k => k.side === 'old') : [];
+  const sil = cu ? CE.fixedPays({}, olds, BOJANG).silbi : [];
+  const gens = cu ? sil.map(s => s.gen) : [E.gen];
+  const g3 = gens.some(g => g === '3세대'), g5 = gens.some(g => g === '5세대');
+  const opt = (L, v) => L.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+  const bill = (b, i) => `<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px">
+      <div class="grid2" style="gap:6px"><div><label style="margin-top:0">구분</label><select data-eb="${i}" data-k="kind">${opt(CE.KINDS, b.kind)}</select></div>
+        <div><label style="margin-top:0">병원 종류</label><select data-eb="${i}" data-k="place">${opt(CE.PLACES, b.place || 'clinic')}</select></div>
+        <div><label>진료일</label><input type="date" data-eb="${i}" data-k="date" value="${esc(b.date || '')}" /></div>
+        <div><label>급여 본인부담 (원)</label><input inputmode="numeric" data-eb="${i}" data-k="cov" value="${b.cov ? won(b.cov) : ''}" placeholder="0" /></div>
+        <div><label>비급여 (원)</label><input inputmode="numeric" data-eb="${i}" data-k="non" value="${b.non ? won(b.non) : ''}" placeholder="0" /></div>
+        ${g3 ? `<div><label>그중 도수·주사·MRI</label><input inputmode="numeric" data-eb="${i}" data-k="special" value="${b.special ? won(b.special) : ''}" placeholder="0" /></div>` : ''}</div>
+      <div class="row-b" style="margin-top:8px"><span class="muted" style="font-size:12px">${esc(b.from || '직접 입력')}</span>
+        <span style="display:flex;gap:10px;align-items:center">${g5 ? `<label style="margin:0;display:flex;gap:5px;align-items:center;font-weight:500;font-size:12.5px"><input type="checkbox" style="width:auto" data-eb="${i}" data-k="severe" ${b.severe ? 'checked' : ''}/> 중증(산정특례)</label>` : ''}<button class="btn small ghost" data-ebx="${i}">빼기</button></span></div></div>`;
+  const C = E.ctx;
+  d.innerHTML = `<div class="mzc-top"><button class="mzc-back" id="estX" data-close>이전</button><b>예상 보험금</b></div>
+    <div class="mzc-body">
+      <div class="muted" style="font-size:12px;margin:0 2px 10px;line-height:1.6">서류 사진은 글자 읽기에만 한 번 쓰고 <b style="color:var(--text)">어디에도 저장하지 않아요</b>. 이 화면을 닫으면 읽은 내용과 계산 결과도 지워져요.</div>
+      <div class="card"><b style="font-size:14px">1. 누구 서류인가요</b>
+        <select id="estCu" style="margin-top:8px"><option value="">보장분석 없이 실손만 계산</option>${cus.map(c => `<option value="${esc(c.id)}" ${c.id === E.cu ? 'selected' : ''}>${esc(c.name)} · 보장분석 ${c.contracts.filter(k => k.side === 'old').length}건${c.live ? '' : ' (동의 끝남)'}</option>`).join('')}</select>
+        ${cu ? `<div class="muted" style="font-size:12px;margin-top:6px">${sil.length ? '실손: ' + sil.map(s => `${esc(s.ins)} ${esc(s.gen || '세대 모름')}`).join(', ') : '<b style="color:var(--bad)">보장분석에 실손이 없어요</b>'} · 이 폰에 저장된 보장분석으로 계산해요</div>`
+          : `<label>실손 세대</label><div class="seg" style="margin-top:0">${CE.GENS.map(g => `<button data-egen="${g}" class="${E.gen === g ? 'on' : ''}">${g.replace('세대', '')}세대</button>`).join('')}</div>
+            <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label>실손 가입일 (모르면 비워 두세요)</label><input type="date" id="estStart" value="${esc(E.start)}" /></div></div>
+            <div class="muted" style="font-size:11.5px;margin-top:4px">가입일을 넣으면 세대를 자동으로 골라요. ${esc((CE.ruleFor(E.gen, E.start) || {}).label || '')}</div>`}
+      </div>
+      <div class="card"><b style="font-size:14px">2. 병원서류 올리기</b>
+        <div class="muted" style="font-size:12px;margin-top:4px">진료비 영수증, 세부내역서, 약제비 영수증, 진단서·수술확인서를 같이 올리면 더 정확해요. 사진·PDF 여러 장 돼요.</div>
+        <input type="file" id="estFile" accept="image/*,application/pdf" multiple style="display:none" />
+        <button class="btn block" id="estPick" style="margin-top:10px"${E.busy ? ' disabled' : ''}>${E.busy ? esc(E.busy) : '사진 찍기 · 파일 고르기'}</button>
+        ${E.err ? `<div style="color:var(--bad);font-size:12.5px;font-weight:600;margin-top:8px">${esc(E.err)}</div>` : ''}
+        ${E.docs.length ? `<div style="margin-top:10px">${E.docs.map(x => `<div class="row-b" style="padding:7px 0;border-top:1px solid var(--line2);font-size:13px"><span><b>${esc(CE.DOC_L[x.type] || '서류')}</b> <span class="muted">${esc(x.hospital || '')}</span></span><span class="muted" style="font-size:12px">${esc((x.date || '').slice(5).replace('-', '.'))}</span></div>${x.note ? `<div class="muted" style="font-size:11.5px;margin:-2px 0 4px">확인: ${esc(x.note)}</div>` : ''}`).join('')}</div>` : ''}
+      </div>
+      <div class="card"><div class="row-b"><b style="font-size:14px">3. 진료비 확인</b><button class="btn small ghost" id="estAdd">직접 추가</button></div>
+        <div class="muted" style="font-size:12px;margin:4px 0 8px">읽은 숫자가 영수증과 맞는지 한 번 봐 주세요. 급여 본인부담 = 본인부담금 + 전액본인부담 (공단부담금은 빼요).</div>
+        ${E.bills.map(bill).join('') || '<div class="muted" style="font-size:12.5px">서류를 올리거나 직접 추가해 주세요.</div>'}</div>
+      <div class="card"><b style="font-size:14px">4. 진단 · 수술</b>
+        <div class="grid2" style="gap:6px"><div><label>질병코드 (쉼표로)</label><input id="estCodes" value="${esc(C.codes.join(', '))}" placeholder="예: C50.9, K35.8" autocomplete="off" /></div>
+          <div><label>입원 일수</label><input id="estDays" inputmode="numeric" value="${C.inDays || ''}" placeholder="0" /></div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px">
+          <label style="margin:0;display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" id="estSurg" style="width:auto" ${C.surgery ? 'checked' : ''}/> 수술 받음</label>
+          <label style="margin:0;display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" id="estFirst" style="width:auto" ${C.firstDx ? 'checked' : ''}/> 처음 진단</label>
+          <label style="margin:0;display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" id="estTgt" style="width:auto" ${C.targeted ? 'checked' : ''}/> 표적항암</label></div>
+        <div id="estSurgN" class="${C.surgery ? '' : 'hidden'}"><label>수술명</label><input id="estSurgName" value="${esc(C.surgeryName)}" autocomplete="off" /></div></div>
+      <div id="estOut"></div>
+      <div class="mzc-copy">© 2026 서정원. All rights reserved.</div></div>`;
+  $('estX').onclick = estClose;
+  $('estCu').onchange = (e) => { E.cu = e.target.value || null; estDraw(); };
+  d.querySelectorAll('[data-egen]').forEach(b => b.onclick = () => { E.gen = b.dataset.egen; E.start = ''; estDraw(); });
+  const st = $('estStart'); if (st) st.onchange = () => { E.start = st.value; const g = CE.genOf(st.value); if (g) E.gen = g; estDraw(); };
+  $('estPick').onclick = () => $('estFile').click();
+  $('estFile').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) estRead(fs); };
+  $('estAdd').onclick = () => { E.bills.push({ kind: 'out', place: 'clinic', date: '', cov: 0, non: 0, special: 0, severe: false, from: '직접 입력' }); estDraw(); };
+  d.querySelectorAll('[data-ebx]').forEach(b => b.onclick = () => { E.bills.splice(+b.dataset.ebx, 1); estDraw(); });
+  d.querySelectorAll('[data-eb]').forEach(el => { const i = +el.dataset.eb, k = el.dataset.k;
+    const set = () => { const b = E.bills[i]; if (!b) return;
+      if (el.type === 'checkbox') b[k] = el.checked; else if (['cov', 'non', 'special'].includes(k)) b[k] = Number(el.value.replace(/[^\d]/g, '')) || 0; else b[k] = el.value;
+      if (k === 'kind' && el.value === 'rx'){ b.place = 'pharmacy'; return estDraw(); } estCalc(); };
+    el.oninput = set; el.onchange = set;
+    if (['cov', 'non', 'special'].includes(k)) el.onblur = () => { const v = E.bills[i]?.[k]; el.value = v ? won(v) : ''; }; });
+  $('estCodes').oninput = (e) => { C.codes = e.target.value.split(/[,\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean); estCalc(); };
+  $('estDays').oninput = (e) => { C.inDays = Number(e.target.value.replace(/[^\d]/g, '')) || 0; estCalc(); };
+  $('estSurg').onchange = (e) => { C.surgery = e.target.checked; $('estSurgN').classList.toggle('hidden', !C.surgery); estCalc(); };
+  $('estFirst').onchange = (e) => { C.firstDx = e.target.checked; estCalc(); };
+  $('estTgt').onchange = (e) => { C.targeted = e.target.checked; estCalc(); };
+  $('estSurgName').oninput = (e) => { C.surgeryName = e.target.value; };
+  estCalc();
+}
+function estResult(){
+  const E = S.est, CE = window.CLAIMEST, cu = estCu();
+  const olds = cu ? cu.contracts.filter(k => k.side === 'old') : [];
+  const f = cu ? CE.fixedPays(E.ctx, olds, BOJANG) : { items: [], silbi: [], more: [] };
+  const sils = cu ? f.silbi.map(s => ({ ...s, r: s.gen ? CE.silson(s.gen, E.bills, s.start) : null })) : [{ ins: '', product: '실손', gen: E.gen, start: E.start, r: CE.silson(E.gen, E.bills, E.start) }];
+  const silPay = E.bills.length ? Math.max(0, ...sils.map(s => s.r ? s.r.pay : 0)) : 0;
+  const min = silPay + f.items.reduce((t, i) => t + i.min, 0), max = silPay + f.items.reduce((t, i) => t + i.max, 0);
+  const claimIns = [...new Set([...sils.filter(s => s.ins && s.r && s.r.pay).map(s => s.ins), ...f.items.map(i => i.ins)].filter(Boolean))];
+  return { cu, f, sils, silson: silPay, fixed: f.items, min, max, claimIns };
+}
+function estCalc(){
+  const o = $('estOut'), E = S.est; if (!o || !E) return;
+  const R = estResult(), CE = window.CLAIMEST;
+  if (!R.claimIns.includes(E.claimIns)) E.claimIns = R.claimIns[0] || '';
+  if (!E.bills.length && !R.fixed.length){ o.innerHTML = ''; return; }
+  const amt = (a, b) => a === b ? won(a) + '원' : `${won(a)} ~ ${won(b)}원`;
+  const silHtml = (s) => !s.r ? `<div class="muted" style="font-size:12.5px">${esc(s.ins)} 실손: 세대를 몰라서 계산하지 못했어요</div>` : `
+    <div style="margin-bottom:10px"><div class="row-b"><b style="font-size:13.5px">${esc(s.ins ? s.ins + ' ' : '')}실손 ${esc(s.r.rule.label)}</b><b style="font-variant-numeric:tabular-nums;white-space:nowrap">${won(s.r.pay)}원</b></div>
+      ${s.r.lines.map(l => `<div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:5px 0;border-top:1px solid var(--line2)"><div><div>${esc(l.label)}</div><div class="muted" style="font-size:11.5px">낸 돈 ${won(l.base)}원 · ${esc(l.why)}</div></div><span style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(l.pay)}원</span></div>`).join('')}
+      <div class="muted" style="font-size:11.5px;margin-top:4px">${esc(s.r.rule.note)}</div></div>`;
+  const checks = [...R.f.more];
+  if (R.sils.length > 1) checks.unshift('실손이 여러 개면 보험사끼리 나눠서 주고, 합계는 가장 많이 나오는 실손 한 개 금액과 같아요 (중복 보상 안 됨).');
+  if (R.cu && !R.f.silbi.length) checks.unshift('보장분석에 실손 계약이 없어서 실손은 계산하지 않았어요.');
+  o.innerHTML = `<div class="card" style="border:2px solid var(--accent)">
+      <div class="muted" style="font-size:12px">예상 보험금 (예상일 뿐, 실제 지급액은 보험사 심사로 정해져요)</div>
+      <div style="font-size:26px;font-weight:800;margin:4px 0 10px;font-variant-numeric:tabular-nums">약 ${amt(R.min, R.max)}</div>
+      ${E.bills.length ? `<div style="font-weight:700;font-size:14px;margin:6px 0 8px">실손</div>${R.sils.map(silHtml).join('')}` : ''}
+      ${R.fixed.length ? `<div style="font-weight:700;font-size:14px;margin:10px 0 6px">보장분석 정액 담보</div>${R.fixed.map(i => `<div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:6px 0;border-top:1px solid var(--line2)"><div><div><b>${esc(i.label)}</b> <span class="muted">${esc(i.ins)} ${esc(i.product)}</span>${i.check ? ' <span class="tag t-sub">확인 필요</span>' : ''}</div><div class="muted" style="font-size:11.5px">${esc(i.why)}</div></div><span style="white-space:nowrap;font-variant-numeric:tabular-nums">${amt(i.min, i.max)}</span></div>`).join('')}` : ''}
+      ${checks.length ? `<div style="background:var(--soft);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12px;line-height:1.6">${checks.map(c => '· ' + esc(c)).join('<br>')}</div>` : ''}
+      <div class="muted" style="font-size:11.5px;margin-top:12px">청구서는 보험사마다 한 장씩이에요. ${R.claimIns.length > 1 ? esc(R.claimIns.join(', ')) + ' 중 청구할 곳을 고르세요. ' : ''}청구서 화면에서 고객 서명까지 바로 받을 수 있어요.</div>
+      ${R.claimIns.length > 1 ? `<div class="seg" style="margin-top:8px">${R.claimIns.map(n => `<button data-eins="${esc(n)}" class="${n === E.claimIns ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : ''}
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" id="estShare" style="flex:1">안내 문구 복사</button><button class="btn" id="estClaim" style="flex:1">청구서 만들기</button></div>
+</div>`;
+  o.querySelectorAll('[data-eins]').forEach(b => b.onclick = () => { E.claimIns = b.dataset.eins; estCalc(); });
+  $('estShare').onclick = () => copyText(CE.shareText(R), '안내 문구를 복사했어요 (병명·이름은 넣지 않았어요)');
+  $('estClaim').onclick = () => {
+    const types = []; const B = E.bills; const ins = E.claimIns || R.claimIns[0] || '';
+    const silHere = !R.cu || R.sils.some(s => s.ins === ins && s.r && s.r.pay), fx = R.fixed.filter(i => !ins || i.ins === ins);
+    if (silHere){ if (B.some(b => b.kind === 'in')) types.push('실손(입원)'); if (B.some(b => b.kind === 'out')) types.push('실손(통원)'); if (B.some(b => b.kind === 'rx')) types.push('실손(약제)'); }
+    if (fx.some(i => /진단비/.test(i.label))) types.push('진단'); if (fx.some(i => /수술/.test(i.label))) types.push('수술'); if (fx.some(i => /일당/.test(i.label))) types.push('입원일당');
+    if (E.ctx.codes.some(c => /^[ST]\d/.test(c))) types.push('골절·상해');
+    const pre = { insurer: ins, date: (B.map(b => b.date).filter(Boolean).sort()[0]) || '', types, hospital: (E.docs.find(x => x.hospital) || {}).hospital || '' };
+    estClose(); menuGo({ tab: 'tools' }, ['보험금 청구서', null, null, '#claimBox']);
+    const t0 = Date.now(); const fill = () => { if ($('clIns')) claimForm(pre); else if (Date.now() - t0 < 4000) setTimeout(fill, 150); }; setTimeout(fill, 200);
+  };
+}
+/* 서류 → AI 읽기. 사진은 폰에서 줄여서(긴 쪽 1800px, 사진 정보 지움) 보냄 */
+async function estPrep(f){
+  if (f.type === 'application/pdf'){ if (f.size > 8e6) throw new Error('PDF가 너무 커요 (8MB까지)'); const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return { mime: f.type, data: btoa(s) }; }
+  if (!/^image\//.test(f.type)) throw new Error('사진이나 PDF만 올릴 수 있어요');
+  const bm = await createImageBitmap(f); const sc = Math.min(1, 1800 / Math.max(bm.width, bm.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bm.width * sc); c.height = Math.round(bm.height * sc);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bm, 0, 0, c.width, c.height); bm.close?.();
+  return { mime: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1] };
+}
+async function estRead(files){
+  const E = S.est; if (!E || E.busy) return;
+  E.err = ''; E.busy = `서류 ${files.length}장 읽는 중… (10~30초)`; estDraw();
+  let res;
+  try {
+    const payload = []; for (const f of files.slice(0, 8)) payload.push(await estPrep(f));
+    res = await estAi(payload);
+  } catch (e) { res = { error: e.message || String(e) }; }
+  if (S.est !== E) return;
+  E.busy = '';
+  if (res.error){ E.err = res.error + ' — 아래 3번에서 직접 넣어도 계산돼요'; return estDraw(); }
+  const CE = window.CLAIMEST, C = E.ctx;
+  for (const x of res.docs || []){
+    E.docs.push({ type: x.type, hospital: x.hospital, date: x.date, note: x.note });
+    if (['bill', 'rx'].includes(x.type) && (x.cov || x.non)){
+      const kind = x.type === 'rx' ? 'rx' : (x.kind === 'in' ? 'in' : 'out');
+      E.bills.push({ kind, place: kind === 'rx' ? 'pharmacy' : (x.place && x.place !== 'pharmacy' ? x.place : 'clinic'), date: x.date || '', cov: x.cov || 0, non: x.non || 0, special: 0, severe: !!x.severe, from: `${CE.DOC_L[x.type]} · ${x.hospital || ''}` });
+    }
+    if (x.special){ const b = E.bills.filter(b => b.kind !== 'rx' && (!x.date || b.date === x.date)).pop(); if (b) b.special = Math.min(x.special, b.non); }
+    (x.codes || []).forEach(c => { c = String(c).toUpperCase().trim(); if (/^[A-Z]\d{2}/.test(c) && !C.codes.includes(c)) C.codes.push(c); });
+    if (x.surgery){ C.surgery = true; if ((x.surgery_names || []).length && !C.surgeryName) C.surgeryName = x.surgery_names.join(', '); }
+    if (x.in_days > C.inDays) C.inDays = x.in_days;
+    if (x.targeted) C.targeted = true;
+    if (x.severe) E.bills.forEach(b => { b.severe = true; });
+  }
+  if (!(res.docs || []).length) E.err = '서류에서 읽을 내용을 찾지 못했어요. 반듯하게 다시 찍거나 직접 넣어 주세요';
+  estDraw();
+}
+async function estAi(files){
+  if (window.PF_DEMO){ await new Promise(r => setTimeout(r, 900)); return window.EST_DEMO || { docs: [] }; }
+  const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return { error: '다시 로그인해 주세요' };
+  return fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'claim_read', files }) })
+    .then(r => r.json()).catch(e => ({ error: '연결 실패: ' + e.message }));
 }
 function faxCover(r){
   const info = (window.INSURERS || []).find(x => x[1] === r.insurer);
@@ -3690,6 +3875,7 @@ function pcovDraw(){
         : `<div class="card" style="font-size:13px">메리츠 보장분석에서 이 계약을 찾지 못했어요 (보험사·계약일이 다르게 나와요). 아래 전체 계약에서 확인해 주세요.</div>`}
       <details${me && !P.all ? '' : ' open'} id="pcovAll" style="margin-top:12px"><summary style="font-weight:700;font-size:14px;cursor:pointer">${me ? '이 고객의 다른 계약' : '이 고객의 전체 계약'} ${rest.length}건</summary><div style="margin-top:8px">${rest.map(c => pcovCovHtml(c)).join('') || '<div class="muted">없어요</div>'}</div></details>
       <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="pcovAgain" style="flex:1">다시 불러오기</button><button class="btn" id="pcovBj" style="flex:1">보장분석에서 열기</button></div>
+      <button class="btn ghost block" id="pcovEst" style="margin-top:8px">병원서류로 예상 보험금 계산</button>
       ${copy}</div>`;
   } else {
     const st = P.req ? ((S.bjMzSt || {})[P.req.id] || {}) : {};
@@ -3712,6 +3898,7 @@ function pcovDraw(){
   d.querySelectorAll('[data-pcovw]').forEach(b => b.onclick = () => { P.name = b.dataset.pcovw === 'i' ? r.insured_name : r.contractor_name; P.req = null; pcovDraw(); });
   const all = $('pcovAll'); if (all) all.ontoggle = () => { P.all = all.open; };
   const again = $('pcovAgain'); if (again) again.onclick = () => { const c = pcovFind(P.name); if (c){ c.mzUntil = ''; bjSave(); } P.birth = c?.birth6 || ''; P.req = null; pcovDraw(); };
+  const pe = $('pcovEst'); if (pe) pe.onclick = () => { const id = cu.id; pcovClose(); estOpen(id); };
   const bj = $('pcovBj'); if (bj) bj.onclick = () => { const B = bjLoad(); B.cur = cu.id; B.tab = 'diag'; B.open = null; pcovClose(); menuGo({ tab: 'tools' }, ['보장분석', null, null, '#bojangBox']); };
   const mz = $('pcovMzc'); if (mz) mz.onclick = () => { pcovClose(); menuGo({ tab: 'tools' }, ['메리츠 동의서', null, null, '#mzcBox']); setTimeout(() => window.mzcOpen?.(), 400); };
   const bi = $('pcovBirth'); if (bi) bi.oninput = () => { P.birth = bi.value.replace(/\D/g, ''); };
