@@ -73,6 +73,22 @@ def _norm(s):
     return re.sub(r"\s", "", s or "")
 
 
+def _visible_only(M):
+    """동의 창 출력 탭 칸(…tabpage3_content_body_…)은 보이는 것만 찾게 한다.
+    앞 건(두 장 만들 때 첫 장 포함)이 닫힌 뒤 숨은 칸이 DOM에 남아 .first 가 숨은 칸을 잡으면
+    finish_row 클릭이 30초 시간초과가 난다 (2026-12-04 09:48 실측)."""
+    if getattr(M.find, "_pf_visible", False):
+        return
+    orig = M.find
+
+    def find(page, css):
+        if "tabpage3_content_body_" in css and ":visible" not in css:
+            css = ", ".join(c.strip() + ":visible" for c in css.split(","))
+        return orig(page, css)
+    find._pf_visible = True
+    M.find = find
+
+
 def meritz_pdf(name, rrn, fc_code, fc_name=""):
     """메리츠에서 동의서를 만들어 원본 PDF bytes 를 돌려준다 (덮기 전)."""
     d = _mz_dir()
@@ -80,6 +96,7 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
     from playwright.sync_api import sync_playwright
     import mz_consent as M
     from mz_common import port_open, MATRIX_PORT
+    _visible_only(M)
     if not port_open(MATRIX_PORT):
         raise RuntimeError("메리츠 로그인 끊김")
     msgs = []
