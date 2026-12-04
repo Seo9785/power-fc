@@ -115,6 +115,14 @@
       { id: 'demo-q2', member_id: MODE_SEC ? 'demo-m1' : ME, kind: 'proposal', insurer: '현대해상', customer: '이고객', consent: true, memo: '운전자보험 20년납, 벌금 2천', status: 'doing', otp_asked_at: MODE_SEC ? null : new Date(Date.now() - 6e4).toISOString(), reply: '오늘 오후에 보내드릴게요', handled_by: null, done_at: null, created_at: new Date(Date.now() - 3 * 36e5).toISOString(), updated_at: nowIso() },
       { id: 'demo-q3', member_id: 'demo-m3', kind: 'application', insurer: '메리츠화재', customer: '박고객', consent: true, memo: '태아보험 청약서 부탁해요', status: 'done', reply: '청약서 보냈어요', handled_by: null, done_at: nowIso(), created_at: day(-1), updated_at: nowIso() },
     ],
+    sec_request_log: [
+      { request_id: 'demo-q1', event: 'new', actor_name: '김하늘', at: new Date(Date.now() - 25 * 6e4).toISOString() },
+      { request_id: 'demo-q1', event: 'doing', actor_name: '권비서', at: new Date(Date.now() - 4 * 6e4).toISOString() },
+      { request_id: 'demo-q1', event: 'otp_ask', actor_name: '권비서', at: new Date(Date.now() - 3 * 6e4).toISOString() },
+      { request_id: 'demo-q1', event: 'otp_sent', actor_name: '김하늘', at: new Date(Date.now() - 2 * 6e4).toISOString() },
+      { request_id: 'demo-q2', event: 'new', actor_name: MODE_SEC ? '이바다' : '나', at: new Date(Date.now() - 3 * 36e5).toISOString() },
+      { request_id: 'demo-q2', event: 'doing', actor_name: '권비서', note: '오늘 오후에 보내드릴게요', at: new Date(Date.now() - 2 * 36e5).toISOString() },
+    ],
     sec_request_pii: [{ request_id: 'demo-q1', v: { rrn: '800101-1000000', phone: '010-0000-0000', address: '서울시 중구 세종대로 110', company: '가짜상사', job: '사무직', drive: '자가용' } }],
     insurer_logins: MODE_SEC ? [
       { id: 'demo-c1', member_id: 'demo-m0', insurer: 'DB손해보험', v: { login: 'demo_fc01', pw: 'Demo-pass-01' }, pw_changed_at: day(-95), updated_at: day(-95), updated_by: null },
