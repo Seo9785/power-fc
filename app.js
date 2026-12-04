@@ -349,6 +349,8 @@ function menuGo(g, it){
     if (el && (el.offsetHeight || el.tagName === 'INPUT')){ const c = el.closest('.card') || el; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); if (el.tagName === 'INPUT') setTimeout(() => el.focus({ preventScroll: true }), 300); }
     else if (Date.now() - t0 < 5000) setTimeout(seek, 120); }; setTimeout(seek, 60); }
 }
+/* 전체 메뉴 묶음 머리표 아이콘 (아래 탭과 같은 그림) */
+const MENU_IC = { home: 'home', work: 'work', tools: 'tools', rank: 'rank', branch: 'manage', team: 'manage', canp: 'calc', sec: 'work', ws: 'work', sperf: 'rank', office: 'manage', more: 'more' };
 /* opt.drag: 손가락으로 밀어서 여는 중 — 패널 위치를 손가락이 정함 */
 function openMenu(opt = {}){
   if ($('menuWrap')) return null;
@@ -368,9 +370,9 @@ function openMenu(opt = {}){
       <div class="menu-sec menu-fav"><div class="menu-h row-b"><span>즐겨찾기</span><button class="fav-edit" id="favEd">${edit ? '완료' : '편집'}</button></div>
         ${favRows || `<div class="fav-empty">${edit ? '아래 메뉴 옆 <b>담기</b>를 누르면 여기에 모여요.' : '자주 쓰는 메뉴를 골라 두면 여기 맨 위에 떠요.'}${edit ? '' : '<button class="btn small" id="favStart">즐겨찾기 고르기</button>'}</div>`}</div>
       ${edit ? '<div class="fav-guide">담을 메뉴를 고르세요. 고른 순서대로 위에 쌓이고, 위로 버튼으로 순서를 바꿀 수 있어요.</div>' : ''}
-      ${G.map(g => `<div class="menu-sec"><div class="menu-h">${esc(g.label)}</div>${g.items.map((it, i) => { const k = g.tab + '|' + it[0];
+      ${G.map(g => `<div class="menu-sec"><div class="menu-h grp${g.tab === S.tab ? ' cur' : ''}"><span class="mh-ic">${ic(MENU_IC[g.tab] || 'doc', 15)}</span>${esc(g.label)}${g.tab === S.tab ? '<small>지금 보는 탭</small>' : ''}</div><div class="${edit ? '' : 'menu-grid'}">${g.items.map((it, i) => { const k = g.tab + '|' + it[0];
         return edit ? `<div class="menu-it fav-ed${fs.has(k) ? ' in' : ''}"><span>${esc(it[0])}</span><button class="fav-b${fs.has(k) ? ' done' : ''}" data-tg="${esc(k)}">${fs.has(k) ? '담김' : '담기'}</button></div>`
-          : `<button class="menu-it${isOn(g, it) ? ' on' : ''}" data-mt="${g.tab}" data-mi="${i}">${esc(it[0])}</button>`; }).join('')}</div>`).join('')}
+          : `<button class="menu-it${isOn(g, it) ? ' on' : ''}" data-mt="${g.tab}" data-mi="${i}">${esc(it[0])}</button>`; }).join('')}</div></div>`).join('')}
       <div class="menu-sw"><span>화면을 오른쪽으로 밀어서 메뉴 열기</span><button class="fav-b${swipeOn() ? ' done' : ''}" id="swTg">${swipeOn() ? '켜짐' : '꺼짐'}</button></div>
       <div class="menu-copy">© 2026 서정원. All rights reserved.</div>`;
     q('menuX').onclick = () => close();
@@ -439,13 +441,33 @@ function enhanceFolds(root){
     const folded = !!F[key];
     if (!folded && card.offsetHeight < 280) return;   // 짧은 카드는 그대로
     card.dataset.fold = '1';
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'fold-btn'; b.textContent = folded ? '펼치기' : '접기';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'fold-btn'; foldBtnSet(b, !folded);
     if (head.classList.contains('card-h')) head.appendChild(b); else { card.classList.add('fold-abs'); card.appendChild(b); }
     if (folded) card.classList.add('folded');
-    b.onclick = (e) => { e.stopPropagation(); const on = !card.classList.contains('folded'); card.classList.toggle('folded', on); b.textContent = on ? '펼치기' : '접기';
+    b.onclick = (e) => { e.stopPropagation(); const on = !card.classList.contains('folded'); card.classList.toggle('folded', on); foldBtnSet(b, !on);
       const f = foldGet(); if (on) f[key] = 1; else delete f[key]; lsSet(FOLD_KEY, JSON.stringify(f)); };
   });
+  // 접었다 펼 수 있는 칸(details)도 마지막에 둔 대로 (다른 메뉴 다녀오거나 새로고침해도 그대로)
+  root.querySelectorAll('details:not(.add):not(.exp-item):not([data-fk])').forEach(d => {
+    const key = detKeyOf(d); if (!key) return; d.dataset.fk = key;
+    if (key in F && !!F[key] !== d.open) d.open = !!F[key];
+  });
 }
+/* 접기·펼치기 버튼 모양 한 가지: 글자 + 화살표 (open = 지금 펼쳐져 있음) */
+const foldBtnHtml = (open) => `${open ? '접기' : '펼치기'}<i class="chev"></i>`;
+function foldBtnSet(b, open){ b.innerHTML = foldBtnHtml(open); b.classList.toggle('open', open); b.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+/* details 기억 키: 화면(탭)|d|id·data-bjfold·제목 글자(숫자 뺌). 값 1 = 펼침, 0 = 접음 */
+function detKeyOf(d){
+  if (d.dataset.fk) return d.dataset.fk;
+  const sm = d.querySelector(':scope > summary'); if (!sm) return null;
+  const id = d.dataset.bjfold ? 'bj:' + d.dataset.bjfold : d.id ? '#' + d.id : (sm.childNodes[0]?.textContent || sm.textContent).replace(/[\d,.%·()/\-–:]+/g, '').replace(/\s+/g, ' ').trim();
+  return id ? S.tab + '|d|' + id : null;
+}
+document.addEventListener('click', (e) => {   // 사람이 직접 누른 것만 기억 (앱이 스스로 여닫는 건 기억 안 함)
+  const sm = e.target.closest && e.target.closest('summary'); if (!sm) return;
+  const d = sm.parentElement; if (!d || d.tagName !== 'DETAILS' || d.matches('.add,.exp-item')) return;
+  setTimeout(() => { const key = detKeyOf(d); if (!key) return; const f = foldGet(); f[key] = d.open ? 1 : 0; lsSet(FOLD_KEY, JSON.stringify(f)); }, 0);
+});
 (function(){
   let pend = false;
   new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; const v = $('view'); if (v) enhanceFolds(v); }); })
@@ -635,7 +657,7 @@ async function renderMonthPols(rg){
   const L = ALL.filter(x => S.mpKind === 'all' || (S.mpKind === 'etc' ? !['life', 'damage'].includes(x.kind) : x.kind === S.mpKind));
   const sum = (list) => ({ n: list.filter(ok).length, prem: list.filter(ok).reduce((a, x) => a + Number(x.premium || 0), 0), canp: list.filter(x => ok(x) && x.kind === 'life').reduce((a, x) => a + Number(x.canp || 0), 0) });
   const T = sum(L); const showCanp = S.mpKind !== 'damage' && S.mpKind !== 'etc';
-  const open = S.monthPolsOpen ?? true;
+  const open = S.monthPolsOpen ?? (lsGet('pf_mp_open') !== '0');
   const row = (x) => { const term = payTerm(x);
     return `<div class="mp-item${ok(x) ? '' : ' off'}"><div class="row-b"><b>${esc(x.contractor_name || '-')}${x.insured_name && x.insured_name !== x.contractor_name ? ` <span class="muted" style="font-weight:500">/ ${esc(x.insured_name)}</span>` : ''}</b><b style="white-space:nowrap;font-variant-numeric:tabular-nums">${won(x.premium)}원</b></div>
       <div class="mp-prod">${esc(x.product || '-')}</div>
@@ -646,14 +668,14 @@ async function renderMonthPols(rg){
     list = [...W.entries()].map(([ws, xs]) => { const st = new Date(ws + 'T00:00:00'), en = addD(st, 6), t = sum(xs);
       return `<div class="mp-week"><div class="row-b"><b>${esc(weekLabel(st))} <span class="sub">${iso(st).slice(5).replace('-', '.')}–${iso(en).slice(5).replace('-', '.')}</span></b><span class="muted" style="white-space:nowrap">${t.n}건 · ${won(t.prem)}원${showCanp && t.canp ? ' · CANP ' + won(t.canp) : ''}</span></div></div>${xs.map(row).join('')}`; }).join('');
   } else list = L.map(row).join('');
-  box.innerHTML = `<div class="card" data-nofold><div class="card-h"><h2>${rg.label} 계약 현황 <span class="sub">${L.length}건</span></h2>${ALL.length ? `<button class="fold-btn" id="mpToggle" type="button">${open ? '접기' : '펼치기'}</button>` : ''}</div>
+  box.innerHTML = `<div class="card" data-nofold><div class="card-h"><h2>${rg.label} 계약 현황 <span class="sub">${L.length}건</span></h2>${ALL.length ? `<button class="fold-btn${open ? ' open' : ''}" id="mpToggle" type="button">${foldBtnHtml(open)}</button>` : ''}</div>
     ${ALL.length ? `<div class="seg" style="margin-bottom:8px">${kinds.map(([k, l]) => `<button data-mpk="${k}" class="${S.mpKind === k ? 'on' : ''}">${l} ${ALL.filter(x => k === 'all' || (k === 'etc' ? !['life', 'damage'].includes(x.kind) : x.kind === k)).length}</button>`).join('')}</div>
     <div class="kpi"><div><b>${T.n}</b><span>정상·미결</span></div><div><b>${won(T.prem)}</b><span>보험료 합계</span></div><div><b>${showCanp ? won(T.canp) : '-'}</b><span>CANP (생보)</span></div></div>
     <div class="${open ? '' : 'hidden'}"><div class="row" style="justify-content:flex-end;margin-top:10px"><div class="seg seg-pill">${[['week', '주차별'], ['day', '날짜순']].map(([k, l]) => `<button data-mpb="${k}" class="${S.mpBy === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="mp-list">${list || '<div class="empty">해당 계약이 없어요.</div>'}</div></div>
     <div class="foot">접수일 기준 · 내가 모집한 계약이에요. 주차는 화~월이에요. 합계는 정상·미결만 셌어요. 납기는 에즈에 없어서 CANP 계산에 쓴 납기(또는 상품명)로 보여 줘요.</div>`
     : '<div class="empty">이 달 접수된 계약이 없어요.</div>'}</div>`;
-  const t = $('mpToggle'); if (t) t.onclick = () => { S.monthPolsOpen = !open; renderMonthPols(rg); };
+  const t = $('mpToggle'); if (t) t.onclick = () => { S.monthPolsOpen = !open; lsSet('pf_mp_open', open ? '0' : '1'); renderMonthPols(rg); };
   box.querySelectorAll('[data-mpk]').forEach(b => b.onclick = () => { S.mpKind = b.dataset.mpk; renderMonthPols(rg); });
   box.querySelectorAll('[data-mpb]').forEach(b => b.onclick = () => { S.mpBy = b.dataset.mpb; renderMonthPols(rg); });
 }
@@ -2143,7 +2165,11 @@ function viewTools(){
   const v = $('view'); S.insKind = S.insKind || 'all'; S.insQ = S.insQ || '';
   const list = (window.INSURERS || []).map(x => S.insOv[x[1]] ? [x[0], x[1], S.insOv[x[1]], x[3], 'fixed'] : x)
     .filter(x => (S.insKind === 'all' || x[0] === S.insKind) && (!S.insQ || x[1].toLowerCase().includes(S.insQ.toLowerCase())));
-  v.innerHTML = `<div id="secReqBox"></div><div id="infoBox"></div>${isManager() ? '<div id="rcToolBox"></div>' : ''}<div class="card"><div class="row-b"><div><b>💰 예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
+  const TG = [['요청 · 안내', [['비서에게 요청', '#secReqBox'], ['주간 정보전달', '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', '#rcToolBox']] : [])]],
+    ['고객 상담', [['보장분석', '#bojangBox'], ['고지사항 분석', '#healthBox'], ['메리츠 동의서', '#mzcBox'], ['자동차 다이렉트', '#carBox'], ['소득 시뮬레이터', '#simBox']]],
+    ['전산 · 서류', [['보험사 전산', '#insQ'], ['보험사 자료실', '#insDocBox'], ['보험금 청구서', '#claimBox']]]];
+  const map = `<div class="card tl-map" data-nofold><div class="card-h"><h2>업무 바로가기</h2></div>${TG.map(([h, L]) => `<div class="tl-g"><div class="tl-gh">${h}</div><div class="tl-row">${L.map(([l, sel]) => `<button class="tl-b" type="button" data-tl="${sel}">${l}</button>`).join('')}</div></div>`).join('')}</div>`;
+  v.innerHTML = `${map}<div id="secReqBox"></div><div id="infoBox"></div>${isManager() ? '<div id="rcToolBox"></div>' : ''}<div class="card" id="simBox"><div class="row-b"><div><b>예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line);align-items:center;gap:8px"><a href="${esc(x[2])}" target="_blank" rel="noopener" class="ins-name" style="font-weight:700;color:var(--text);text-decoration:none">${insLogo(x[1])}<span>${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</span></a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none;white-space:nowrap">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
@@ -2159,6 +2185,9 @@ function viewTools(){
   renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); window.renderMzc?.(); renderBojang(); renderInsDocs($('insDocBox'), false).catch(() => {}); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
+  v.querySelectorAll('[data-tl]').forEach(b => b.onclick = () => { const el = v.querySelector(b.dataset.tl); if (!el) return; const c = el.closest('.card') || el.querySelector('.card') || el;
+    if (c.classList.contains('folded')) c.querySelector('.fold-btn')?.click();
+    scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); });
   v.querySelectorAll('[data-insedit]').forEach(b => b.onclick = async () => {   // 운영자: 전산 주소 고치기 (지점 전체에 적용)
     const name = b.dataset.insedit; const cur = (S.insOv[name]) || ((window.INSURERS || []).find(x => x[1] === name) || [])[2] || '';
     const url = prompt(`${name} 전산 주소 (비우면 기본 주소로)`, cur); if (url === null) return;
@@ -2501,9 +2530,9 @@ function bjKeepHtml(olds){   // 신규 설계: 기존 계약 중 유지/해지 �
   if (!olds.length) return '<div class="exp-note" style="margin:0 0 10px">기존 계약이 없어요. 기존 계약 탭에서 먼저 넣으면 여기서 유지·해지를 고를 수 있어요.</div>';
   const keep = olds.filter(c => c.keep !== false);
   return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px">
-    <div class="row-b" style="margin-bottom:6px"><b style="font-size:14px">기존 계약 정리</b><span class="muted" style="font-size:12px">유지 ${keep.length} · 해지 ${olds.length - keep.length} · 유지 보험료 월 ${won(keep.reduce((s, c) => s + BOJANG.premOf(c), 0))}원</span></div>
+    <div class="row-b" style="margin-bottom:6px"><b style="font-size:14px;white-space:nowrap;flex:none">기존 계약 정리</b><span class="muted" style="font-size:12px">유지 ${keep.length} · 해지 ${olds.length - keep.length} · 유지 보험료 월 ${won(keep.reduce((s, c) => s + BOJANG.premOf(c), 0))}원</span></div>
     <div style="display:flex;gap:6px;margin-bottom:6px"><button class="btn small ghost" data-bjkeepall="1">모두 유지</button><button class="btn small ghost" data-bjkeepall="0">모두 해지</button></div>
-    <details class="bj-fold"${(bjLoad().fold || {}).keep || olds.length <= 5 ? ' open' : ''} data-bjfold="keep"><summary>계약 ${olds.length}건 하나씩 고르기${olds.length - keep.length ? ` <span class="muted">해지: ${esc(olds.filter(c => c.keep === false).map(c => c.ins + ' ' + c.product).join(', '))}</span>` : ''}</summary>
+    <details class="bj-fold bj-keep"${(bjLoad().fold || {}).keep || olds.length <= 5 ? ' open' : ''} data-bjfold="keep"><summary>계약 ${olds.length}건 하나씩 고르기${olds.length - keep.length ? ` <span class="muted">해지: ${esc(olds.filter(c => c.keep === false).map(c => c.ins + ' ' + c.product).join(', '))}</span>` : ''}</summary>
     ${olds.map(c => { const sum = BOJANG.ITEMS.map(x => { const t = (x.life && c.kind !== 'life') ? '' : BOJANG.cellText(x, (c.cov || {})[x.k]); return t ? `${x.short || x.label} ${t}` : ''; }).filter(Boolean).slice(0, 3).join(' · ');
       return `<div class="row-b" style="padding:8px 0;border-top:1px solid var(--line2);gap:8px;${c.keep === false ? 'opacity:.55' : ''}"><div style="min-width:0"><b style="font-size:13.5px">${esc(c.ins || '')}</b> <span class="muted" style="font-size:12.5px">${esc(c.product || '')}</span>
         <div class="muted" style="font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.paidUp ? '납입 끝남' : '월 ' + won(BOJANG.premOf(c)) + '원'}${sum ? ' · ' + esc(sum) : ''}</div></div>
