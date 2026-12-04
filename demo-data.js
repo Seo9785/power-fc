@@ -1,7 +1,7 @@
 // 체험 모드 (?demo=1 · ?demo=sm) — 실제 서버에 접속하지 않고, 가짜 데이터로 앱 전체를 써 볼 수 있게 하는 가짜 Supabase
 // 여기 있는 이름·전화·계약은 모두 지어낸 것. 고친 내용은 이 화면에서만 바뀌고 새로고침하면 처음으로 돌아가요.
 (function () {
-  const MODE_SM = /[?&]demo=sm/.test(location.search);
+  const MODE_SM = /[?&]demo=sm/.test(location.search), MODE_SEC = /[?&]demo=sec/.test(location.search);
   const ME = 'demo-me', T1 = 'demo-t1', T2 = 'demo-t2';
   const pad = (n) => String(n).padStart(2, '0');
   const ds = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -20,7 +20,9 @@
     emp_no: '00000000', meritz_no: '412345678', phone: '01000000000', car_link: 'https://azm.kr/DEMO', appointed_at: day(-40), rookie: !MODE_SM, approved_at: day(-40), created_at: day(-40) };
   const mates = [['김하늘', 'FC'], ['이바다', 'FC'], ['박구름', 'FC'], ['최별', 'ASM'], ['정나무', 'FC']].map(([n, g], i) => ({ id: 'demo-m' + i, name: n, grade: g, team_id: i < 3 ? T1 : T2, active: true, appointed_at: day(-400 - i * 90), created_at: day(-400) }));
   mates[0].appointed_at = day(-25); mates[0].rookie = true;   // SM 화면에서 신입 트랙 보이게
-  if (!MODE_SM) mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) });
+  if (MODE_SEC) mates.push({ id: 'demo-ops', name: '이총무', grade: '스태프', can_sync: true, team_id: null, active: true, created_at: day(-900) });
+  if (MODE_SEC){ Object.assign(me, { name: '권비서', grade: '스태프', is_secretary: true, team_id: null, rookie: false }); mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) }, { id: 'demo-sm2', name: '조성재', grade: 'SM', team_id: T2, active: true, created_at: day(-900) }); }
+  else if (!MODE_SM) mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) });
 
   // ---- 계약 만들기
   const LIFE = [['라이나생명', '(무)라이나 치아보험', 300], ['동양생명', '(무)수호천사 간병인보험', 900], ['한화생명', '(무)한화 시그니처 종신보험', 1200], ['삼성생명', '(무)삼성 치매간병보험', 800], ['ABL생명', '(무)ABL 건강보험', 700]];
@@ -58,6 +60,7 @@
   const lead_logs = []; leads.forEach(l => { if (l.stage === 'new') return; const ks = ['call', 'talk', 'appt', 'consult', 'won'].slice(0, { called: 1, talked: 2, appt: 3, consult: 4, won: 5, lost: 2 }[l.stage]);
     ks.forEach((k, j) => lead_logs.push({ id: nid('ll'), lead_id: l.id, member_id: ME, kind: k, note: null, at: new Date(Date.now() - (5 - j) * 864e5).toISOString() })); });
 
+  if (MODE_SEC){ const fcs = mates.filter(x => !['SM', '스태프'].includes(x.grade)); policies.forEach((p, i) => { p.owner_id = p.recruiter_id = fcs[i % fcs.length].id; }); }
   const today = day(0);
   const DB = {
     teams: [{ id: T1, name: '체험1팀' }, { id: T2, name: '체험2팀' }],
@@ -78,6 +81,27 @@
       .filter((_, i) => MODE_SM || i < 2).map(([n, src, st, job, nx], i) => ({ id: 'demo-r' + i, owner_id: i === 0 && MODE_SM ? 'demo-m0' : ME, name: n, phone: null, source: src, stage: st, job, memo: null, next_at: nx === null ? null : day(nx),
         meet_at: st === 'meet' || st === 'seminar' ? new Date(Date.now() + (i + 2) * 864e5).toISOString() : null, last_at: new Date(Date.now() - i * 864e5).toISOString(), created_at: day(-10 - i), updated_at: day(-i) })),
     recruit_logs: [],
+    sec_events: MODE_SEC ? [{ id: 'demo-se1', day: day(2), title: '신입 위촉식 준비', memo: '꽃다발·명함 주문', created_at: nowIso() }] : [],
+    sec_done: [], sec_sends: [],
+    // 비서에게 요청 · 보험사 로그인 보관 · 인증번호 (전부 가짜 값)
+    sec_requests: [
+      { id: 'demo-q1', member_id: 'demo-m0', kind: 'custreg', insurer: 'DB손해보험', customer: '김고객', consent: true, memo: '자녀 2명도 같이 등록 부탁드려요', status: MODE_SEC ? 'doing' : 'new', otp_asked_at: MODE_SEC ? new Date(Date.now() - 3 * 6e4).toISOString() : null, reply: null, handled_by: null, done_at: null, created_at: new Date(Date.now() - 25 * 6e4).toISOString(), updated_at: nowIso() },
+      { id: 'demo-q2', member_id: MODE_SEC ? 'demo-m1' : ME, kind: 'proposal', insurer: '현대해상', customer: '이고객', consent: true, memo: '운전자보험 20년납, 벌금 2천', status: 'doing', otp_asked_at: MODE_SEC ? null : new Date(Date.now() - 6e4).toISOString(), reply: '오늘 오후에 보내드릴게요', handled_by: null, done_at: null, created_at: new Date(Date.now() - 3 * 36e5).toISOString(), updated_at: nowIso() },
+      { id: 'demo-q3', member_id: 'demo-m3', kind: 'application', insurer: '메리츠화재', customer: '박고객', consent: true, memo: '태아보험 청약서 부탁해요', status: 'done', reply: '청약서 보냈어요', handled_by: null, done_at: nowIso(), created_at: day(-1), updated_at: nowIso() },
+    ],
+    sec_request_pii: [{ request_id: 'demo-q1', v: { rrn: '800101-1000000', phone: '010-0000-0000', address: '서울시 중구 세종대로 110', job: '사무직' } }],
+    insurer_logins: MODE_SEC ? [
+      { id: 'demo-c1', member_id: 'demo-m0', insurer: 'DB손해보험', v: { login: 'demo_fc01', pw: 'Demo-pass-01' }, pw_changed_at: day(-95), updated_at: day(-95), updated_by: null },
+      { id: 'demo-c2', member_id: 'demo-m0', insurer: '현대해상', v: { login: 'demo_fc01h', pw: 'Demo-pass-02' }, pw_changed_at: day(-20), updated_at: day(-20), updated_by: null },
+      { id: 'demo-c3', member_id: 'demo-m1', insurer: '현대해상', v: { login: 'demo_fc02', pw: 'Demo-pass-03' }, pw_changed_at: day(-40), updated_at: day(-40), updated_by: null },
+    ] : [{ id: 'demo-c9', member_id: ME, insurer: 'DB손해보험', v: { login: 'demo_me', pw: 'Demo-pass-09' }, pw_changed_at: day(-30), updated_at: day(-30), updated_by: null }],
+    cred_otps: MODE_SEC ? [{ id: 'demo-o1', member_id: 'demo-m0', insurer: 'DB손해보험', request_id: 'demo-q1', code: '000000', created_at: new Date(Date.now() - 2 * 6e4).toISOString(), read_at: null }] : [],
+    appointees: MODE_SEC ? [
+      { id: 'demo-a1', name: '박지원', team_id: T1, introducer_id: 'demo-m0', region: '경기', stage: 'exam', exam_date: day(3), exam_fee_paid: null, consent_at: null, exam_passed_at: null, edu_done_at: null, info_got_at: null, docs: {}, printed_at: null, appointed_at: null, memo: null, created_at: nowIso() },
+      { id: 'demo-a2', name: '이서준', team_id: T2, introducer_id: 'demo-m3', region: '서울', stage: 'exam', exam_date: day(9), exam_fee_paid: day(-1), consent_at: day(-2), exam_passed_at: null, edu_done_at: null, info_got_at: null, docs: {}, printed_at: null, appointed_at: null, memo: null, created_at: nowIso() },
+      { id: 'demo-a3', name: '최하은', team_id: T1, introducer_id: 'demo-m1', region: '서울', stage: 'docs', exam_date: day(-20), exam_fee_paid: day(-27), consent_at: day(-28), exam_passed_at: day(-12), edu_done_at: day(-3), info_got_at: day(-2), docs: { pass: day(-2), edu: day(-2), id: day(-2), reg: day(-1), bank: day(-1) }, printed_at: null, appointed_at: null, memo: '졸업증명서 제출용으로 다시 받기', created_at: nowIso() },
+    ] : [],
+    appointee_pii: MODE_SEC ? [{ appointee_id: 'demo-a3', v: { rrn: '990101-2000000', address: '서울시 중구 세종대로 110', phone: '010-0000-0000', email: 'demo@example.com', bank: '국민', account: '000-00-0000' } }] : [],
   };
   window.__DB = DB;
 
@@ -139,9 +163,9 @@
   function perfRows(a, b){
     const mineP = policies.filter(p => ['정상', '미결'].includes(p.status) && ['life', 'damage'].includes(p.kind) && inRange(p, a, b));
     const days = Math.max(1, (new Date(b) - new Date(a)) / 864e5 + 1);
-    const people = [me, ...mates.filter(x => x.grade !== 'SM' || MODE_SM)];
+    const people = [me, ...mates.filter(x => x.grade !== 'SM' || MODE_SM)].filter(x => x.grade !== '스태프');
     return people.map((p, i) => { const s = p.id === ME ? sumOf(mineP) : { cnt: Math.round(days / 9 * (1 + i * 0.3)), cmip: Math.round(days * 9000 * (1.4 - i * 0.15)), canp: Math.round(days * 42000 * (1.3 - i * 0.12)) };
-      return Object.assign({ member_id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: p.team_id === T1 ? '체험1팀' : '체험2팀', sm_name: '김체험', asm_name: null }, s); })
+      return Object.assign({ member_id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: p.team_id === T1 ? '체험1팀' : '체험2팀', sm_name: p.team_id === T2 && MODE_SEC ? '조성재' : '김체험', asm_name: null }, s); })
       .sort((x, y) => y.canp - x.canp);
   }
   const facts = (p) => ({ id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: '체험1팀', day: today, ta_goal: 20, ta_done: p.id === ME ? 7 : 3 + (p.name.length % 9), tasks: [{ t: '고객 연락', d: true }], closed: false,
@@ -152,9 +176,9 @@
     const R = (data) => Promise.resolve({ data, error: null });
     switch (name){
       case 'perf': case 'perf_asm': return R(perfRows(a.p_from, a.p_to));
-      case 'perf_team': { const rows = perfRows(a.p_from, a.p_to); return R(['체험1팀', '체험2팀'].map((t, i) => { const l = rows.filter(x => x.team === t); return { team_id: i ? T2 : T1, team: t, members: l.length, ...['cnt', 'cmip', 'canp'].reduce((o, k) => (o[k] = l.reduce((s, x) => s + x[k], 0), o), {}) }; })); }
+      case 'perf_team': { const rows = perfRows(a.p_from, a.p_to); return R(['체험1팀', '체험2팀'].map((t, i) => { const l = rows.filter(x => x.team === t); return { team_id: i ? T2 : T1, team: t, sm_name: i && MODE_SEC ? '조성재' : '김체험', members: l.length, ...['cnt', 'cmip', 'canp'].reduce((o, k) => (o[k] = l.reduce((s, x) => s + x[k], 0), o), {}) }; })); }
       case 'three_w': return R([{ streak: 2, best: 4, this_week: 1 }]);
-      case 'three_w_board': return R([me, ...mates].map((p, i) => ({ member_id: p.id, name: p.name, team: '체험1팀', streak: [2, 5, 3, 1, 0, 2][i] || 0, best: 5, this_week: i % 3 })).sort((x, y) => y.streak - x.streak));
+      case 'three_w_board': return R([me, ...mates].filter(p => p.grade !== '스태프').map((p, i) => ({ member_id: p.id, name: p.name, team: '체험1팀', streak: (MODE_SEC ? [25, 51, 3, 1, 0, 2, 75] : [2, 5, 3, 1, 0, 2])[i] || 0, best: 5, this_week: i % 3 })).sort((x, y) => y.streak - x.streak));
       case 'retention': return R([{ policies: 24, raised: 18000000, kept: 16740000, rate: 93 }]);
       case 'retention_board': return R([me, ...mates].map((p, i) => ({ member_id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: p.team_id === T1 ? '체험1팀' : '체험2팀', policies: 10 + i * 3, raised: 10000000 + i * 2e6, kept: 9000000 + i * 1.6e6, rate: 90 - i * 2 })));
       case 'last_sync': return R(nowIso());
@@ -164,6 +188,19 @@
           const dl = Math.round((d - new Date(ds(n))) / 864e5); if (dl <= (a.p_days || 35)) out.push({ policy_id: p.id, customer: p.contractor_name, insurer: p.insurer, product: p.product, last_contract: p.contract_date, renew_on: ds(d), days_left: dl, last_sent: null }); });
         return R(out.sort((x, y) => x.days_left - y.days_left)); }
       case 'recruit_board': return R([me, ...mates.filter(x => x.grade !== 'FC' || x.team_id === T1)].slice(0, 4).map((p, i) => ({ owner_id: p.id, name: p.name, team_id: p.team_id, total: [3, 5, 1, 0][i], meet: [1, 2, 0, 0][i], seminar: [1, 1, 0, 0][i], offer: [0, 1, 0, 0][i], appointed: [0, 1, 0, 0][i], this_month: [2, 3, 1, 0][i] })));
+      // 보험사 로그인 보관·인증번호·요청 고객 정보 (가짜)
+      case 'cred_list': return R(DB.insurer_logins.filter(x => !a.p_member || x.member_id === a.p_member).map(({ v, ...x }) => x));
+      case 'cred_get': return R(DB.insurer_logins.find(x => x.id === a.p_id)?.v || null);
+      case 'cred_set': { const m = a.p_member || ME; let x = DB.insurer_logins.find(y => y.member_id === m && y.insurer === a.p_insurer);
+        if (!x){ x = { id: 'demo-c' + Date.now(), member_id: m, insurer: a.p_insurer, v: { login: '', pw: '' }, pw_changed_at: null }; DB.insurer_logins.push(x); }
+        if (a.p_login) x.v.login = a.p_login; if (a.p_pw){ x.v.pw = a.p_pw; x.pw_changed_at = ds(new Date()); } x.updated_at = nowIso(); x.updated_by = ME; return R(x.id); }
+      case 'cred_del': DB.insurer_logins = DB.insurer_logins.filter(x => x.id !== a.p_id); return R(null);
+      case 'otp_send': { const id = 'demo-o' + Date.now(); DB.cred_otps.unshift({ id, member_id: ME, insurer: a.p_insurer, request_id: a.p_request || null, code: a.p_code, created_at: nowIso(), read_at: null }); return R(id); }
+      case 'otp_list': return R(DB.cred_otps.filter(x => Date.now() - new Date(x.created_at) < 6e5).map(({ code, ...x }) => x));
+      case 'otp_get': { const o = DB.cred_otps.find(x => x.id === a.p_id); if (o) o.read_at = o.read_at || nowIso(); return R(o ? o.code : null); }
+      case 'sec_request_pii_set': DB.sec_request_pii.push({ request_id: a.p_id, v: a.p }); return R(null);
+      case 'sec_request_pii_get': return R(DB.sec_request_pii.find(x => x.request_id === a.p_id)?.v || {});
+      case 'sec_request_pii_has': return R(DB.sec_request_pii.map(x => x.request_id));
       default: return R(null);
     }
   }
@@ -184,7 +221,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     const b = document.createElement('div');
     b.style.cssText = 'position:sticky;top:0;z-index:50;background:#F2C14E;color:#0E1730;font-weight:700;font-size:13px;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px';
-    b.innerHTML = `<span>체험 모드 · 가짜 데이터예요 (새로고침하면 처음으로)</span><span style="display:flex;gap:6px"><a href="?demo=${MODE_SM ? '1' : 'sm'}" style="color:#0E1730">${MODE_SM ? 'FC 화면' : 'SM 화면'}</a><a href="intro.html" style="color:#0E1730">소개</a></span>`;
+    b.innerHTML = `<span>체험 모드 · 가짜 데이터예요 (새로고침하면 처음으로)</span><span style="display:flex;gap:6px"><a href="?demo=${MODE_SM ? '1' : 'sm'}" style="color:#0E1730">${MODE_SM ? 'FC 화면' : 'SM 화면'}</a><a href="?demo=sec" style="color:#0E1730">비서 화면</a><a href="intro.html" style="color:#0E1730">소개</a></span>`;
     document.body.prepend(b);
   });
   // 체험 모드: 데이터가 실제 서버로 가는 일이 없도록 알림·공유 등 바깥 호출 차단

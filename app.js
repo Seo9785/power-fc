@@ -114,6 +114,8 @@ async function route(){
   if (qs.get('tab')){ S.tab = qs.get('tab');
     if (qs.get('week')){ S.period = 'pick'; S.pick = { unit: 'week', date: qs.get('week'), from: qs.get('week'), to: qs.get('week') }; S.rankView = 'fc'; }
     if (qs.get('hv')) S.homeView = qs.get('hv');
+    if (qs.get('sv')) S.secView = qs.get('sv');
+    if (qs.get('otp')) S.otpAsk = { ins: qs.get('otp'), rq: qs.get('rq') };   // 비서가 '인증번호 보내 주세요' 알림
     if (qs.get('wv')) S.workView = qs.get('wv');
     if (qs.get('f')){ const f = qs.get('f'); S.hubSec = ['pending', 'active', 'left'].includes(f) ? 'people' : f; if (S.hubSec === 'people') S.manageFilter = f; }
     if (qs.get('month')){ S.period = 'pick'; S.pick = { unit: 'month', date: qs.get('month') + '-01', from: qs.get('month') + '-01', to: qs.get('month') + '-01' }; S.rankView = 'fc'; }
@@ -136,12 +138,12 @@ function renderLogin(mode = 'login'){
         <label>비밀번호</label><input id="pw" type="password" autocomplete="current-password" />
         <button class="btn block" id="go">로그인</button>
         <div class="err" id="err"></div>
-        <div class="muted">FC·SM·지점장·총무 모두 사원번호로 로그인해요. 비밀번호를 잊었으면 소속 팀 SM(지점장·총무는 운영자)에게 말씀하세요.</div>`
+        <div class="muted">FC·SM·지점장·총무·비서 모두 사원번호로 로그인해요. 비밀번호를 잊었으면 소속 팀 SM(지점장·총무는 운영자)에게 말씀하세요.</div>`
       : `
         <label>이름</label><input id="nm" autocomplete="name" />
         <label>사원번호 (로그인 아이디)</label><input id="emp" inputmode="numeric" autocomplete="username" />
         <label>메리츠 사번 <span class="sub">— 메리츠화재 코드가 있으면</span></label><input id="mz" inputmode="numeric" autocomplete="off" placeholder="숫자 9자리" /><div class="sub" id="mzHint" style="margin-top:4px"></div>
-        <label>직급</label><select id="rg"><option value="FC">FC · ASM (설계사)</option><option value="SM">SM (팀장)</option><option value="BM">지점장 (BM)</option><option value="스태프">총무</option></select>
+        <label>직급</label><select id="rg"><option value="FC">FC · ASM (설계사)</option><option value="SM">SM (팀장)</option><option value="BM">지점장 (BM)</option><option value="스태프">총무</option><option value="비서">비서</option></select>
         <div id="teamWrap"><label>소속 팀</label><select id="team"><option value="">선택</option>${teamOpts}</select></div>
         <label>휴대폰 번호</label><input id="ph" inputmode="tel" placeholder="010-0000-0000" />
         <label>비밀번호 (8자 이상)</label><input id="pw" type="password" autocomplete="new-password" />
@@ -152,7 +154,7 @@ function renderLogin(mode = 'login'){
     </div>
     ${installHint()}`;
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => renderLogin(b.dataset.m));
-  if ($('rg')) $('rg').onchange = () => { const g = $('rg').value; $('teamWrap').style.display = (g === 'BM' || g === '스태프') ? 'none' : '';
+  if ($('rg')) $('rg').onchange = () => { const g = $('rg').value; $('teamWrap').style.display = (g === 'BM' || g === '스태프' || g === '비서') ? 'none' : '';
     $('rgHint').textContent = g === 'FC' ? '가입 신청 후 소속 팀 SM이 승인하면 사용할 수 있어요.' : '가입 신청 후 운영자(서정원)가 승인하면 사용할 수 있어요.'; };
   $('go').onclick = mode === 'login' ? doLogin : doSignup;
   mzHint($('mz'), $('mzHint'));
@@ -167,7 +169,7 @@ async function doLogin(){
   if (error) $('err').textContent = '사원번호 또는 비밀번호가 맞지 않아요.';
 }
 async function doSignup(){
-  const nm = $('nm').value.trim(), emp = $('emp').value.trim(), mz = ($('mz')?.value || '').replace(/\s/g, ''), rg = $('rg').value, noTeam = rg === 'BM' || rg === '스태프', team = noTeam ? null : $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
+  const nm = $('nm').value.trim(), emp = $('emp').value.trim(), mz = ($('mz')?.value || '').replace(/\s/g, ''), rg = $('rg').value, noTeam = rg === 'BM' || rg === '스태프' || rg === '비서', team = noTeam ? null : $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
   const err = (m) => ($('err').textContent = m);
   if (!nm || !emp || (!noTeam && !team)) return err(noTeam ? '이름, 사원번호를 넣어 주세요.' : '이름, 사원번호, 소속 팀을 넣어 주세요.');
   if (!/^[0-9A-Za-z]{4,20}$/.test(emp)) return err('사원번호는 숫자·영문 4~20자로 넣어 주세요.');
@@ -212,9 +214,10 @@ function renderPending(){
     <div class="card">${rejected ? '<div class="muted">퇴사 또는 반려된 계정이에요. 소속 SM이나 지점에 문의하세요.</div>'
       : `<div>가입 신청이 접수됐어요. <b>${(S.me.requested_grade || 'FC') === 'FC' ? esc(team) + ' SM' : '운영자(서정원)'}</b>이 승인하면 바로 쓸 수 있어요.</div><div class="muted" style="margin-top:8px">승인되면 이 화면을 새로고침하세요.</div>
          <button class="btn block" id="re">새로고침</button>`}
-      <button class="btn ghost block" id="out">로그아웃</button></div>${installHint()}`;
+      <button class="btn ghost block" id="out">로그아웃</button></div>${rejected ? '' : '<div id="credBox"></div>'}${installHint()}`;
   $('out').onclick = () => sb.auth.signOut();
   if ($('re')) $('re').onclick = route;
+  if ($('credBox')) SEC.credBox($('credBox'), { signup: true }).catch(() => {});   // 가입하면서 보험사 전산 로그인 넣기 (승인 전에도)
 }
 
 /* 선 아이콘 (이모지 대신) */
@@ -241,8 +244,11 @@ const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 const isBranch = () => S.me && (S.me.is_owner || S.me.grade === 'BM');   // 지점 관리 탭 (운영자·지점장)
+const isSec = () => !!(S.me && S.me.is_secretary && S.me.active);   // 비서: 영업 화면 대신 비서 업무 화면
+const wide = () => isBranch() || isSec();   // 지점 전체를 보는 사람 (운영자·지점장·비서)
 const canMvp = () => isBranch() || (S.me && S.me.grade === '스태프');   // 랭킹 'MVP 문구' (카톡 공지용)
 function tabs(){
+  if (isSec()) return [['sec', ic('work', 22), '비서 업무'], ['sperf', ic('rank', 22), '실적'], ['work', ic('doc', 22), '계약관리'], ['office', ic('manage', 22), '지점 현황'], ['more', ic('more', 22), '내 정보']];
   const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
   else if (S.me && S.me.grade === 'SM') t.push(['team', ic('manage', 22), '우리 팀']);
@@ -251,14 +257,21 @@ function tabs(){
   return t;
 }
 function renderShell(){
+  if (isSec() && !['sec', 'sperf', 'work', 'office', 'more'].includes(S.tab)) S.tab = 'sec';
   const tb = $('tabbar'); tb.classList.remove('hidden'); document.body.classList.toggle('ui-w', uiW());
   $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${uiW() ? '' : `<span class="i">${i}</span>`}${l}</button>`).join('');
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
-  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><div class="top-acts"><button class="ta-btn ta-fb" id="fbTop" type="button" aria-label="의견 보내기"><span class="ta-ic">${ic('chat', 19)}</span><span class="ta-l">의견</span></button><button class="ta-btn ta-menu" id="menuTop" type="button" aria-label="전체 메뉴 열기"><span class="ta-ic">${ic('menu', 20)}</span><span class="ta-l">메뉴</span></button></div></header><div id="view"></div>`;
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(isSec() ? '비서' : S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><div class="top-acts"><button class="ta-btn ta-fb" id="fbTop" type="button" aria-label="의견 보내기"><span class="ta-ic">${ic('chat', 19)}</span><span class="ta-l">의견</span></button><button class="ta-btn ta-menu" id="menuTop" type="button" aria-label="전체 메뉴 열기"><span class="ta-ic">${ic('menu', 20)}</span><span class="ta-l">메뉴</span></button></div></header><div id="view"></div>`;
   $('fbTop').onclick = () => fbSheet(screenLabel());
   $('menuTop').onclick = openMenu;
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
+  document.body.classList.toggle('sec-wide', isSec() || S.tab === 'sec');
+  if (isSec()){   // 비서: 영업 탭(홈·도구·랭킹·우리 팀) 대신 비서 탭만
+    if (S.tab === 'sec') return SEC.view();
+    if (S.tab === 'sperf') return viewRank();   // 실적: 지점 랭킹(개인·팀·신입·3W·MVP 문구)
+    if (S.tab === 'office') return viewHub();
+  } else if (S.tab === 'sec' && S.me.is_owner) return SEC.view();   // 운영자: 메뉴에서 비서 화면 미리보기
   if (S.tab === 'canp' && !isBranch() && S.me.can_sync && S.me.grade !== 'SM') return viewHub();   // 총무
   if (['manage', 'canp', 'team', 'branch'].includes(S.tab) && !(S.tab === 'canp' && !isBranch())){   // 예전 주소(?tab=manage)·알림 링크도 새 탭으로
     if (S.tab === 'manage' && !S.hubSec) S.hubSec = 'people';
@@ -286,14 +299,19 @@ function renderShell(){
 function menuItems(){
   const T = (tab, label, items) => ({ tab, label, items });
   const hv = (l, v, a) => [l, 'homeView', v, a], wv = (l, v, a) => [l, 'workView', v, a], rv = (l, v) => [l, 'rankView', v];
+  const secT = T('sec', '비서 업무', [['업무 캘린더', 'secView', 'cal'], ['요청함', 'secView', 'req'], ['카드납', 'secView', 'card'], ['위촉', 'secView', 'appt'], ['시험·동의서', 'secView', 'exam'], ['1등 사진판', 'secView', 'photo']]);
+  const workT = T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]);
+  if (isSec()) return [secT, T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]), workT,
+    T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null]])];
   const out = [
     T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
     T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
-    T('tools', '도구', [['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
+    T('tools', '도구', [['비서에게 요청', null, null, '#secReqBox'], ['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
     T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
   const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
   if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
+  if (S.me.is_owner) out.push(secT);   // 운영자: 비서 화면 미리보기
   out.push(T('more', '내 정보', [['내 정보', null, null]]));
   return out;
 }
@@ -442,13 +460,13 @@ async function perf(range){
 /* 다른 사람 화면 보기 (SM: 우리 팀 / 지점장·운영자: 전체) — 보기만, 저장 안 됨 */
 const who = () => S.subj || S.me;
 const mine = () => !S.subj || S.subj.id === S.me.id;
-const canPeek = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
+const canPeek = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM' || isSec());
 async function loadPeople(){
   if (S.people && Date.now() - (S.peopleAt || 0) < 60000) return S.people;   // 새로 가입·승인된 사람도 1분 안에 목록에 뜨게
   S.peopleAt = Date.now();
   const { data } = await sb.from('profiles').select('id,name,grade,team_id,active,asm_id').eq('active', true).order('name');
   const all = (data || []).filter(x => !['스태프'].includes(x.grade));
-  S.people = (S.me.is_owner || S.me.grade === 'BM') ? all : all.filter(x => x.team_id && x.team_id === S.me.team_id);
+  S.people = wide() ? all : all.filter(x => x.team_id && x.team_id === S.me.team_id);
   return S.people;
 }
 async function subjBar(rerender){
@@ -456,7 +474,7 @@ async function subjBar(rerender){
   const people = await loadPeople(); if (!S.teams?.length) await loadTeams();
   const tn = (id) => S.teams.find(t => t.id === id)?.name || '팀 없음';
   const groups = {}; people.filter(x => x.id !== S.me.id).forEach(x => (groups[tn(x.team_id)] = groups[tn(x.team_id)] || []).push(x));
-  const opts = `<option value="">나 (${esc(S.me.name)})</option>` + Object.keys(groups).sort().map(g => `<optgroup label="${esc(g)}">${groups[g].map(x => `<option value="${x.id}" ${S.subj?.id === x.id ? 'selected' : ''}>${esc(x.name)} ${esc(x.grade)}</option>`).join('')}</optgroup>`).join('');
+  const opts = `<option value="">${isSec() ? '지점 전체' : `나 (${esc(S.me.name)})`}</option>` + Object.keys(groups).sort().map(g => `<optgroup label="${esc(g)}">${groups[g].map(x => `<option value="${x.id}" ${S.subj?.id === x.id ? 'selected' : ''}>${esc(x.name)} ${esc(x.grade)}</option>`).join('')}</optgroup>`).join('');
   // 화면이 두 번 그려지면서 선택칸이 새로 만들어져도 동작하게 — 문서 전체에서 한 번만 받음
   S.subjPeople = people; S.subjRerender = rerender;
   if (!S.subjBound){ S.subjBound = true;
@@ -2091,7 +2109,7 @@ function viewTools(){
   const v = $('view'); S.insKind = S.insKind || 'all'; S.insQ = S.insQ || '';
   const list = (window.INSURERS || []).map(x => S.insOv[x[1]] ? [x[0], x[1], S.insOv[x[1]], x[3], 'fixed'] : x)
     .filter(x => (S.insKind === 'all' || x[0] === S.insKind) && (!S.insQ || x[1].toLowerCase().includes(S.insQ.toLowerCase())));
-  v.innerHTML = `<div id="infoBox"></div>${isManager() ? '<div id="rcToolBox"></div>' : ''}<div class="card"><div class="row-b"><div><b>💰 예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
+  v.innerHTML = `<div id="secReqBox"></div><div id="infoBox"></div>${isManager() ? '<div id="rcToolBox"></div>' : ''}<div class="card"><div class="row-b"><div><b>💰 예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line);align-items:center;gap:8px"><a href="${esc(x[2])}" target="_blank" rel="noopener" class="ins-name" style="font-weight:700;color:var(--text);text-decoration:none">${insLogo(x[1])}<span>${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</span></a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none;white-space:nowrap">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
@@ -2102,7 +2120,8 @@ function viewTools(){
     <div id="healthBox"></div>
     <div id="claimBox"></div>
     <div class="card muted">보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>`;
-  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); renderMzc(); renderBojang(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
+  SEC.reqBox($('secReqBox')).catch(() => {});   // 비서에게 요청 (고등·가입제안서·청약서·청구 등)
+  renderInfoTool(); renderRecruitTool(); renderCarTool(); renderClaims(); window.renderMzc?.(); renderBojang(); renderHealth(); // renderConsent(); — 고객등록 동의서는 보류 (2026-11-30)
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
   v.querySelectorAll('[data-insedit]').forEach(b => b.onclick = async () => {   // 운영자: 전산 주소 고치기 (지점 전체에 적용)
@@ -3355,16 +3374,20 @@ async function viewWork(){
   if (!$('wkMain')) v.innerHTML = `<div class="card"><div class="empty loading">불러오는 중…</div></div>`;
   S.workView = S.workView || 'todo';
   const sbar = await subjBar(viewWork);
+  const secAll = isSec() && mine();
+  const byMember = (q) => secAll ? q : q.eq('member_id', who().id);
   const [pol, del, hcq] = await Promise.all([
     (async () => { const all = []; for (let i = 0; i < 20; i++){   // 계약이 1,000건 넘어도 전부 (1,000건씩)
-      const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id')
-        .or(`owner_id.eq.${who().id},recruiter_id.eq.${who().id}`).order('receipt_date', { ascending: false }).order('id').range(i * 1000, i * 1000 + 999);
+      let rq = sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,receipt_date,status,unpaid_count,paid_count,last_paid_month,contractor_name,insured_name,owner_id,recruiter_id');
+      if (!secAll) rq = rq.or(`owner_id.eq.${who().id},recruiter_id.eq.${who().id}`);   // 비서(내 화면): 지점 전체 계약
+      const r = await rq.order('receipt_date', { ascending: false }).order('id').range(i * 1000, i * 1000 + 999);
       if (r.error) return r; all.push(...r.data); if (r.data.length < 1000) break; } return { data: all, error: null }; })(),
-    sb.from('deliveries').select('*').eq('member_id', who().id).not('policy_id', 'is', null),
-    sb.from('happycalls').select('*').eq('member_id', who().id).neq('status', 'cleared').order('deadline'),
+    byMember(sb.from('deliveries').select('*')).not('policy_id', 'is', null),
+    byMember(sb.from('happycalls').select('*')).neq('status', 'cleared').order('deadline'),
   ]);
   if (pol.error){ v.innerHTML = `<div class="card"><div class="empty">불러오기 실패: ${esc(pol.error.message)}</div></div>`; return; }
-  S.work = { sbar, P: pol.data || [], D: Object.fromEntries((del.data || []).map(d => [d.policy_id, d])), HC: hcq?.data || [] };
+  if (secAll){ const nm = Object.fromEntries((S.subjPeople || []).map(p => [p.id, p.name])); (pol.data || []).forEach(x => { x._who = nm[x.owner_id] || nm[x.recruiter_id] || ''; }); }
+  S.work = { secAll, sbar, P: pol.data || [], D: Object.fromEntries((del.data || []).map(d => [d.policy_id, d])), HC: hcq?.data || [] };
   drawWork();
 }
 /* 프로세스 6단계는 계약자 한 분당 한 번만 — 같은 계약자의 계약이 여러 건이면 한 카드로 묶고, 누르면 그 계약들에 한꺼번에 완료 표시 */
@@ -3431,7 +3454,7 @@ function drawWork(){
 /* 실효·미납 모아보기 — SM: 우리 팀 / 지점장·운영자: 지점 전체 + 팀별 탭 */
 async function viewTeamLapse(v, modeSeg, bindMode){
   const people = await loadPeople(); if (!S.teams?.length) await loadTeams();
-  const all = S.me.is_owner || S.me.grade === 'BM';
+  const all = wide();
   const teams = all ? S.teams.filter(t => people.some(p => p.team_id === t.id)) : S.teams.filter(t => t.id === S.me.team_id);
   S.lapseTeam = all ? (S.lapseTeam || 'all') : S.me.team_id;
   S.lapseKind = S.lapseKind || 'unpaid';
@@ -3540,7 +3563,7 @@ async function toggleStep(pids, k){
   const ids = undo ? pids : pids.filter(id => !stepDate(W.D[id], k));
   const prev = Object.fromEntries(ids.map(id => [id, W.D[id]]));
   const rows = ids.map(id => { const d = W.D[id];
-    const row = { member_id: S.me.id, policy_id: id, checks: { ...(d?.checks || {}) }, delivered_at: d?.delivered_at || null, monitored_at: d?.monitored_at || null };
+    const row = { member_id: W.secAll ? (W.P.find(p => p.id === id)?.owner_id || S.me.id) : S.me.id, policy_id: id, checks: { ...(d?.checks || {}) }, delivered_at: d?.delivered_at || null, monitored_at: d?.monitored_at || null };
     if (k === 'deliver') row.delivered_at = undo ? null : today;
     else if (k === 'monitor') row.monitored_at = undo ? null : today;
     else if (undo) delete row.checks[k]; else row.checks[k] = today;
@@ -3883,6 +3906,7 @@ async function hubHC(){
    지점장: 지점 현황 · 팀별 리딩 · 실효·미납 · 유지율 · 시책·CANP (인사는 운영자만)
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
+  if (isSec()) return [['status', '지점 현황'], ['lapse', '실효·미납'], ['hc', '해피콜'], ['ret', '유지율']];
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
   if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사'], ['feedback', '의견']] : [])];
@@ -3933,7 +3957,7 @@ async function hubStatus(){
   if (!$('hub')) return;
   const ppl = (data || []).filter(Boolean);
   const kpi = (t) => `<div class="kpi"><div><b>${won(t.canp)}</b><span>이달 CANP${t.tgt ? ` (${pctOf(t.canp, t.tgt)}%)` : ''}</span></div><div><b>${t.logged}/${t.n}</b><span>어제 기록</span></div><div><b>${t.w3}명</b><span>3W 유지</span></div></div>`;
-  if (!isBranch()){   // SM: 우리 팀
+  if (!wide()){   // SM: 우리 팀
     const t = teamSum(ppl);
     h.innerHTML = `<div class="card"><div class="card-h"><h2>우리 팀 이번 달</h2><span class="sub">${t.n}명 · ${t.cnt}건</span></div>${kpi(t)}
         ${t.tgt ? `<div class="bar" style="margin-top:8px"><i style="width:${Math.min(100, pctOf(t.canp, t.tgt))}%"></i></div><div class="foot">팀 목표 ${won(t.tgt)} — ${t.canp >= t.tgt ? '달성!' : won(t.tgt - t.canp) + ' 남음'}</div>` : '<div class="foot">팀원 목표를 넣으면 달성률이 보여요.</div>'}
@@ -3989,7 +4013,7 @@ async function hubRet(){
   const mLine = (x) => `<div class="exp-item"><div><div class="t1">${esc(x.name)} <span class="sub">${esc(x.grade)}</span></div><div class="t2">${x.policies}건 · 유지분 ${won(x.kept)} / 모집분 ${won(x.raised)}</div></div><b style="${x.rate != null && x.rate < 80 ? 'color:var(--bad)' : ''}">${x.rate == null ? '-' : x.rate + '%'}</b></div>`;
   const byRate = (a, b) => (a.rate == null) - (b.rate == null) || Number(a.rate) - Number(b.rate);
   const note = '<div class="note">생보 · 기준회차 1~18회차 · 모집분 = 보험료×20 · 유지분 = 지금 정상인 계약 보험료×20 · 팀 유지율 = 유지분 합 ÷ 모집분 합 · 80% 미만은 빨간색</div>';
-  if (!isBranch()){
+  if (!wide()){
     const s = sum(ppl);
     h.innerHTML = `<div class="card"><div class="card-h"><h2>우리 팀 유지율</h2><span class="sub">${s.n}명 · ${s.pol}건</span></div>${kpi(s)}</div>
       <div class="card"><div class="card-h"><h2>팀원별</h2><span class="sub">낮은 순</span></div>${ppl.slice().sort(byRate).map(mLine).join('') || '<div class="empty">팀원이 없어요.</div>'}</div>${note}`;
@@ -4031,8 +4055,8 @@ async function viewManage(){
   const gradeOpts = (cur) => (isBM ? ['FC', 'ASM', 'SM', 'BM', '스태프'] : ['FC', 'ASM']).map(g => `<option value="${g}" ${g === cur ? 'selected' : ''}>${{ BM: '지점장(BM)', '스태프': '총무' }[g] || g}</option>`).join('');
   $('mlist').innerHTML = list.length ? list.map(m => `
     <div class="member card" data-id="${m.id}">
-      <div class="row" style="justify-content:space-between"><div><span class="nm">${esc(m.name)}</span> <span class="tag t-sub">${esc(f === 'pending' ? ({ FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무' }[m.requested_grade || 'FC']) + ' 신청' : (m.grade === '스태프' ? '총무' : m.grade === 'BM' ? '지점장' : m.grade))}</span> ${m.is_owner ? '<span class="tag t-ok">운영자</span>' : ''}${m.can_sync ? ' <span class="tag t-warn">동기화</span>' : ''}${m.rookie ? ' <span class="tag t-warn">신입</span>' : ''}</div>
-        <div class="muted">${['BM', '스태프'].includes(m.grade) || (f === 'pending' && ['BM', '스태프'].includes(m.requested_grade)) ? '팀 소속 없음' : esc(teamName(m.team_id))} · 사번 ${esc(m.emp_no || '-')}${m.meritz_no ? ' · 메리츠 ' + esc(m.meritz_no) : ''}</div></div>
+      <div class="row" style="justify-content:space-between"><div><span class="nm">${esc(m.name)}</span> <span class="tag t-sub">${esc(f === 'pending' ? ({ FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무', '비서': '비서' }[m.requested_grade || 'FC']) + ' 신청' : (m.is_secretary ? '비서' : m.grade === '스태프' ? '총무' : m.grade === 'BM' ? '지점장' : m.grade))}</span> ${m.is_owner ? '<span class="tag t-ok">운영자</span>' : ''}${m.can_sync ? ' <span class="tag t-warn">동기화</span>' : ''}${m.rookie ? ' <span class="tag t-warn">신입</span>' : ''}</div>
+        <div class="muted">${['BM', '스태프'].includes(m.grade) || (f === 'pending' && ['BM', '스태프', '비서'].includes(m.requested_grade)) ? '팀 소속 없음' : esc(teamName(m.team_id))} · 사번 ${esc(m.emp_no || '-')}${m.meritz_no ? ' · 메리츠 ' + esc(m.meritz_no) : ''}</div></div>
       <div class="muted">${esc(m.phone || '')} · 가입 ${String(m.created_at).slice(0, 10)}${m.approved_at ? ` · 승인 ${String(m.approved_at).slice(0, 10)}` : ''}${m.left_at ? ` · 퇴사 ${m.left_at}` : ''}</div>
       ${f === 'pending' ? `<div class="row" style="margin-top:10px"><button class="btn small" data-act="approve">승인</button><button class="btn small ghost" data-act="reject">반려</button></div>` : ''}
       ${f === 'active' && m.id !== S.me.id ? `
@@ -4057,9 +4081,9 @@ async function viewManage(){
     const id = b.closest('[data-id]').dataset.id, m = S.members.find(x => x.id === id), act = b.dataset.act;
     if (act === 'approve'){
       const rg = m.requested_grade || 'FC';
-      if (rg !== 'FC' && !S.me.is_owner) return toast('SM·지점장·총무 가입은 운영자(서정원)만 승인할 수 있어요');
-      const patch = { active: true }; if (rg !== 'FC') patch.grade = rg; if (rg === '스태프') patch.can_sync = true;
-      const label = { FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무(동기화 권한 포함)' }[rg];
+      if (rg !== 'FC' && !S.me.is_owner) return toast('SM·지점장·총무·비서 가입은 운영자(서정원)만 승인할 수 있어요');
+      const patch = { active: true }; if (rg !== 'FC') patch.grade = rg === '비서' ? '스태프' : rg; if (rg === '스태프') patch.can_sync = true; if (rg === '비서') patch.is_secretary = true;
+      const label = { FC: 'FC', SM: 'SM', BM: '지점장', '스태프': '총무(동기화 권한 포함)', '비서': '비서(비서 업무 화면)' }[rg];
       if (rg !== 'FC' && !confirm(`${m.name}님을 ${label}(으)로 승인할까요?`)) return;
       patch.approved_at = new Date().toISOString(); patch.approved_by = S.me.id;
       if (await upd(id, patch, `${m.name} ${label} 승인했어요`)){ S.people = null; viewManage(); }
@@ -4364,7 +4388,7 @@ async function viewIncAdmin(box){
 }
 
 /* 내 정보 */
-/* 폰 알림 (웹 푸시) — 매주 화 12시 위클리 · 매월 1일 12시 먼슬리 · 15일 확정 */
+/* 폰 알림 (웹 푸시) — 매주 화 12시 위클리 · 매월 1일 12시 먼슬리 · 20일 확정 */
 const PUSH_FN = SUPABASE_URL + '/functions/v1/rank-notify';
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -4430,7 +4454,7 @@ async function renderPushCard(stuck){
   const box = $('pushCard'); if (!box) return;
   const st = await pushState(); const on = st.can && st.perm === 'granted' && st.sub;
   box.innerHTML = `<div class="card"><div class="card-h"><h2>폰 알림</h2><span class="tag ${on ? 't-ok' : 't-sub'}">${on ? '켜짐' : '꺼짐'}</span></div>
-    <div class="foot" style="margin-top:0">매주 화 12시 위클리 랭킹 · 매월 1일 12시 지난달 먼슬리 · 15일 12시 먼슬리 확정(반송·철회 반영)</div>
+    <div class="foot" style="margin-top:0">매주 화 12시 위클리 랭킹 · 매월 1일 12시 지난달 먼슬리 · 20일 12시 먼슬리 확정(반송·철회 반영)</div>
     ${!st.can ? `<div class="exp-note" style="margin-top:10px">${st.why === 'ios-home' ? '아이폰은 Safari 공유 버튼 → <b>홈 화면에 추가</b>한 뒤, 홈 화면의 파워지점 앱에서 켤 수 있어요 (iOS 16.4 이상).' : '이 브라우저는 알림을 지원하지 않아요. 크롬이나 홈 화면 앱에서 열어 주세요.'}</div>`
       : on ? `<div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="pTest" style="flex:1">테스트 알림</button><button class="btn ghost" id="pOff" style="flex:1">이 폰 알림 끄기</button></div>`
       : `<button class="btn block" id="pOn">이 폰에서 알림 받기</button>${st.perm === 'denied' ? '<div class="err">알림이 차단돼 있어요. 폰 설정 → 앱/사이트 알림에서 허용해 주세요.</div>' : ''}${isAndroid() && (isStandalone() || stuck) ? `<div class="exp-note" style="margin-top:10px">${stuck ? '<b>허용 창이 안 떴어요.</b> ' : ''}홈 화면 앱에서는 허용 창이 안 뜨는 폰이 있어요. 그럴 땐 <b>크롬에서 한 번만</b> 켜면 이 앱에도 알림이 와요.</div><div style="display:flex;gap:8px;margin-top:8px"><a class="btn ghost" style="flex:1;text-align:center" href="${CHROME_URL}">크롬에서 열어 켜기</a><button class="btn ghost" id="pCopy" style="flex:1">주소 복사</button></div>` : ''}`}</div>`;
@@ -4446,7 +4470,7 @@ async function pushPrompt(){ // 알림 안 켠 사람에게 한 번 안내 (닫�
   const v = $('view'); if (!v || $('pushNag')) return;
   const el = document.createElement('div'); el.className = 'card'; el.id = 'pushNag';
   el.innerHTML = `<div class="row-b"><b>랭킹 알림 받기</b><button class="icon-btn" id="pnX" aria-label="닫기">${ic('x')}</button></div>
-    <div class="foot" style="margin-top:4px">매주 화 12시 위클리 · 매월 1일 먼슬리 · 15일 확정 순위를 폰 알림으로 받아요.</div><button class="btn block" id="pnOn" style="margin-top:10px">알림 켜기</button>`;
+    <div class="foot" style="margin-top:4px">매주 화 12시 위클리 · 매월 1일 먼슬리 · 20일 확정 순위를 폰 알림으로 받아요.</div><button class="btn block" id="pnOn" style="margin-top:10px">알림 켜기</button>`;
   const top = v.querySelector('.home-top'); (top ? top.nextSibling : v.firstChild) ? v.insertBefore(el, top ? top.nextSibling : v.firstChild) : v.appendChild(el);
   $('pnX').onclick = () => { try { localStorage.setItem('pf_push_nag', '1'); } catch (_) {} el.remove(); };
   $('pnOn').onclick = async () => { await pushOn(); const s2 = await pushState(); if (s2.sub) el.remove(); };
@@ -4498,7 +4522,9 @@ function screenLabel(){
   if (t === 'home') return '홈 › ' + (HV_L[S.homeView || 'today'] || '오늘');
   if (t === 'work') return '계약관리 › ' + (WV_L[S.workView || 'todo'] || '');
   if (t === 'team' || t === 'branch'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return (t === 'team' ? '우리 팀' : '지점 관리') + (sec ? ' › ' + sec : ''); }
-  return ({ tools: '도구', rank: '랭킹', more: '내 정보', canp: '총무' })[t] || t;
+  if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', req: '요청함', card: '카드납', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판' }[S.secView || 'cal'] || '');
+  if (t === 'office'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return '지점 현황' + (sec ? ' › ' + sec : ''); }
+  return ({ tools: '도구', rank: '랭킹', more: '내 정보', canp: '총무', sperf: '실적' })[t] || t;
 }
 const fbTime = (d) => { const x = new Date(d); return `${x.getMonth() + 1}.${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
 const FB_SCREENS = ['홈 › 오늘', '홈 › 고객', '홈 › 실적', '홈 › 급여', '계약관리', '도구', '랭킹', '우리 팀', '내 정보', '알림', '설치·로그인', '기타'];
