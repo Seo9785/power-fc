@@ -7,5 +7,11 @@ echo  - 메리츠 영업지원(MatrixGear)에 공용 코드로 로그인된 상태여야 해요
 echo  - 이 창을 닫으면 처리가 멈춰요
 echo ============================================
 python -m pip install -q pymupdf cryptography >nul 2>nul
+:again
 python consent_relay.py
+if %errorlevel%==75 (
+  echo 멈춘 작업이 있어 10초 뒤 다시 켭니다...
+  timeout /t 10 /nobreak >nul
+  goto again
+)
 pause

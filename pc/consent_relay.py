@@ -57,21 +57,132 @@ def make_pdf(req):
     return consent_meritz.make_pdf(req)
 
 
+BJ_IN, BJ_OUT = "powerfc-bojang-q-v1", "powerfc-bojang-v1"
+
+
+def read_meritz(q):
+    """메리츠 보장분석 읽기 (bojang_meritz.py, 메리츠 자동화 쪽에서 채움).
+    q: {"name": 고객 이름, "birth": "YYMMDD", "fcCode", "fcName"}
+    돌려줌: ("done", {"고객": {name, birth, gender}, "계약": [...], "동의만료": "YYYY-MM-DD"})
+          | ("no_consent", "동의 없음") | ("fail", "짧은 까닭")  — 까닭에 고객 정보 넣지 않기"""
+    try:
+        import bojang_meritz
+    except ImportError:
+        return "fail", "메리츠 보장분석 읽기가 아직 연결 안 됐어요"
+    return bojang_meritz.read(q)
+
+
+def one_bojang(P, key, tok):
+    """보장분석 불러오기 요청 1건 처리. 처리했으면 True"""
+    rows = P.http("POST", "/rest/v1/rpc/bojang_next", {}, tok) or []
+    if not rows:
+        return False
+    r = rows[0]
+    q = res = None
+    try:
+        q = json.loads(SB.open_(key, r["id"], r["sealed"], BJ_IN))
+        if not q.get("name") or len("".join(c for c in str(q.get("birth") or "") if c.isdigit())) != 6:
+            raise RuntimeError("이름·생년월일 누락")
+        st, res = read_meritz(q)
+        if st == "done":
+            res.setdefault("읽은시각", datetime.datetime.now().isoformat(timespec="seconds"))
+            P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": "done", "p_payload": SB.seal(r["pubkey"], r["id"], res, BJ_OUT)}, tok)
+            say(f"보장분석 1건 보냄 ({r.get('requester_name') or ''} FC)")
+        else:
+            P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": st, "p_msg": str(res)[:120]}, tok)
+            say(f"보장분석 {st}: {res}")
+    except Exception as e:
+        why = str(e)[:120] if isinstance(e, RuntimeError) else "읽기 실패"
+        if "InvalidTag" in type(e).__name__:
+            why = "PC 키가 바뀌었어요. 다시 눌러 주세요"
+        P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": "fail", "p_msg": why}, tok)
+        say(f"보장분석 못 읽음: {why}")
+    finally:
+        q = res = None   # 고객 정보는 바로 버림
+    return True
+
+
+
+KEEP_EVERY = int(os.environ.get("MZ_KEEP_EVERY", "8")) * 60   # 메리츠 sessionCheck 11분보다 짧게
+
+
+def keep_meritz(state):
+    """쉬는 동안 10분마다 메리츠 로그인 유지 (ezmeritz\\mz_keepalive.py 의 check 재사용).
+    보이는 '연장' 단추만 누르고 가벼운 요청을 보낸다. 끊겼으면 한 번만 알린다."""
+    try:
+        import consent_meritz
+        d = consent_meritz._mz_dir()
+        if str(d) not in sys.path:
+            sys.path.insert(0, str(d))
+        import mz_keepalive as K
+        st = K.check(K.MATRIX_PORT, "메리츠 화면(9223)", False)
+    except Exception as e:
+        say(f"메리츠 로그인 유지 확인 실패: {type(e).__name__}")
+        return state
+    if st == "ok":
+        try:
+            say("메리츠 세션 유지: " + consent_meritz.refresh_nav())
+        except Exception as e:
+            say(f"메리츠 세션 유지 이동 실패: {type(e).__name__}")
+        if state != "ok":
+            say("메리츠 로그인 정상")
+        return "ok"
+    if state == "ok":
+        say("메리츠 로그인이 풀렸어요. 메리츠에 다시 로그인해 주세요.")
+        try:
+            K.notify("메리츠 로그인이 풀렸어요 (동의서·보장분석 처리 멈춤)")
+        except Exception:
+            pass
+    return st
+
+
+# 감시: 메리츠 창이나 인터넷이 멈춰 한 작업이 너무 오래 서 있으면 프로그램을 끝내고
+# 켜기 파일(11_…bat)이 다시 켠다. 처리 중이던 요청은 서버가 10분 뒤 다시 줄 세운다.
+STUCK_SEC = int(os.environ.get("RELAY_STUCK_SEC", "300"))
+_beat = [time.time()]
+
+
+def _watchdog():
+    import threading
+
+    def loop():
+        while True:
+            time.sleep(15)
+            if time.time() - _beat[0] > STUCK_SEC:
+                say(f"한 작업이 {STUCK_SEC // 60}분 넘게 멈춰 있어 처리 프로그램을 다시 켭니다")
+                os._exit(75)
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def run():
     import powerfc_sync as P
     key = SB.load_or_make_key(KEY)
     tok = P.login()
     P.http("POST", "/rest/v1/rpc/pc_key_set", {"p_name": "meritz", "p_pubkey": SB.pub_jwk(key)}, tok)
-    say("동의서 요청 처리 시작 (Ctrl+C 로 끝)")
+    say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
+    last_keep, mz_state = time.time(), "ok"
+    _watchdog()
     while True:
+        _beat[0] = time.time()
         try:
+            if time.time() - last_keep > KEEP_EVERY:
+                mz_state, last_keep = keep_meritz(mz_state), time.time()
             if time.time() - last_tok > 1800:
                 tok, last_tok = P.login(), time.time()
             rows = P.http("POST", "/rest/v1/rpc/consent_next", {}, tok) or []
             if not rows:
+                try:
+                    if one_bojang(P, key, tok):   # 동의서가 없을 때 보장분석 불러오기 (같은 메리츠 창을 차례로)
+                        idle = 0
+                        continue
+                except Exception as e:
+                    if "bojang_next" in str(e) or "404" in str(e)[:4]:
+                        pass   # 서버에 041 이 아직 없으면 조용히 넘김
+                    else:
+                        raise
                 idle += 1
-                time.sleep(3 if idle < 20 else 6)
+                time.sleep(1.5 if idle < 40 else 3)
                 continue
             idle = 0
             r = rows[0]

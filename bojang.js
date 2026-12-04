@@ -99,8 +99,7 @@
   }
 
 
-  // ── 보험 분석 리포트 PDF (보맵 마이데이터 '보험 분석 리포트') → 기존 계약 ──
-  // pages: [[{str, x, y}]] (HEALTH.readPdf 결과, y는 위에서부터). 전부 폰 안에서만 처리
+  // ── 보험사 이름 정리 (메리츠 보장분석 · 가입제안서 공통) ──
   const INS_MAP = [['흥국생명', '흥국생명'], ['흥국화재', '흥국화재'], ['라이나생명', '라이나생명'], ['라이나손해', '라이나손보'], ['에이비엘', 'ABL생명'], ['ABL', 'ABL생명'],
     ['KB생명', 'KB라이프'], ['KB라이프', 'KB라이프'], ['KB손해', 'KB손해보험'], ['메리츠', '메리츠화재'], ['삼성화재', '삼성화재'], ['삼성생명', '삼성생명'], ['현대해상', '현대해상'],
     ['DB손해', 'DB손해보험'], ['DB생명', 'DB생명'], ['한화생명', '한화생명'], ['한화손해', '한화손해보험'], ['롯데손해', '롯데손해보험'], ['하나생명', '하나생명'], ['하나손해', '하나손해보험'],
@@ -131,120 +130,6 @@
   // 실손 세대: 가입일 기준 (2009.10 / 2017.04 / 2021.07 개편). 5세대 등은 FC가 고쳐 주세요
   function silbiGen(date) { const d = String(date || '').replace(/\./g, '-'); if (!d) return ''; if (d < '2009-10') return '1세대'; if (d < '2017-04') return '2세대'; if (d < '2021-07') return '3세대'; if (d < '2026-05-06') return '4세대'; return '5세대'; }
 
-  function parseReport(pages) {
-    const out = { name: '', contracts: [], skipped: [], cols: 0 };
-    const cols = [];      // 상품별 주요 보장 표의 열(계약) — {name, premium, rows: {보장명: 원}}
-    const details = [];   // 계약 상세 — {ins, product, date, premium, count, riders: [[특약명, 원]]}
-    for (const items0 of pages) {
-      const items = items0.map(t => ({ ...t, str: String(t.str).replace(/[\u0000￿]/g, '') })).filter(t => t.str.trim());
-      const L = lines(items), first = (L[0] || {}).text || '';
-      if (!out.name) { const m = L.map(l => l.text).join('\n').match(/(\S+)\s*고객님의/); if (m) out.name = m[1]; }
-      if (!out.birth) { const all = L.map(l => l.text).join(' '), b = all.match(/생일\s*(\d{4}\.\d{2}\.\d{2})/), g = all.match(/(남성|여성)\s*\/\s*(\d+)세/); if (b) out.birth = b[1]; if (g) out.gender = g[1]; }
-      if (/^상품별 주요 정상 보장/.test(first)) {
-        const head = L.find(l => /^상품명/.test(l.items[0].str) || l.items.some(t => t.str === '상품명'));
-        const prem = L.find(l => l.items.some(t => t.str === '보험료' && t.x < 150));
-        if (!head || !prem) continue;
-        const band = (x) => Math.floor((x - 250) / 80);
-        const names = [];
-        items.filter(t => t.x >= 250 && t.y > head.y - 12 && t.y < prem.y - 6).sort((a, b) => a.y - b.y || a.x - b.x).forEach(t => { const b = band(t.x); if (b >= 0) names[b] = (names[b] || '') + t.str; });
-        const premiums = []; prem.items.filter(t => t.x >= 250).forEach(t => { premiums[band(t.x)] = wonOf(t.str); });
-        const key = names.join('|');
-        let grp = cols.filter(c => c.key === key);
-        if (!grp.length) { grp = names.map((n, i) => ({ key, name: n, premium: premiums[i] || 0, rows: {} })).filter(c => c.name); cols.push(...grp); }
-        for (const l of L) {
-          if (l.y <= prem.y + 4) continue;
-          const lab = l.items.filter(t => t.x >= 60 && t.x < 180 && !/^[\d,]+원?$/.test(t.str)).map(t => t.str).join(' ').trim();
-          if (!lab) continue;
-          l.items.filter(t => t.x >= 250 && /^[\d,]+$/.test(t.str)).forEach(t => { const c = grp[band(t.x)]; if (c) c.rows[lab] = wonOf(t.str); });
-        }
-        continue;
-      }
-      if (/^보험 상품별 계약 상세/.test(first)) {
-        const hl = L[1]; if (!hl) continue;
-        const ht = hl.text.replace(/^\(주\)\s*/, ''), hm = ht.match(/^(.*?(?:주식회사|\(주\)|보험))\s+(.*)$/);
-        const insT = hm ? hm[1] : hl.items[0].str, prod = hm ? hm[2] : hl.items.slice(1).map(t => t.str).join(' ');
-        const val = (label) => { const l = L.find(x => x.items.some(t => t.str === label)); if (!l) return ''; const i = l.items.findIndex(t => t.str === label); return (l.items[i + 1] || {}).str || ''; };
-        const cdate = val('계약일자');
-        let d = cdate ? details.find(x => x.insRaw === insT && norm(x.product) === norm(prod) && x.date === cdate && x.premium === wonOf(val('납입보험료')))
-                      : details.filter(x => x.insRaw === insT && norm(x.product) === norm(prod)).pop();   // 계약 정보 없는 쪽 = 앞 계약의 이어지는 쪽
-        if (!d) { d = { insRaw: insT, ins: insName(insT), product: prod, date: val('계약일자'), premium: wonOf(val('납입보험료')), count: wonOf(val('총 납입횟수')), period: val('보험기간'), riders: [] }; details.push(d); }
-        const th = L.find(l => l.items.some(t => t.str === '특약명'));
-        if (!th) continue;
-        let pend = '';
-        for (const l of L) {
-          if (l.y <= th.y) continue;
-          const nm = l.items.filter(t => t.x < 185).map(t => t.str).join(''), amt = l.items.find(t => t.x >= 260 && t.x < 380 && /원$/.test(t.str));
-          if (/담당 플래너|발행일자/.test(l.text)) break;
-          if (amt) { d.riders.push([(pend + nm).trim(), wonOf(amt.str)]); pend = ''; } else pend += nm;
-        }
-      }
-    }
-    // 열 ↔ 계약 상세 짝짓기 (상품명, 안 되면 순서)
-    cols.forEach((c, i) => {
-      const n = norm(c.name);
-      const same = (x) => { const a = norm(x.product), k = Math.min(10, a.length, n.length); return k >= 4 && a.slice(0, k) === n.slice(0, k); };
-      const d = details.find(x => !x.used && same(x) && x.premium === c.premium) || details.find(x => !x.used && same(x)) || null;
-      if (d) d.used = true;
-      const ins = d ? d.ins : '', kind = kindOfIns(ins), R = c.rows, g = (k) => R[k] || 0, m = (w) => w ? String(Math.round(w / 100) / 100) : '';
-      const cov = {}, lifeNotes = [];
-      if (kind === 'life') {
-        // 일반사망·일반입원 = 질병과 재해(상해)에 똑같이 나오는 금액(둘 중 작은 쪽). 재해만 더 큰 부분은 재해 특약이라 비고에 적음
-        // 예: 질병 입원 2만 + 재해 입원 4만 → 일반입원 2만, 비고 '재해입원 +2만' (서정원 2026-12-03)
-        const both = (dz, ac) => { const x = g(dz), y = g(ac); return { gen: x && y ? Math.min(x, y) : 0, dz: x, ac: y }; };
-        const won = (w) => fmt(w / 10000);
-        const dt = both('질병 사망', '상해 사망'), dGen = g('일반 사망') || dt.gen;
-        if (dGen) cov.death = { a: m(dGen) };
-        if (dt.ac > dGen) lifeNotes.push(`재해사망 ${dGen ? '+' : ''}${won(dt.ac - dGen)}`);
-        if (dt.dz > dGen) lifeNotes.push(`질병사망 ${dGen ? '+' : ''}${won(dt.dz - dGen)}`);
-        // 1일 이상 입원일당이 없으면 4일 이상, 그다음 종합병원 입원일당으로 (라이나 골라담는건강 1만 = 일반입원, 서정원 2026-12-03)
-        let ht = both('질병 입원 일당', '상해 입원 일당');
-        if (!ht.dz && !ht.ac) { ht = both('질병 입원(4일 이상)', '상해(4일 이상)'); if (ht.gen) lifeNotes.push('입원 4일 이상'); }
-        if (!ht.dz && !ht.ac) { ht = both('질병 종합병원 입원 일당', '상해 종합병원 입원 일당'); if (ht.gen) lifeNotes.push('종합병원 입원'); }
-        if (ht.gen) cov.hosp = { a: m(ht.gen) };
-        if (ht.ac > ht.gen) lifeNotes.push(`재해입원 ${ht.gen ? '+' : ''}${won(ht.ac - ht.gen)}`);
-        if (ht.dz > ht.gen) lifeNotes.push(`질병입원 ${ht.gen ? '+' : ''}${won(ht.dz - ht.gen)}`);
-        const rs = (d ? d.riders : []), jong = (k) => (rs.find(([nm]) => /질병/.test(nm) && /수술/.test(nm) && new RegExp('[\\[(（]?(질병)?' + k + '종[\\])）]').test(nm)) || [])[1];
-        const j1 = jong(1), j5 = jong(5);
-        // 리포트의 '질병 수술비' = 1종, '종수술비' = 5종 (예: ABL 소중한종신 20만~600만). 특약에 1종/5종이 따로 있으면 그걸 우선
-        const s1 = j1 || g('질병 수술비'), s5 = j5 || g('종수술비');
-        if (s1 || s5) cov.surg = { a: m(s1), b: m(s5) };
-      }
-      if (g('일반암 진단비')) {   // 생활비(자금) 지급형은 진단비에 생활자금이 들어 있음 → 표에 '생활자금 포함' (서정원 2026-12-03)
-        const w = g('일반암 진단비'), live = /생활비|생활자금/.test(c.name + ((d && d.product) || '')) || (w >= 1e8 && w % 1e7 !== 0);
-        cov.cancer = live ? { a: m(w), live: true } : { a: m(w) };
-        if (live) lifeNotes.push('암진단 생활자금 포함');
-      }
-      // 암수술비는 '암수술' 이름의 담보가 있는 계약만 (보맵 '암 수술비' 줄에는 신수술·종수술처럼 암에도 나오는 일반 수술비가 섞임, 메리츠 기준이 맞음 서정원 2026-12-03)
-      const rsAll = d ? d.riders.map(([nm]) => nm).join(' ') : '';
-      const csA = g('암 수술비') && (!rsAll || /암\s*수술|암수술/.test(rsAll + c.name)) ? g('암 수술비') : 0;
-      if (csA || g('표적항암약물허가 치료비')) cov.cancerSurg = { a: m(csA), b: m(g('표적항암약물허가 치료비')) };
-      if (g('암 입원 일당(1일 이상)') || g('암 통원비')) cov.cancerHosp = { a: m(g('암 입원 일당(1일 이상)')), b: m(g('암 통원비')) };   // 왼쪽 입원 / 오른쪽 통원
-      if (g('뇌혈관질환 진단비')) cov.brain = { a: m(g('뇌혈관질환 진단비')) };
-      if (g('허혈성심장질환 진단비')) cov.heart = { a: m(g('허혈성심장질환 진단비')) };
-      if (g('질병 입원 의료비')) cov.silbi = { a: silbiGen(d && d.date) };
-      const drv = [['운전자 벌금(인)', '벌금'], ['교통사고 처리 지원금(중상해 시)', '교통사고처리'], ['변호사 선임 비용(경찰 조사 미포 함)', '변호사']].filter(([k]) => g(k)).map(([k, l]) => `${l} ${fmt(g(k) / 10000)}`);
-      if (drv.length) cov.driver = { a: drv.join(', ') };
-      const notes = [...lifeNotes];
-      if (!g('뇌혈관질환 진단비') && g('뇌졸중 진단비')) notes.push(`뇌졸중 ${fmt(g('뇌졸중 진단비') / 10000)}`);
-      if (!g('허혈성심장질환 진단비') && g('급성심근경색 진단비')) notes.push(`급성심근경색 ${fmt(g('급성심근경색 진단비') / 10000)}`);
-      if (g('소액·유사암 진단비')) notes.push(`유사암 ${fmt(g('소액·유사암 진단비') / 10000)}`);
-      if (/갱신/.test(c.name)) notes.push('갱신형');
-      const count = d ? d.count : 0;
-      const end = ((d && d.period) || '').split('~')[1];
-      let paidUp = false;   // 계약일 + 총 납입횟수(월납) 가 오늘 전이면 납입 끝남 (리포트 '남은 보험료 0원'과 같은 뜻)
-      if (d && d.date && d.count) { const [y, mo] = d.date.split('.').map(Number), t = new Date(y, mo - 1 + d.count, 1); paidUp = t <= new Date(); }
-      const con = { side: 'old', keep: true, ins, kind, product: productType(c.name), full: (d && d.product) || c.name, start: d ? d.date : '', end: end ? end.trim() : '', renew: /갱신/.test(c.name), paidUp, cov,
-        premium: String(c.premium || (d && d.premium) || ''), term: count && count % 12 === 0 ? `${count / 12}년납` : (count ? `${count}회` : ''), note: notes.join(', ') };
-      if (!Object.keys(cov).length) {   // 주요보장이 없어도 보유 계약은 모두 기재. 대표 보장 2개를 비고에
-        const top = Object.entries(R).filter(([k, v]) => v > 0 && !(kind === 'life' && /^(상해|질병) (사망|입원 일당)$/.test(k))).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k.replace(/\s+/g, ' ')} ${fmt(v / 10000)}`);
-        con.note = [top.join(', '), con.note].filter(Boolean).join(', ');
-        out.skipped.push(con);
-      }
-      out.contracts.push(con);
-    });
-    out.cols = cols.length;
-    return out;
-  }
 
 
   // ── 보장 진단 (상담 화면용) — 권장 기준은 지점 기본값, 바꾸려면 여기만 고치면 됨 (만원) ──
@@ -413,5 +298,5 @@
   const colTitle = (c) => [c.ins || '', c.product || ''].filter(Boolean).join('\n');
   const signed = (n) => (n > 0 ? '+ ' : n < 0 ? '- ' : '') + won(Math.abs(n));
 
-  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, parseReport, insName, silbiGen, diagnose, BENCH, fromMeritz, parseProposal, amtMan };
+  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, insName, silbiGen, diagnose, BENCH, fromMeritz, parseProposal, amtMan };
 })(typeof window !== 'undefined' ? window : globalThis);

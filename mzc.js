@@ -41,7 +41,7 @@ async function renderMzc(){
     return `<span class="tag t-sub">대기${s.ahead ? ' · 앞에 ' + s.ahead + '건' : ''}</span>`;
   };
   box.innerHTML = `<div class="card"><div class="row-b"><h2 style="margin:0">메리츠 동의서</h2><button class="btn small" id="mzcNew">동의 요청 만들기</button></div>
-    <div class="muted" style="font-size:12px;margin-top:6px">고객이 이 폰에서 직접 체크하고 서명하면, 메리츠 전산이 켜진 PC가 가입설계동의서를 만들어 서명을 넣어 보내요. PDF가 오면 모바일 팩스로 <b>${MZC_FAX}</b>에 보내 주세요. 동의가 들어가면 보장분석을 메리츠에서 읽을 수 있어요(90일).</div>
+    <div class="muted" style="font-size:12px;margin-top:6px">고객이 이 폰에서 직접 체크하고 서명하면, 메리츠 전산이 켜진 PC가 가입설계동의서를 만들어 서명을 넣어 보내요. PDF(FC용·공용 코드용 2장, 6쪽)가 오면 모바일 팩스로 <b>${MZC_FAX}</b>에 한 번에 보내 주세요. 동의가 들어가면 보장분석을 메리츠에서 읽을 수 있어요(90일).</div>
     ${list.length ? `<div style="margin-top:10px">${list.slice().reverse().map(x => {
       const s = st[x.id] || {};
       return `<div style="padding:11px 0;border-top:1px solid var(--line2)"><div class="row-b"><b>${esc(x.name)} <span class="muted" style="font-size:12px;font-weight:500">${mzcTime(x.at)}</span></b>${tag(x)}</div>
@@ -135,7 +135,8 @@ function mzcClose(force){
 }
 async function mzcPcKey(){
   if (window.PF_DEMO) return '{"demo":1}';
-  const { data } = await sb.from('pc_keys').select('pubkey,updated_at').eq('name', 'meritz').maybeSingle();
+  const { data, error } = await sb.from('pc_keys').select('pubkey,updated_at').eq('name', 'meritz').maybeSingle();
+  if (error) throw new Error(error.message);
   return data?.pubkey || null;
 }
 function mzcDraw(){
@@ -157,10 +158,11 @@ function mzcDraw(){
         <div class="row-b" style="padding:8px 0"><b>내 사번 ${code ? esc(code) : ''}</b>${code ? '<span class="tag t-sub">내 영업지원용</span>' : '<span class="tag red">사번 없음</span>'}</div>
         ${code ? '' : '<div class="muted" style="font-size:12px;color:var(--bad)">내 정보에서 메리츠 사번(9자리)을 먼저 넣어 주세요. 동의서 취급자 코드로 들어가요.</div>'}</div>
       <div class="card muted" style="font-size:13px">다음 화면부터는 고객 화면이에요. 폰을 고객에게 건네면 고객이 동의 항목 10개를 직접 체크하고 서명해요. 끝나면 PC가 동의서를 만들어 이 폰으로 보내요.</div>${copy}</div>`
-      + foot('고객에게 체크·서명 받기', !!code);
+      + foot('고객에게 체크·서명 받기', true);
   } else if (M.step === 'check'){
     h = `<div class="mzc-hero"><button class="mzc-back light" id="mzcBack">이전</button><div class="mzc-brand">POWER BRANCH</div><div class="mzc-h1">${esc(M.name)} 님, 보험 설계 동의</div><div class="mzc-h2">메리츠화재 · 담당 ${esc(S.me?.name || '')} FC</div><span class="mzc-pill light">고객님이 직접 체크하고 서명해 주세요</span></div>
       <div class="mzc-body">
+      <div class="muted" style="font-size:12.5px;margin:0 2px 12px">이 동의는 담당 FC 코드와 지점 공용 코드(보장분석용) 두 곳으로 접수돼요. 동의서 두 장에 같은 체크와 서명이 들어가요.</div>
       <div class="mzc-all${done === 10 ? ' on' : ''}" id="mzcAll"><span class="mzc-box">${done === 10 ? ic('check', 16) : ''}</span><div><b>전체 동의</b><div class="muted" style="font-size:12px">누르면 아래 10개가 모두 '동의함'이 돼요</div></div></div>
       <div class="row-b" style="font-size:12px;color:var(--sub);margin:12px 2px 4px"><span>10개 중 <b style="color:var(--navy)">${done}개</b> 동의 · 모두 필수</span><span>문항을 누르면 내용이 펼쳐져요</span></div>
       <div class="bar" style="margin:0 2px 12px"><i style="width:${done * 10}%"></i></div>
@@ -203,8 +205,12 @@ function mzcBind(d){
       M.name = M.name.trim();
       if (!M.name) return toast('고객 이름을 넣어 주세요');
       if (M.rrn1.length !== 6 || M.rrn2.length !== 7) return toast('주민등록번호 13자리를 넣어 주세요');
-      next.disabled = true; const key = await mzcPcKey(); next.disabled = false;
-      if (!key) return toast('동의서를 만들 PC가 아직 연결 안 됐어요. 총무님께 알려 주세요');
+      if (!S.me?.meritz_no) return toast('내 정보에서 메리츠 사번(9자리)을 먼저 넣어 주세요');
+      next.disabled = true; next.textContent = '확인 중…';
+      let key = null;
+      try { key = await mzcPcKey(); } catch (e) { toast('확인하지 못했어요: ' + (e.message || e)); }
+      next.disabled = false; next.textContent = '고객에게 체크·서명 받기';
+      if (!key) return toast('동의서를 만들 PC가 아직 연결 안 됐어요. PC에서 요청 처리 프로그램을 켜 주세요');
       M.pcKey = key; M.step = 'check'; mzcDraw();
     };
   } else if (M.step === 'check'){

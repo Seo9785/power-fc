@@ -36,3 +36,20 @@ window.INSURERS = [
   ['damage','MG손해보험','https://mganet.mggeneralins.com','1588-5959'],
   ['damage','AIG손해보험','https://aigen-ga.aig.co.kr','1544-2792'],
 ];
+
+// 보험사 로고 — 회사 홈페이지 아이콘을 폰에서 바로 받아 씀. 못 받거나 흐리면(32px 미만) 회사 색 글자 배지로 [도메인, 배지 글자, 색]
+// 2026-12-04 확인: 아이콘이 깔끔하게 나오는 곳은 절반 정도. 도메인이 비어 있으면 배지만 (MG손보 주소는 예별손보 아이콘이 나와서 뺌)
+window.INS_LOGO = {
+  '미래에셋생명': ['life.miraeasset.com', '미래', '#f58220'], '신한라이프': ['shinhanlife.co.kr', '신한', '#0046ff'], '흥국생명': ['heungkuklife.co.kr', '흥국', '#d6001c'],
+  '삼성생명': ['www.samsunglife.com', '삼성', '#1428a0'], '한화생명': ['www.hanwhalife.com', '한화', '#f37321'], '교보생명': ['kyobo.com', '교보', '#1e5aa8'],
+  'KB라이프': ['www.kblife.co.kr', 'KB', '#d9a400'], 'iM라이프': ['imlifeins.co.kr', 'iM', '#00a6a0'], '메트라이프': ['www.metlife.co.kr', 'Met', '#0090da'],
+  'DB생명': ['idblife.com', 'DB', '#00a651'], 'ABL생명': ['abllife.co.kr', 'ABL', '#e4002b'], '동양생명': ['myangel.co.kr', '동양', '#e8541e'],
+  '라이나생명': ['www.lina.co.kr', '라이나', '#00a3e0'], 'NH농협생명': ['nhlife.co.kr', 'NH', '#0f9d58'], '처브라이프': ['chubblife.co.kr', '처브', '#1a1a1a'],
+  'BNP파리바카디프': ['cardif.co.kr', 'BNP', '#00915a'], '푸본현대생명': ['fubonhyundai.com', '푸본', '#0057a8'], '하나생명': ['hanalife.co.kr', '하나', '#009490'],
+  'KDB생명': ['kdblife.co.kr', 'KDB', '#004c97'], 'AIA생명': ['aia.co.kr', 'AIA', '#d31145'], 'IBK연금보험': ['ibki.co.kr', 'IBK', '#0d5bab'],
+  '메리츠화재': ['meritzfire.com', '메리츠', '#e60012'], 'KB손해보험': ['kbinsure.co.kr', 'KB', '#d9a400'], '한화손해보험': ['hwgeneralins.com', '한화', '#f37321'],
+  'DB손해보험': ['www.directdb.co.kr', 'DB', '#00a651'], '현대해상': ['hi.co.kr', '현대', '#f47920'], '흥국화재': ['www.heungkukfire.co.kr', '흥국', '#d6001c'],
+  '삼성화재': ['samsungfire.com', '삼성', '#1428a0'], '라이나손보': ['linagi.com', '라이나', '#00a3e0'], 'NH농협손보': ['www.nhfire.co.kr', 'NH', '#0f9d58'],
+  '하나손해보험': ['hanainsure.co.kr', '하나', '#009490'], '롯데손해보험': ['lotteins.co.kr', '롯데', '#e60012'], 'MG손해보험': ['', 'MG', '#e2231a'],
+  'AIG손해보험': ['www.aig.co.kr', 'AIG', '#001871'],
+};

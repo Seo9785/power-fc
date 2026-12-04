@@ -103,23 +103,64 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
                 if not M.close_windows(page, lambda w, k=key: k in w, key):
                     raise RuntimeError("이전 동의 창을 못 닫음")
             M.find(page, "#mf_wfmQuickBar_icn01").first.click()
-            if not _wait(lambda: M.find(page, f"[id*='{AG}']"), 30):
-                raise RuntimeError("동의 창이 안 열림")
-            time.sleep(1.5)
-            # 취급자 코드 → Tab → 이름 확인
-            code = M.find(page, f"[id*='{AG}'][id$='_Edit00']:visible")
+            # 취급자 줄 칸은 동의 창 안의 wq_uuid_NNNN_Edit00/01 (칸 id에는 FNGCMCC0900이 없음). 같은 창의 연락처 칸(…divContent_Edit00, 비활성)과
+            # 고객명 칸(…Tab00_…_Edit01)도 _Edit00/_Edit01로 끝나므로 wq_uuid로 가려낸다.
+            # 예전에 닫힌 동의 창 조각이 숨은 채 남아 있을 수 있어, id 조각이 아니라
+            # 보이는 취급자 칸이 실제로 생겼는지로 창이 열렸는지 판단한다.
+            code = _wait(lambda: M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible"), 30)
             if not code:
-                raise RuntimeError("취급자 칸을 못 찾음")
-            code.first.click(); page.keyboard.press("Control+a")
-            page.keyboard.type(str(fc_code), delay=30); page.keyboard.press("Tab")
-            got = _wait(lambda: (M.find(page, f"[id*='{AG}'][id$='_Edit01']") or None) and
-                        _norm(M.find(page, f"[id*='{AG}'][id$='_Edit01']").first.input_value()), 5)
+                raise RuntimeError("동의 창이 안 열림(취급자 칸 없음)")
+            time.sleep(1.5)
+            # 취급자 코드 → Tab → 이름 확인. 창이 그리는 중이거나 로딩 막이 덮으면
+            # 클릭이 안 들어가므로 짧게 여러 번 시도하고, 끝내 안 되면 focus로 넣는다.
+            for _ in range(6):
+                try:
+                    M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible").first.click(timeout=3000)
+                    break
+                except Exception:
+                    time.sleep(1)
+            else:
+                try:
+                    M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible").first.focus(timeout=3000)
+                except Exception:
+                    raise RuntimeError("취급자 칸을 누를 수 없음")
+            if not str(fc_code or "").strip():
+                raise RuntimeError("요청에 FC 메리츠 사번이 비어 있음")
+            page.keyboard.press("Control+a")
+            page.keyboard.type(str(fc_code), delay=30)
+            ed0 = M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible")
+            if ed0 and _norm(ed0.first.input_value()) != _norm(fc_code):
+                # 키 입력이 다른 곳으로 갔으면 칸에 직접 넣는다.
+                ed0.first.fill(str(fc_code), timeout=3000)
+            page.keyboard.press("Tab")
+            # 숨은 예전 창 조각의 빈 이름 칸을 읽지 않도록 보이는 칸만 본다.
+            def fc_name_now():
+                e = M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit01']:visible")
+                return _norm(e.first.input_value()) if e else None
+            got = _wait(fc_name_now, 6)
             if not got:
-                raise RuntimeError("취급자 코드 확인 안 됨")
+                # Tab으로 조회가 안 되는 창이면 코드 칸에서 Enter로 조회한다.
+                ed0 = M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible")
+                if ed0:
+                    ed0.first.focus(); page.keyboard.press("Enter")
+                got = _wait(fc_name_now, 10)
+            if not got:
+                try:  # 이 단계는 주민번호 입력 전이라 화면에 고객 정보가 없다.
+                    page.screenshot(path=os.path.join(HERE, "out", "fail_chuigeupja.png"))
+                except Exception:
+                    pass
+                e0 = M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible")
+                e1 = M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit01']:visible")
+                diag = "코드칸 %d개 값'%s' / 이름칸 %d개" % (
+                    e0.count() if e0 else 0, e0.first.input_value() if e0 else "",
+                    e1.count() if e1 else 0)
+                if M.find(page, "[id*='FNGCMCC0002']:visible"):
+                    raise RuntimeError("취급자 코드 확인 안 됨(직원조회 창이 뜸: 사번 확인 필요) " + diag)
+                raise RuntimeError("취급자 코드 확인 안 됨(Tab·Enter 뒤에도 이름이 안 채워짐) " + diag)
             if fc_name and _norm(fc_name) != got:
                 raise RuntimeError("취급자 이름이 요청 FC와 다름")
             # 출력 탭 → 빈 줄
-            tab = M.find(page, f"[id*='{AG}'][id$='Tab00_tab_tabpage3_tabHTML'], [id*='{AG}'][id$='Tab00_tab_tabpage3']")
+            tab = M.find(page, f"[id*='{AG}'][id$='Tab00_tab_tabpage3_tabHTML']:visible, [id*='{AG}'][id$='Tab00_tab_tabpage3']:visible")
             if not tab:
                 raise RuntimeError("출력 탭을 못 찾음")
             tab.first.click()
@@ -148,8 +189,12 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
             M.finish_row(page, r)
             txt = [M.cell(page, r, c).first.inner_text().strip() for c in range(5)]
             chk = M.cell(page, r, 0).first.locator("input[type=checkbox]")
-            if not (len(re.sub(r"[^0-9*]", "", txt[1])) == 13 and txt[2] and "소개" in txt[3] and (not chk.count() or chk.is_checked())):
-                raise RuntimeError("동의서 줄 채우기 실패")
+            ok = {"주민": len(re.sub(r"[^0-9*]", "", txt[1])) == 13, "이름": bool(txt[2]),
+                  "경로": "소개" in txt[3], "체크": (not chk.count() or chk.is_checked())}
+            if not all(ok.values()):
+                # 어느 칸이 안 됐는지만 남김 (고객 정보 없음)
+                bad = ",".join(k for k, v in ok.items() if not v)
+                raise RuntimeError(f"동의서 줄 채우기 실패({bad}, {r}번 줄)")
             if "한국" not in txt[4]:
                 raise RuntimeError("국적이 한국이 아님")
             # 생성 → 미리보기 OZ
@@ -264,11 +309,80 @@ def overlay(pdf, req, when=None):
     return out
 
 
+def refresh_nav():
+    """쉬는 동안 메리츠 세션 유지: 동의 창을 바로가기로 열었다가 바로 닫는다(요청 처리 때와 같은 동작, 입력 없음).
+    '홈으로 가기'(goHome)는 바로가기 줄이 사라지고 화면이 멈춰서 쓰지 않음(2026-12-04 실측)."""
+    d = _mz_dir()
+    if str(d) not in sys.path:
+        sys.path.insert(0, str(d))
+    from playwright.sync_api import sync_playwright
+    import mz_consent as M
+    from mz_common import port_open, MATRIX_PORT
+    if not port_open(MATRIX_PORT):
+        return "closed"
+    with sync_playwright() as pw:
+        ctx = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{MATRIX_PORT}", timeout=20000).contexts[0]
+        for pg in ctx.pages:
+            pg.on("dialog", lambda dg: dg.accept())
+        page = M.matrix_page(ctx)
+        AG = M.AGREE
+        try:
+            q = M.find(page, "#mf_wfmQuickBar_icn01:visible")
+            if not q:
+                return "바로가기 없음"
+            q.first.click(timeout=5000)
+            ok = _wait(lambda: M.find(page, f"[id*='{AG}'] [id*='wq_uuid'][id$='_Edit00']:visible"), 30)
+            try:
+                mp = page.evaluate("() => sessionStorage.getItem('movePage') || ''")
+            except Exception:
+                mp = ""
+            return ("ok" if ok else "창 안 열림") + (f" movePage {str(mp)[:20]}" if mp else "")
+        finally:
+            M.close_windows(page, lambda w: AG in w, AG)
+
+
+def shared_code():
+    """공용 메리츠 코드(로그인 아이디 9자리). POWERFC_SHARED_CODE, 없으면 MZ_ID (사용자 환경변수)."""
+    for k in ("POWERFC_SHARED_CODE", "MZ_ID"):
+        v = os.environ.get(k, "")
+        if not v and sys.platform == "win32":
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
+                    v = winreg.QueryValueEx(h, k)[0]
+            except Exception:
+                v = ""
+        v = re.sub(r"\D", "", str(v or ""))
+        if len(v) == 9:
+            return v
+    return ""
+
+
 def make_pdf(req):
+    """요청 한 건 → 동의서 두 장(취급자 FC, 취급자 공용 코드)을 고객 체크·서명으로 덮어 6쪽 PDF 하나로.
+    공용 코드 쪽 동의가 있어야 공용 코드 보장분석에서 고객이 검색된다 (서정원 결정 2026-12-03)."""
+    import fitz
     rrn = re.sub(r"\D", "", str(req["rrn"]))
-    raw = meritz_pdf(str(req["name"]).strip(), rrn, str(req["fcCode"]), str(req.get("fcName") or ""))
-    rrn = None
-    return overlay(raw, req)
+    name = str(req["name"]).strip()
+    shared = shared_code()
+    if not shared:
+        raise RuntimeError("공용 코드가 설정 안 됨(POWERFC_SHARED_CODE)")
+    try:
+        try:
+            fc = overlay(meritz_pdf(name, rrn, str(req["fcCode"]), str(req.get("fcName") or "")), req)
+        except RuntimeError as e:
+            raise RuntimeError(f"FC용: {e}")
+        if shared == str(req["fcCode"]):
+            return fc
+        try:
+            sh = overlay(meritz_pdf(name, rrn, shared, ""), req)
+        except RuntimeError as e:
+            raise RuntimeError(f"공용용: {e}")
+    finally:
+        rrn = None
+    out = fitz.open(stream=fc, filetype="pdf")
+    out.insert_pdf(fitz.open(stream=sh, filetype="pdf"))
+    return out.tobytes(garbage=3, deflate=True)
 
 
 def selftest():
