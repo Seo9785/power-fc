@@ -550,6 +550,29 @@ Deno.serve(async (req) => {
       }
       return json({ people, ok: sent, fail });
     }
+    if (body.action === "sec_notify") {   // FC·SM → 비서: 새 요청·인증번호 도착 알림. 문구는 서버가 만듦(인증번호·고객 정보는 알림에 안 넣음)
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await sb.auth.getUser(token);
+      if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
+      const { data: me } = await sb.from("profiles").select("id,name,active").eq("id", u.user.id).maybeSingle();
+      if (!me?.active) return json({ error: "승인된 사용자만 보낼 수 있어요" }, 403);
+      const KIND: Record<string, string> = { custreg: "고객등록", proposal: "가입제안서", application: "청약서", claim: "청구", etc: "기타 요청" };
+      let title = "", text = "", tag = "", url = APP + "?tab=sec&sv=req";
+      if (body.type === "req") {
+        const { data: r } = await sb.from("sec_requests").select("id,kind,insurer,status").eq("id", body.id).eq("member_id", me.id).maybeSingle();
+        if (!r || r.status !== "new") return json({ error: "요청을 찾지 못했어요" }, 404);
+        title = `새 요청 · ${KIND[r.kind] || "요청"}`; text = `${me.name}${r.insurer ? " · " + r.insurer : ""} — 비서 업무 > 요청함에서 확인해 주세요.`; tag = "secreq-" + r.id;
+      } else if (body.type === "otp") {
+        const { data: o } = await sb.from("cred_otps").select("id,insurer").eq("id", body.id).eq("member_id", me.id).maybeSingle();
+        if (!o) return json({ error: "인증번호를 찾지 못했어요" }, 404);
+        title = `인증번호 도착 · ${me.name}`; text = `${o.insurer} 전산 인증번호예요. 10분 안에 요청함에서 열어 주세요.`; tag = "secotp-" + o.id;
+      } else return json({ error: "알 수 없는 알림" }, 400);
+      const { data: secs } = await sb.from("profiles").select("id").eq("active", true).eq("is_secretary", true);
+      const ids = (secs || []).map((p: any) => p.id);
+      if (!ids.length) return json({ people: 0, ok: 0, fail: 0 });
+      const r = await sendTo(ids, () => ({ title, body: text, url, tag }));
+      return json({ people: ids.length, ok: r.ok, fail: r.fail });
+    }
     if (body.action === "info_suggest") {   // 앱: 월요일 정보전달 AI 문구 추천 (로그인한 활성 사용자)
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);

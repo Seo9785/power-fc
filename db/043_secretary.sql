@@ -247,3 +247,244 @@ create policy ss_read on public.sec_sends for select to authenticated using (app
 -- ---------------------------------------------------------------- 4) 먼슬리 확정 15일 → 20일
 select cron.unschedule(jobname) from cron.job where jobname = 'pf_rank_monthly_final';
 select cron.schedule('pf_rank_monthly_final', '0 3 20 * *', $$select app.call_rank_notify('monthly_final')$$);
+
+-- ---------------------------------------------------------------- 5) 비서에게 요청 (카톡 대신 앱으로: 고등·가입제안서·청약서·청구 등)
+--  · 요청서: 누가·무엇을·어느 보험사·어느 고객(이름) / 상태 접수→진행 중→완료(또는 보류) / 비서 답
+--  · 고등에 필요한 고객 정보(주민번호·연락처·주소·직업 등)는 위촉 개인정보와 같은 방식으로 암호화(2-1의 키),
+--    비서·운영자만 함수로 열람(기록 남음), 완료·취소 7일 뒤 자동 삭제
+--  · 보험사 전산 로그인은 6)의 FC별 암호화 보관을 씀 (요청서에는 비밀번호 칸 없음)
+create table if not exists public.sec_requests (
+  id          uuid primary key default gen_random_uuid(),
+  member_id   uuid not null default auth.uid() references public.profiles(id) on delete cascade,   -- 요청한 FC·SM
+  kind        text not null check (kind in ('custreg', 'proposal', 'application', 'claim', 'etc')),
+  insurer     text check (length(insurer) <= 30),
+  customer    text check (length(customer) <= 40),            -- 고객 이름만
+  consent     boolean not null default false,                  -- 고객 동의 받음 (고등)
+  memo        text check (length(memo) <= 1000),
+  status      text not null default 'new' check (status in ('new', 'doing', 'done', 'hold', 'cancel')),
+  reply       text check (length(reply) <= 500),
+  handled_by  uuid references public.profiles(id) on delete set null,
+  done_at     timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists sec_requests_st on public.sec_requests (status, created_at desc);
+create index if not exists sec_requests_m on public.sec_requests (member_id, created_at desc);
+alter table public.sec_requests enable row level security;
+grant select, insert, update on public.sec_requests to authenticated;
+drop policy if exists sr_read on public.sec_requests;
+create policy sr_read on public.sec_requests for select to authenticated
+  using (member_id = auth.uid() or app.is_secretary() or app.is_owner());
+drop policy if exists sr_ins on public.sec_requests;
+create policy sr_ins on public.sec_requests for insert to authenticated
+  with check (member_id = auth.uid() and app.is_member() and status = 'new');
+drop policy if exists sr_upd on public.sec_requests;
+create policy sr_upd on public.sec_requests for update to authenticated
+  using (app.is_secretary() or app.is_owner() or (member_id = auth.uid() and status = 'new'))
+  with check (app.is_secretary() or app.is_owner() or (member_id = auth.uid() and status in ('new', 'cancel')));
+
+-- 요청자는 내용만(접수 상태일 때), 비서는 상태·답만. 누가 요청했는지·종류는 못 바꿈. 수정 시각 자동
+create or replace function app.tg_sec_request() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.member_id is distinct from old.member_id or new.kind is distinct from old.kind or new.created_at is distinct from old.created_at then
+    raise exception '요청한 사람·종류는 바꿀 수 없어요'; end if;
+  if not (app.is_secretary() or app.is_owner()) and (new.reply is distinct from old.reply or new.handled_by is distinct from old.handled_by or new.done_at is distinct from old.done_at) then
+    raise exception '비서만 처리할 수 있어요'; end if;
+  new.updated_at := now();
+  if new.status = 'done' and old.status <> 'done' then new.done_at := now(); end if;
+  return new;
+end $$;
+drop trigger if exists sec_request_guard on public.sec_requests;
+create trigger sec_request_guard before update on public.sec_requests for each row execute function app.tg_sec_request();
+
+create table if not exists public.sec_request_pii (
+  request_id uuid primary key references public.sec_requests(id) on delete cascade,
+  enc        bytea not null,
+  created_at timestamptz not null default now()
+);
+alter table public.sec_request_pii enable row level security;
+revoke all on public.sec_request_pii from anon, authenticated;
+
+-- 요청한 본인이 고객 정보 붙이기 (요청 직후 한 번)
+create or replace function public.sec_request_pii_set(p_id uuid, p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare clean jsonb;
+begin
+  if not exists (select 1 from public.sec_requests where id = p_id and member_id = auth.uid() and status = 'new') then raise exception '내가 접수한 요청에만 붙일 수 있어요'; end if;
+  select coalesce(jsonb_object_agg(k, left(trim(v), 300)), '{}'::jsonb) into clean
+    from jsonb_each_text(coalesce(p, '{}'::jsonb)) as e(k, v)
+   where k in ('rrn', 'phone', 'address', 'job', 'email', 'etc') and trim(coalesce(v, '')) <> '';
+  if clean = '{}'::jsonb then return; end if;
+  insert into public.sec_request_pii (request_id, enc) values (p_id, extensions.pgp_sym_encrypt(clean::text, (select k from app.pii_key)))
+  on conflict (request_id) do update set enc = excluded.enc, created_at = now();
+end $$;
+create or replace function public.sec_request_pii_get(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare e bytea;
+begin
+  if not (app.is_secretary() or app.is_owner()) then raise exception '비서만 열 수 있어요'; end if;
+  select enc into e from public.sec_request_pii where request_id = p_id;
+  if e is null then return '{}'::jsonb; end if;
+  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'sec_request_pii', p_id, 'read');
+  return extensions.pgp_sym_decrypt(e, (select k from app.pii_key))::jsonb;
+end $$;
+create or replace function public.sec_request_pii_has() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select request_id from public.sec_request_pii where app.is_secretary() or app.is_owner()
+$$;
+revoke execute on function public.sec_request_pii_set(uuid, jsonb), public.sec_request_pii_get(uuid), public.sec_request_pii_has() from public, anon;
+grant execute on function public.sec_request_pii_set(uuid, jsonb), public.sec_request_pii_get(uuid), public.sec_request_pii_has() to authenticated;
+
+create or replace function app.purge_request_pii() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  delete from public.sec_request_pii p using public.sec_requests r
+   where r.id = p.request_id and r.status in ('done', 'cancel') and r.updated_at < now() - interval '7 days';
+  get diagnostics n = row_count; return n;
+end $$;
+revoke execute on function app.purge_request_pii() from public, anon, authenticated;
+select cron.unschedule(jobname) from cron.job where jobname = 'pf_purge_request_pii';
+select cron.schedule('pf_purge_request_pii', '40 18 * * *', $$select app.purge_request_pii()$$);
+
+
+-- ---------------------------------------------------------------- 6) FC별 보험사 전산 로그인 보관 + 인증번호 전달 (서정원 결정 2026-12-04)
+--  카톡 평문 대신 앱 안에서. 원칙: 꼭 필요한 것만, 서버에서 암호화, 볼 수 있는 사람 최소, 열람 기록, 쓰임 끝나면 삭제
+--  · 아이디·비밀번호는 한 덩어리로 암호화(2-1의 키). 표는 앱에서 직접 못 읽고 함수로만
+--  · FC 본인: 가입 신청 직후(승인 전)부터 넣기·고치기·지우기만 (다시 보기 없음). 비서·운영자(서정원): 열람(기록 남음), 주기 변경 후 새 비번 저장
+--  · 퇴사(left_at)·비활성 처리되면 그 사람 로그인 정보·인증번호 바로 삭제
+--  · 인증번호: FC → 비서, 10분 지나면 안 보이고 5분마다 지움. 비서가 열면 기록
+create table if not exists public.insurer_logins (
+  id             uuid primary key default gen_random_uuid(),
+  member_id      uuid not null references public.profiles(id) on delete cascade,
+  insurer        text not null check (length(insurer) between 1 and 30),
+  enc            bytea not null,                  -- {"login": .., "pw": ..}
+  pw_changed_at  date,                            -- 마지막 비번 변경일 (주기 알림용)
+  updated_by     uuid references public.profiles(id) on delete set null,
+  updated_at     timestamptz not null default now(),
+  unique (member_id, insurer)
+);
+alter table public.insurer_logins enable row level security;
+revoke all on public.insurer_logins from anon, authenticated;
+
+-- 가입 신청 중(승인 전)인 본인도 넣을 수 있게: 프로필이 있고 퇴사·반려가 아니면 됨
+create or replace function app.is_self_alive() returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and left_at is null)
+$$;
+-- 목록 (비밀값 없음): 본인 것 또는 비서·운영자는 전체
+create or replace function public.cred_list(p_member uuid default null)
+returns table (id uuid, member_id uuid, insurer text, pw_changed_at date, updated_at timestamptz, updated_by uuid)
+language sql stable security definer set search_path = public as $$
+  select l.id, l.member_id, l.insurer, l.pw_changed_at, l.updated_at, l.updated_by from public.insurer_logins l
+   where ((l.member_id = auth.uid() and app.is_self_alive()) or app.is_secretary() or app.is_owner())
+     and (p_member is null or l.member_id = p_member)
+   order by l.member_id, l.insurer
+$$;
+-- 넣기·고치기: 본인 또는 비서·운영자. 빈 칸(null·'')은 예전 값 유지. 비번을 바꾸면 변경일 갱신
+create or replace function public.cred_set(p_member uuid, p_insurer text, p_login text, p_pw text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare old jsonb := '{}'::jsonb; e bytea; v jsonb; rid uuid; ins text := left(trim(coalesce(p_insurer, '')), 30);
+begin
+  if p_member is null then p_member := auth.uid(); end if;
+  if not ((p_member = auth.uid() and app.is_self_alive()) or app.is_secretary() or app.is_owner()) then raise exception '본인이나 비서만 넣을 수 있어요'; end if;
+  if ins = '' then raise exception '보험사를 골라 주세요'; end if;
+  select enc into e from public.insurer_logins where member_id = p_member and insurer = ins;
+  if e is not null then old := extensions.pgp_sym_decrypt(e, (select k from app.pii_key))::jsonb; end if;
+  v := jsonb_build_object('login', coalesce(nullif(left(trim(coalesce(p_login, '')), 60), ''), old->>'login', ''),
+                          'pw', coalesce(nullif(left(coalesce(p_pw, ''), 60), ''), old->>'pw', ''));
+  if v->>'login' = '' then raise exception '아이디를 넣어 주세요'; end if;
+  insert into public.insurer_logins (member_id, insurer, enc, pw_changed_at, updated_by)
+  values (p_member, ins, extensions.pgp_sym_encrypt(v::text, (select k from app.pii_key)), case when coalesce(p_pw, '') <> '' then current_date end, auth.uid())
+  on conflict (member_id, insurer) do update set enc = excluded.enc, updated_by = excluded.updated_by, updated_at = now(),
+    pw_changed_at = coalesce(excluded.pw_changed_at, public.insurer_logins.pw_changed_at)
+  returning id into rid;
+  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'insurer_logins', rid, 'write');
+  return rid;
+end $$;
+-- 열어 보기: 비서·운영자만, 기록
+create or replace function public.cred_get(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare e bytea;
+begin
+  if not (app.is_secretary() or app.is_owner()) then raise exception '비서만 열 수 있어요'; end if;
+  select enc into e from public.insurer_logins where id = p_id;
+  if e is null then return null; end if;
+  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'insurer_logins', p_id, 'read');
+  return extensions.pgp_sym_decrypt(e, (select k from app.pii_key))::jsonb;
+end $$;
+create or replace function public.cred_del(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.insurer_logins where id = p_id and (member_id = auth.uid() or app.is_secretary() or app.is_owner());
+  if found then insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+    values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'insurer_logins', p_id, 'delete'); end if;
+end $$;
+
+-- 인증번호 (FC → 비서)
+create table if not exists public.cred_otps (
+  id          uuid primary key default gen_random_uuid(),
+  member_id   uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  insurer     text not null check (length(insurer) between 1 and 30),
+  enc         bytea not null,
+  read_at     timestamptz,
+  read_by     uuid references public.profiles(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+alter table public.cred_otps enable row level security;
+revoke all on public.cred_otps from anon, authenticated;
+create or replace function public.otp_send(p_insurer text, p_code text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare rid uuid; c text := left(regexp_replace(coalesce(p_code, ''), '\s', '', 'g'), 12);
+begin
+  if not app.is_member() then raise exception '승인된 사용자만 보낼 수 있어요'; end if;
+  if c = '' then raise exception '인증번호를 넣어 주세요'; end if;
+  insert into public.cred_otps (insurer, enc) values (left(trim(coalesce(nullif(p_insurer, ''), '기타')), 30), extensions.pgp_sym_encrypt(c, (select k from app.pii_key)))
+  returning id into rid; return rid;
+end $$;
+-- 10분 안 것만. 비서·운영자는 전체, 본인은 자기 것(번호 없이)
+create or replace function public.otp_list()
+returns table (id uuid, member_id uuid, insurer text, created_at timestamptz, read_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select o.id, o.member_id, o.insurer, o.created_at, o.read_at from public.cred_otps o
+   where o.created_at > now() - interval '10 minutes' and (o.member_id = auth.uid() or app.is_secretary() or app.is_owner())
+   order by o.created_at desc
+$$;
+create or replace function public.otp_get(p_id uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare e bytea;
+begin
+  if not (app.is_secretary() or app.is_owner()) then raise exception '비서만 열 수 있어요'; end if;
+  select enc into e from public.cred_otps where id = p_id and created_at > now() - interval '10 minutes';
+  if e is null then raise exception '시간이 지나 지워졌어요. 다시 받아 주세요'; end if;
+  update public.cred_otps set read_at = coalesce(read_at, now()), read_by = coalesce(read_by, auth.uid()) where id = p_id;
+  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'cred_otps', p_id, 'read');
+  return extensions.pgp_sym_decrypt(e, (select k from app.pii_key));
+end $$;
+revoke execute on function public.cred_list(uuid), public.cred_set(uuid, text, text, text), public.cred_get(uuid), public.cred_del(uuid),
+  public.otp_send(text, text), public.otp_list(), public.otp_get(uuid) from public, anon;
+grant execute on function public.cred_list(uuid), public.cred_set(uuid, text, text, text), public.cred_get(uuid), public.cred_del(uuid),
+  public.otp_send(text, text), public.otp_list(), public.otp_get(uuid) to authenticated;
+
+create or replace function app.purge_otps() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin delete from public.cred_otps where created_at < now() - interval '10 minutes'; get diagnostics n = row_count; return n; end $$;
+revoke execute on function app.purge_otps() from public, anon, authenticated;
+select cron.unschedule(jobname) from cron.job where jobname = 'pf_purge_otps';
+select cron.schedule('pf_purge_otps', '*/5 * * * *', $$select app.purge_otps()$$);
+
+-- 퇴사·비활성 처리되면 그 사람 로그인 정보·인증번호 삭제
+create or replace function app.tg_cred_leave() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if (new.left_at is not null and old.left_at is null) or (old.active and not new.active) then
+    delete from public.insurer_logins where member_id = new.id;
+    delete from public.cred_otps where member_id = new.id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists cred_leave on public.profiles;
+create trigger cred_leave after update of active, left_at on public.profiles for each row execute function app.tg_cred_leave();
