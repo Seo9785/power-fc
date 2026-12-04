@@ -439,6 +439,8 @@ Deno.serve(async (req) => {
       const login = body.kind === "login";
       const msg = body.kind === "mz_login"
         ? { title: "메리츠 로그인이 풀렸어요", body: "공용 PC에서 메리츠 영업포탈을 다시 켜고 공용 코드로 로그인해 주세요\n그 전까지 동의서·보장분석 요청이 대기해요", url: APP, tag: "mz-login" }
+        : body.kind === "mz_idle"
+        ? { title: "메리츠 자동로그아웃 10분 전", body: "공용 PC 메리츠 화면의 '연장'을 눌러 주세요\n안 누르면 영업포탈이 닫혀 동의서·보장분석이 멈춰요", url: APP, tag: "mz-idle" }
         : login
         ? { title: "에즈 로그인이 풀렸어요", body: "동기화 PC에서 '5_에즈로그인' 실행 → 총무님 폰으로 온 인증번호 입력\n그 전까지 앱 계약 동기화가 멈춰요", url: APP, tag: "sync-login" }
         : { title: "에즈 동기화 실패", body: String(body.detail || "동기화 PC의 out\\pf_error.txt 를 확인해 주세요").slice(0, 160), url: APP, tag: "sync-error" };
