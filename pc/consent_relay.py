@@ -213,7 +213,7 @@ def run():
     P.http("POST", "/rest/v1/rpc/pc_key_set", {"p_name": "meritz", "p_pubkey": SB.pub_jwk(key)}, tok)
     say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
-    last_keep, mz_state = time.time(), "ok"
+    last_keep, mz_state = 0.0, "unknown"   # 켜자마자 메리츠 로그인부터 확인 (풀려 있으면 요청을 가져가지 않음)
     last_idle, idle_up = time.time(), False
     _watchdog()
     while True:
