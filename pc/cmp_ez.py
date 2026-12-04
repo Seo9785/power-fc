@@ -183,8 +183,8 @@ def build_todo(head, rows, smart_nos, branch="파워지점"):
         if not no or no in seen:
             continue
         seen.add(no)
-        d = re.match(r"\d{4}-\d{2}-\d{2}", g(r, "date"))
-        out.append(dict(policy_no=no, insurer=g(r, "ins"), product=g(r, "prod")[:160], contract_date=d.group(0) if d else "",
+        d = re.search(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})", g(r, "date"))
+        out.append(dict(policy_no=no, insurer=g(r, "ins"), product=g(r, "prod")[:160], contract_date=f"{d[1]}-{int(d[2]):02d}-{int(d[3]):02d}" if d else "",
                         contractor=g(r, "who"), insured=g(r, "ins_p") or g(r, "who"), ez_status=g(r, "stat"), docs="비교설명",
                         fc_name=g(r, "rec"), sent=re.sub(r"\D", "", no) in smart_nos))
     stat["미완료"] = len(out)

@@ -117,12 +117,18 @@ def read_raw():
 
 
 def build(head, rows, smart):
-    return E.build_todo(head, rows, smart, os.environ.get("AZ_BRANCH", "파워지점"))
+    """에즈 검색 기간이 안 먹었을 때를 대비해 계약일로 한 번 더 거름 (START 이전 계약은 빼고, 몇 건 뺐는지 통계에 적음)"""
+    todo, st = E.build_todo(head, rows, smart, os.environ.get("AZ_BRANCH", "파워지점"))
+    keep = [t for t in todo if not t.get("contract_date") or t["contract_date"] >= START]
+    st["기간 밖"] = len(todo) - len(keep)
+    st["미완료"] = len(keep)
+    return keep, st
 
 
 def cmd_read_only():
     """앱에 아무것도 안 올리고, 에즈에서 읽히는지만 확인. 고객 이름·번호는 화면에 안 띄움"""
     head, rows, smart = read_raw()
+    say(f"읽는 기간: {START} ~ 오늘")
     say(f"계약목록 {len(rows)}줄 읽음. 머리글: {' | '.join(map(str, head))[:300]}")
     try:
         todo, st = build(head, rows, smart)
