@@ -91,7 +91,7 @@ window.SEC = (function(){
     const CR = cardGet();
     if (CR){ const days = [...new Set(CR.rows.map(r => r.day))];
       days.forEach(dd => { const L = CR.rows.filter(r => r.day === dd), d = cardDate(y, m, dd); if (!d) return;
-        out.push({ k: 'card', d, t: `카드납 ${L.length}건`, s: `${dd === 'end' ? '말일' : dd + '일'} 이체 · ${[...new Set(L.map(r => r.fc))].join(', ')}`, key: `card:${d}`, act: 'cardDay', day: dd }); });
+        out.push({ k: 'card', d, t: `카드납 ${L.length}건`, s: `${dd === 'end' ? '말일' : dd + '일'} 이체 · ${L.slice(0, 8).map(r => `${r.cust}(${r.ins}·${r.fc})`).join(', ')}${L.length > 8 ? ` 외 ${L.length - 8}건` : ''}`, key: `card:${d}`, act: 'cardDay', day: dd }); });
       const soon = CR.rows.filter(r => cardSoon(r)).length;
       if (soon) out.push({ k: 'card', d: ruleDay(y, m, 1), t: `카드 만료 임박 ${soon}건`, s: '두 달 안에 유효기간이 끝나는 카드 — 담당 FC에게 새 카드 받기 알림', key: `cardexp:${y}-${m + 1}`, act: 'cardExp' }); }
     D.ev.forEach(e => out.push({ k: 'ev', d: e.day, t: (e.kind === 'ops' ? '총무 · ' : '') + e.title, s: e.memo || (e.kind === 'ops' ? '총무 일정' : '직접 넣은 일정'), key: `ev:${e.id}`, ev: e }));
@@ -119,14 +119,14 @@ window.SEC = (function(){
     if (!S.teams?.length) await loadTeams();
     await loadAll();
     if (S.tab !== 'sec') return;
-    const segs = [['cal', '업무 캘린더'], ['card', '카드납'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판']];
+    const segs = [['cal', '업무 캘린더'], ['req', '요청함'], ['card', '카드납'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판']];
     const act = S.secD.ap.filter(a => !['done', 'dropped'].includes(a.stage));
     v.innerHTML = `<div class="sec-head"><div><div class="sec-ttl">비서 업무</div><div class="sub">${new Date().getMonth() + 1}월 ${new Date().getDate()}일 ${dowK[new Date().getDay()]}요일 · 진행 중인 위촉 후보 ${act.length}명</div></div>
       <div class="seg seg-pill" style="margin:0">${segs.map(([k, l]) => `<button data-sv="${k}" class="${S.secView === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${S.secD.err ? `<div class="card warn">아직 서버에 비서 기능(DB 043)이 없어요. 적용 후 다시 열어 주세요. (${esc(S.secD.err.message)})</div>` : ''}
       <div id="secMain"></div>`;
     v.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => { S.secView = b.dataset.sv; view(); scrollTo(0, 0); });
-    ({ cal: drawCal, card: drawCard, appt: drawAppt, exam: drawExam, photo: drawPhoto }[S.secView] || drawCal)();
+    ({ cal: drawCal, req: drawReq, card: drawCard, appt: drawAppt, exam: drawExam, photo: drawPhoto }[S.secView] || drawCal)();
   }
 
   /* ---- 업무 캘린더 ---- */
@@ -508,27 +508,43 @@ window.SEC = (function(){
   const cardDate = (y, m, dd) => dd === 'end' ? ruleDay(y, m, 31) : /^\d+$/.test(dd) ? ruleDay(y, m, Number(dd)) : null;
   const mask = (t) => String(t || '').replace(/\d[\d\s-]{6,}\d/g, '(번호 가림)').replace(/\d{6}-?[1-4]\d{6}/g, '(번호 가림)').trim();
   const hash = (t) => { let h = 5381; for (const c of t) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return h.toString(36); };
-  const cardKey = (r) => hash([r.fc, r.ins, r.cust, r.day].join('|'));
+  const cardKey = (r) => hash([r.fc, r.ins, r.cust, r.day].join('|') + (r.n > 1 ? '#' + r.n : ''));
   function cardSoon(r){ if (!r.exp) return false; const [yy, mm] = r.exp.split('-').map(Number); const n = new Date(); const months = (yy - n.getFullYear()) * 12 + (mm - (n.getMonth() + 1)); return months <= 2; }
-  async function cardParse(file){
+  // 지점 카드납 파일은 팀·FC마다 조금씩 달라서(머리줄 없음, '이름/고객명/유효기간/기타/완료', 진행상황·증권번호 칸 등) 칸 이름으로 찾고, 머리줄이 없으면 표준 순서로 읽음
+  const STD = { fc: 0, day: 1, ins: 2, cust: 3, exp: 6, cnt: 7, note: 8, chk: 9, prog: -1 };
+  const isDay = (c) => /^\s*(\d{1,2}\s*일|말일)\s*$/.test(String(c));
+  async function cardParse(files){
     if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    const rows = [];
-    for (const name of wb.SheetNames){
-      const A = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' });
-      const hi = A.findIndex(r => r.some(c => /^\s*FC\s*$/i.test(c)) && r.some(c => /이체일/.test(c))); if (hi < 0) continue;
-      const H = A[hi].map(c => String(c).trim()); const col = (re) => H.findIndex(c => re.test(c));
-      const cFc = col(/^FC$/i), cDay = col(/이체일/), cIns = col(/보험사/), cName = col(/성명|고객/), cExp = col(/카드날짜|유효/), cNote = col(/비고/), cChk = col(/확인/);
-      const cCnt = H.findIndex((c, i) => !c && i > cExp && i < (cNote < 0 ? 99 : cNote));
-      for (const r of A.slice(hi + 1)){
-        const fc = String(r[cFc] || '').trim(), cust = String(r[cName] || '').trim(); if (!fc || !cust) continue;
-        const dRaw = String(r[cDay] || '').trim(), day = /말/.test(dRaw) ? 'end' : (dRaw.match(/\d+/) || [''])[0];
-        const em = String(r[cExp] || '').match(/(20\d\d)\D+(\d{1,2})/);
-        rows.push({ fc, day, ins: String(r[cIns] || '').trim(), cust, exp: em ? `${em[1]}-${em[2].padStart(2, '0')}` : '',
-          cnt: cCnt >= 0 ? String(r[cCnt] || '').trim() : '', note: cNote >= 0 ? mask(r[cNote]).slice(0, 80) : '', last: cChk >= 0 ? mask(r[cChk]).slice(0, 20) : '' });
+    const rows = [], seen = new Set(), from = [];
+    for (const file of files){
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); let n0 = rows.length; const nth = {};
+      for (const name of wb.SheetNames){
+        const A = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' });
+        const hi = A.findIndex(r => r.some(c => /^\s*(FC|이름|담당)\s*$/i.test(c)) && r.some(c => /이체일/.test(c)));
+        let C = STD, start = 0;
+        if (hi >= 0){
+          const H = A[hi].map(c => String(c).replace(/\s/g, '')); const col = (re) => H.findIndex(c => re.test(c));
+          C = { fc: col(/^(FC|이름|담당)$/i), day: col(/이체일/), ins: col(/보험사/), cust: col(/^(성명|고객명|고객)$/), exp: col(/카드날짜|유효/), note: col(/비고|기타/), chk: col(/확인|완료/), prog: col(/진행/) };
+          C.cnt = col(/^(건|건수)$/); if (C.cnt < 0){ const i = H.findIndex((c, i) => !c && i > C.exp && (C.note < 0 || i < C.note)); C.cnt = i; }
+          start = hi + 1;
+        } else if (!A.some(r => isDay(r[1]))) continue;   // 머리줄도 없고 이체일 모양도 없으면 다른 표
+        let lastFc = '';
+        for (const r of A.slice(start)){
+          let fc = String(r[C.fc] ?? '').trim(); const cust = String(r[C.cust] ?? '').trim(); const dRaw = String(r[C.day] ?? '').trim();
+          if (!cust || (!dRaw && !fc)) continue; if (!fc) fc = lastFc; lastFc = fc; if (!fc) continue;
+          const day = /말/.test(dRaw) ? 'end' : (dRaw.match(/\d+/) || [''])[0]; if (!day) continue;
+          const em = String(C.exp >= 0 ? r[C.exp] : '').match(/(20\d\d)\D+(\d{1,2})/) || String(C.exp >= 0 ? r[C.exp] : '').match(/^\s*(\d{1,2})\s*\/\s*(\d{2})\s*$/)?.slice(0, 0);
+          const row = { fc, day, ins: String(r[C.ins] ?? '').trim().slice(0, 20), cust: cust.slice(0, 20), exp: em && em.length ? `${em[1]}-${String(em[2]).padStart(2, '0')}` : '',
+            cnt: C.cnt >= 0 ? String(r[C.cnt] ?? '').trim().slice(0, 10) : '', note: [C.note, C.prog].filter(i => i >= 0).map(i => mask(r[i])).filter(Boolean).join(' / ').slice(0, 80),
+            last: C.chk >= 0 ? mask(r[C.chk]).slice(0, 20) : '' };
+          // 같은 계약이 팀 파일·FC 파일에 겹쳐 있으면 한 번만. 한 파일 안에서 같은 고객·보험사·날짜가 또 나오면 다른 계약(카드)이라 살림
+          const k0 = [row.fc, row.day, row.ins, row.cust].join('|'); row.n = nth[k0] = (nth[k0] || 0) + 1; const k = k0 + '#' + row.n;
+          if (seen.has(k)) continue; seen.add(k); rows.push(row);
+        }
       }
+      from.push(`${file.name} ${rows.length - n0}건${Object.values(nth).reduce((x, y) => x + y, 0) > rows.length - n0 ? ' (다른 파일과 겹친 건 뺌)' : ''}`);
     }
-    return rows;   // 주민번호·카드번호 칸은 아예 읽어 담지 않음
+    return { rows, from };   // 주민번호·카드번호 칸은 아예 읽어 담지 않음
   }
   function drawCard(){
     const box = $('secMain'); if (!box) return;
@@ -540,8 +556,8 @@ window.SEC = (function(){
     const soon = CR ? CR.rows.filter(cardSoon) : [];
     const miss = CR ? [...new Set(CR.rows.map(r => r.fc).filter(n => !fcId(n)))] : [];
     box.innerHTML = `<div class="sec-grid"><div>
-      <div class="card"><div class="card-h"><h2>카드납 파일</h2><label class="btn small">파일 올리기<input type="file" id="cardFile" accept=".xlsx,.xls" hidden /></label></div>
-        ${CR ? `<div class="muted">${esc(CR.file)} · ${CR.rows.length}건 · ${md(CR.at.slice(0, 10))} 올림</div>` : '<div class="empty">지점 카드납 엑셀을 올려 주세요.</div>'}
+      <div class="card"><div class="card-h"><h2>카드납 파일</h2><label class="btn small">파일 올리기<input type="file" id="cardFile" accept=".xlsx,.xls" multiple hidden /></label></div>
+        ${CR ? `<div class="muted">${esc(CR.file)} · ${CR.rows.length}건 · ${md(CR.at.slice(0, 10))} 올림</div>${(CR.from || []).length > 1 ? `<details style="margin-top:6px"><summary class="sub">파일별 건수</summary><div class="sub" style="line-height:1.7">${CR.from.map(esc).join('<br>')}</div></details>` : ''}` : '<div class="empty">지점 카드납 엑셀을 올려 주세요. 팀·FC별 파일 여러 개를 한 번에 골라도 돼요.</div>'}
         <div class="foot">파일은 이 기기 안에서만 읽어요. 주민번호·카드번호는 읽자마자 버리고 어디에도 저장하지 않아요. 카드번호가 필요하면 원본 파일을 보세요.</div>
         ${miss.length ? `<div class="exp-note" style="margin-top:8px">앱에 없는 FC 이름: ${esc(miss.join(', '))} — 이분들은 알림이 안 가요.</div>` : ''}</div>
       ${days.map(d => { const L = CR.rows.filter(r => r.day === d), dt = cardDate(S.secY, S.secM, d), nDone = L.filter(r => S.secD.done.has(doneK(r))).length;
@@ -558,9 +574,9 @@ window.SEC = (function(){
         ${soon.map(r => `<div class="exp-item"><div><div class="t1">${esc(r.cust)} <span class="sub">${esc(r.ins)}</span></div><div class="t2">FC ${esc(r.fc)} · 카드 ${esc(r.exp.replace('-', '.'))}</div></div></div>`).join('') || '<div class="empty">없어요.</div>'}
         ${soon.length ? `<button class="btn block" id="cardExpGo" style="margin-top:10px">담당 FC에게 새 카드 받기 알림</button>` : ''}</div>
     </div></div>`;
-    $('cardFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return;
-      try { const rows = await cardParse(f); if (!rows.length) return toast('표 머리(FC·이체일·보험사·성명)를 찾지 못했어요');
-        lsSet(CARD_KEY, JSON.stringify({ file: f.name, at: new Date().toISOString(), rows })); toast(`${rows.length}건 읽었어요 (주민번호·카드번호는 버림)`); drawCard(); }
+    $('cardFile').onchange = async (e) => { const fs = [...e.target.files]; if (!fs.length) return;
+      try { const { rows, from } = await cardParse(fs); if (!rows.length) return toast('카드납 표(FC·이체일·보험사·성명)를 찾지 못했어요');
+        lsSet(CARD_KEY, JSON.stringify({ file: fs.length > 1 ? `파일 ${fs.length}개` : fs[0].name, from, at: new Date().toISOString(), rows })); toast(`${rows.length}건 읽었어요 (주민번호·카드번호는 버림)`); drawCard(); }
       catch (err) { toast('읽기 실패: ' + err.message); } finally { e.target.value = ''; } };
     box.querySelectorAll('[data-mon]').forEach(b => b.onclick = () => { const d = new Date(S.secY, S.secM + Number(b.dataset.mon), 1); S.secY = d.getFullYear(); S.secM = d.getMonth(); view(); });
     box.querySelectorAll('[data-cdone]').forEach(b => b.onclick = async () => { const key = b.dataset.cdone, on = S.secD.done.has(key);
@@ -640,5 +656,181 @@ window.SEC = (function(){
     return Uint8Array.from(atob(c.toDataURL('image/jpeg', 0.88).split(',')[1]), ch => ch.charCodeAt(0));
   }
 
-  return { view, apView, consentOpen };
+  /* ---------------- 비서에게 요청 · 보험사 전산 로그인 · 인증번호 (카톡 평문 대신 앱 안에서) ----------------
+     · 요청 고객 정보, 보험사 아이디·비밀번호, 인증번호는 서버에서 암호화(043 5·6). 열람은 비서·운영자만, 열 때마다 기록
+     · FC는 넣기만 하고 다시 보지 않음. 화면에는 기본으로 가리고 '보기'를 눌러야 잠깐 보임
+     · 인증번호는 10분 지나면 안 보이고 서버에서 지움. 알림 문구에는 번호·고객 정보를 넣지 않음 */
+  const RQ_KIND = [['custreg', '고객등록'], ['proposal', '가입제안서'], ['application', '청약서'], ['claim', '청구'], ['etc', '기타']];
+  const RQ_ST = { new: ['접수', 't-warn'], doing: ['진행 중', 't-sub'], done: ['완료', 't-ok'], hold: ['보류', 't-bad'], cancel: ['취소', 't-sub'] };
+  const RQ_TO = { doing: '진행 중으로', done: '완료로', hold: '보류로' };
+  const RQ_PII = [['rrn', '주민번호', '000000-0000000'], ['phone', '연락처', '010-0000-0000'], ['address', '주소', ''], ['job', '직업', '']];
+  const kindL = (k) => (RQ_KIND.find(x => x[0] === k) || [, '요청'])[1];
+  const insNames = () => [...new Set((window.INSURERS || []).map(x => x[1]))];
+  const insOpts = (v) => `<option value="">보험사 선택</option>${insNames().map(n => `<option${n === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option${v === '기타' ? ' selected' : ''}>기타</option>`;
+  const ago = (t) => { const m = Math.round((Date.now() - new Date(t)) / 6e4); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : md(iso(new Date(t))); };
+  const PW_DAYS = 80;   // 보험사 비번 변경 주기 안내 (대부분 90일)
+  async function notifySec(type, id){   // FC → 비서 폰 알림 (문구는 서버가 만듦)
+    if (DEMO()) return;
+    const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return;
+    fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'sec_notify', type, id }) }).catch(() => {});
+  }
+  // 잠깐 보여 주고 다시 가리기 (기본은 가림)
+  function reveal(el, val, sec = 30){
+    el.innerHTML = `<b class="mono">${esc(val)}</b> <button class="btn small ghost" data-cp>복사</button>`;
+    el.querySelector('[data-cp]').onclick = () => copyText(val);
+    clearTimeout(el._t); el._t = setTimeout(() => { el.textContent = '••••••'; }, sec * 1000);
+  }
+
+  /* FC·SM 도구 탭: 비서에게 요청 */
+  async function reqBox(box){
+    if (!box || isSec()) return;
+    const since = iso(addD(new Date(), -30));
+    const [{ data: L, error }, { data: O }] = await Promise.all([
+      sb.from('sec_requests').select('*').eq('member_id', S.me.id).gte('created_at', since).order('created_at', { ascending: false }).limit(30),
+      sb.rpc('otp_list')]);
+    if (error){ box.innerHTML = ''; return; }   // 서버에 아직 없음(043 적용 전)
+    const R = L || [], mine = (O || []).filter(o => o.member_id === S.me.id);
+    const open = R.filter(r => ['new', 'doing', 'hold'].includes(r.status)).length;
+    box.innerHTML = `<div class="card"><div class="card-h"><h2>비서에게 요청</h2><span class="sub">${open ? `진행 중 ${open}건` : '카톡 대신 앱으로'}</span></div>
+      <div class="sec-btns" style="margin-top:0"><button class="btn small" data-rq="new">새 요청</button><button class="btn small ghost" data-rq="otp">인증번호 보내기</button><button class="btn small ghost" data-rq="cred">내 보험사 전산 로그인</button></div>
+      <div id="rqForm"></div>
+      ${R.map(r => { const [l, c] = RQ_ST[r.status] || ['', '']; return `<div class="sec-item"><div style="flex:1;min-width:0">
+        <div class="t1">${esc(kindL(r.kind))} · ${esc(r.customer || '-')} <span class="sub">${esc(r.insurer || '')}</span> <span class="tag ${c}">${l}</span></div>
+        <div class="t2">${ago(r.created_at)}${r.memo ? ' · ' + esc(r.memo) : ''}</div>${r.reply ? `<div class="t2" style="color:var(--ink)">비서: ${esc(r.reply)}</div>` : ''}
+        ${r.status === 'new' ? `<div class="sec-btns"><button class="btn small ghost" data-rqc="${r.id}">요청 취소</button></div>` : ''}</div></div>`; }).join('') || '<div class="empty" style="padding:10px 0">최근 30일 요청이 없어요.</div>'}
+      ${mine.length ? `<div class="muted" style="margin-top:8px">보낸 인증번호: ${mine.map(o => `${esc(o.insurer)} ${ago(o.created_at)} ${o.read_at ? '(비서 확인함)' : '(확인 전)'}`).join(' · ')}</div>` : ''}
+      <div class="foot">고객 주민번호·연락처, 보험사 비밀번호, 인증번호는 서버에 암호화돼 비서만 열어 볼 수 있어요. 열면 기록이 남고, 일이 끝나면 지워져요.</div></div>`;
+    const F = $('rqForm');
+    box.querySelectorAll('[data-rqc]').forEach(b => b.onclick = async () => { if (!confirm('이 요청을 취소할까요?')) return;
+      const { error } = await sb.from('sec_requests').update({ status: 'cancel' }).eq('id', b.dataset.rqc); if (error) return toast(error.message); toast('취소했어요'); reqBox(box); });
+    box.querySelector('[data-rq="cred"]').onclick = () => { F.innerHTML = '<div id="credIn" style="margin-top:10px"></div>'; credBox($('credIn'), { inline: true }); };
+    box.querySelector('[data-rq="otp"]').onclick = () => {
+      F.innerHTML = `<div style="margin-top:10px"><label>보험사</label><select id="otI">${insOpts('')}</select><label>인증번호</label><input id="otC" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="문자로 받은 번호" />
+        <button class="btn block" id="otGo">비서에게 보내기</button><div class="sub" style="margin-top:6px">10분 뒤 자동으로 지워져요.</div></div>`;
+      $('otC').focus();
+      $('otGo').onclick = async () => { const ins = $('otI').value, c = $('otC').value.trim(); if (!ins) return toast('보험사를 골라 주세요'); if (!c) return toast('인증번호를 넣어 주세요');
+        $('otGo').disabled = true; const { data: id, error } = await sb.rpc('otp_send', { p_insurer: ins, p_code: c });
+        if (error){ $('otGo').disabled = false; return toast(error.message); } notifySec('otp', id); toast('비서에게 보냈어요'); reqBox(box); };
+    };
+    box.querySelector('[data-rq="new"]').onclick = () => {
+      F.innerHTML = `<div style="margin-top:10px"><label>무엇을</label><div class="seg" id="rqK">${RQ_KIND.map(([k, l], i) => `<button data-k="${k}" class="${i ? '' : 'on'}">${l}</button>`).join('')}</div>
+        <label>보험사</label><select id="rqI">${insOpts('')}</select><label>고객 이름</label><input id="rqN" maxlength="40" />
+        <label>내용</label><textarea id="rqM" rows="3" maxlength="1000" placeholder="예: 운전자보험 20년납, 자녀도 같이 등록"></textarea>
+        <details id="rqPd" style="margin-top:10px"><summary class="sub">고객 정보 붙이기 (고객등록 때) · 암호화</summary>${RQ_PII.map(([k, l, ph]) => `<label>${l}</label><input data-pi="${k}" placeholder="${ph}" autocomplete="off" />`).join('')}</details>
+        <label class="sec-msg" style="margin-top:10px"><input type="checkbox" id="rqC" /><div class="t2">고객에게 개인정보 수집·이용 동의를 받았어요</div></label>
+        <button class="btn block" id="rqGo">비서에게 보내기</button></div>`;
+      let kind = 'custreg';
+      $('rqK').querySelectorAll('button').forEach(b => b.onclick = () => { kind = b.dataset.k; $('rqK').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); $('rqPd').open = kind === 'custreg'; });
+      $('rqPd').open = true;
+      $('rqGo').onclick = async () => {
+        const pii = {}; F.querySelectorAll('[data-pi]').forEach(i => { if (i.value.trim()) pii[i.dataset.pi] = i.value.trim(); });
+        const cust = $('rqN').value.trim(), consent = $('rqC').checked;
+        if (!cust && kind !== 'etc') return toast('고객 이름을 넣어 주세요');
+        if ((kind === 'custreg' || Object.keys(pii).length) && !consent) return toast('고객 동의를 받았는지 체크해 주세요');
+        if (pii.rrn && !/^\d{6}-?\d{7}$/.test(pii.rrn)) return toast('주민번호는 13자리 숫자로 넣어 주세요');
+        $('rqGo').disabled = true;
+        const { data: r, error } = await sb.from('sec_requests').insert({ kind, status: 'new', insurer: $('rqI').value || null, customer: cust || null, consent, memo: $('rqM').value.trim() || null }).select('id').single();
+        if (error){ $('rqGo').disabled = false; return toast(error.message); }
+        if (Object.keys(pii).length){ const { error: e2 } = await sb.rpc('sec_request_pii_set', { p_id: r.id, p: pii }); if (e2) toast('고객 정보는 저장하지 못했어요: ' + e2.message); }
+        F.querySelectorAll('[data-pi]').forEach(i => { i.value = ''; });
+        notifySec('req', r.id); toast('비서에게 보냈어요'); reqBox(box);
+      };
+    };
+  }
+
+  /* 보험사 전산 로그인 — FC 본인(넣기·고치기·지우기, 다시 보기 없음) / 비서·운영자(member 지정, 보기·비번 바꾸기) */
+  async function credBox(box, opts = {}){
+    if (!box) return;
+    const staff = isSec() || S.me?.is_owner, member = opts.member || S.me.id;
+    const { data, error } = await sb.rpc('cred_list', { p_member: member });
+    if (error){ box.innerHTML = opts.signup ? '' : `<div class="muted">${esc(error.message)}</div>`; return; }
+    const L = data || [];
+    const old = (x) => !x.pw_changed_at || (Date.now() - new Date(x.pw_changed_at)) / 864e5 > PW_DAYS;
+    const body = `${L.map(x => `<div class="sec-item"><div style="flex:1;min-width:0"><div class="t1">${esc(x.insurer)}${staff && old(x) ? ' <span class="tag t-warn">비번 바꿀 때</span>' : ''}</div>
+        <div class="t2">${staff ? `아이디·비번 <span data-cv="${x.id}">••••••</span> · ` : ''}비번 바꾼 날 ${x.pw_changed_at ? md(x.pw_changed_at) : '-'}</div>
+        <div class="sec-btns">${staff ? `<button class="btn small ghost" data-cg="${x.id}">보기</button><button class="btn small" data-cpw="${x.id}">새 비번 저장</button>` : `<button class="btn small ghost" data-ce="${esc(x.insurer)}">고치기</button>`}<button class="btn small ghost" data-cd="${x.id}">지우기</button></div>
+        <div data-cf="${x.id}"></div></div></div>`).join('') || '<div class="empty" style="padding:8px 0">아직 없어요.</div>'}
+      ${staff && !opts.add ? '' : `<button class="btn small ghost" id="crAdd" style="margin-top:8px">보험사 추가</button>`}<div id="crForm"></div>`;
+    box.innerHTML = opts.inline || opts.bare ? body : `<div class="card"><div class="card-h"><h2>보험사 전산 로그인</h2><span class="sub">비서만 열람</span></div>
+      ${opts.signup ? '<div class="muted" style="margin-bottom:6px">승인 기다리는 동안 넣어 두면 비서가 고객등록·제안서를 바로 처리할 수 있어요.</div>' : ''}${body}
+      <div class="foot">서버에 암호화돼 비서와 운영자만 열어 볼 수 있고, 열면 기록이 남아요. 퇴사하면 바로 지워져요. 넣은 뒤에는 본인도 다시 볼 수 없어요.</div></div>`;
+    const form = (ins) => { $('crForm').innerHTML = `<div style="margin-top:10px"><label>보험사</label><select id="crI">${insOpts(ins || '')}</select><label>아이디</label><input id="crL" autocomplete="off" maxlength="60" ${ins ? 'placeholder="바꿀 때만 넣기"' : ''} />
+      <label>비밀번호</label><input id="crP" type="password" autocomplete="new-password" maxlength="60" ${ins ? 'placeholder="바꿀 때만 넣기"' : ''} /><button class="btn block" id="crGo">암호화해서 저장</button></div>`;
+      $('crGo').onclick = async () => { const ins2 = $('crI').value; if (!ins2) return toast('보험사를 골라 주세요');
+        const { error } = await sb.rpc('cred_set', { p_member: member, p_insurer: ins2, p_login: $('crL').value.trim(), p_pw: $('crP').value });
+        $('crP').value = ''; if (error) return toast(error.message); toast('저장했어요'); credBox(box, opts); }; };
+    if ($('crAdd')) $('crAdd').onclick = () => form('');
+    box.querySelectorAll('[data-ce]').forEach(b => b.onclick = () => form(b.dataset.ce));
+    box.querySelectorAll('[data-cd]').forEach(b => b.onclick = async () => { if (!confirm('이 보험사 로그인 정보를 지울까요?')) return;
+      const { error } = await sb.rpc('cred_del', { p_id: b.dataset.cd }); if (error) return toast(error.message); credBox(box, opts); });
+    box.querySelectorAll('[data-cg]').forEach(b => b.onclick = async () => { const { data: v, error } = await sb.rpc('cred_get', { p_id: b.dataset.cg }); if (error) return toast(error.message);
+      reveal(box.querySelector(`[data-cv="${b.dataset.cg}"]`), `${v?.login || ''} / ${v?.pw || ''}`); });
+    box.querySelectorAll('[data-cpw]').forEach(b => b.onclick = () => { const x = L.find(y => y.id === b.dataset.cpw), f = box.querySelector(`[data-cf="${x.id}"]`);
+      f.innerHTML = `<label>새 비밀번호 (보험사 전산에서 바꾼 뒤)</label><input type="password" id="np-${x.id}" autocomplete="new-password" maxlength="60" /><label class="sec-msg"><input type="checkbox" id="nn-${x.id}" checked /><div class="t2">${esc(personName(member) || 'FC')}에게 '비번 바꿈' 알림 (비번은 알림에 안 들어가요)</div></label><button class="btn small" id="ns-${x.id}">저장</button>`;
+      $('ns-' + x.id).onclick = async () => { const pw = $('np-' + x.id).value; if (!pw) return toast('새 비밀번호를 넣어 주세요');
+        const { error } = await sb.rpc('cred_set', { p_member: member, p_insurer: x.insurer, p_login: null, p_pw: pw }); $('np-' + x.id).value = ''; if (error) return toast(error.message);
+        if ($('nn-' + x.id).checked) await push({ key: `pw:${x.id}:${today()}`, kind: 'cred', msgs: [{ ids: [member], title: `${x.insurer} 전산 비번 바꿈`, body: `비서가 ${x.insurer} 전산 비밀번호를 바꿨어요. 새 비번이 필요하면 비서에게 물어봐 주세요.`, url: '?tab=tools' }] });
+        toast('새 비번을 저장했어요'); credBox(box, opts); }; });
+  }
+
+  /* 비서: 요청함 (인증번호 · 요청 · 보험사 로그인) */
+  async function drawReq(){
+    const box = $('secMain'); if (!box) return;
+    const [{ data: R, error }, { data: O }, has] = await Promise.all([
+      sb.from('sec_requests').select('*').gte('created_at', iso(addD(new Date(), -60))).order('created_at', { ascending: false }).limit(300),
+      sb.rpc('otp_list'), sb.rpc('sec_request_pii_has')]);
+    if (S.secView !== 'req' || !$('secMain')) return;
+    if (error){ box.innerHTML = `<div class="card warn">요청함(DB 043)이 아직 서버에 없어요. (${esc(error.message)})</div>`; return; }
+    const hasP = new Set((has.data || []).map(x => typeof x === 'string' ? x : x.sec_request_pii_has || x));
+    const f = S.rqF = S.rqF || 'open';
+    const L = (R || []).filter(r => f === 'open' ? ['new', 'doing', 'hold'].includes(r.status) : r.status === f);
+    const cnt = (st) => (R || []).filter(r => st.includes(r.status)).length;
+    const otps = O || [];
+    box.innerHTML = `<div class="sec-grid"><div>
+      <div class="card${otps.some(o => !o.read_at) ? ' warn' : ''}"><div class="card-h"><h2>인증번호</h2><span class="sub">10분 안 · ${otps.length}건</span></div>
+        ${otps.map(o => `<div class="sec-item"><div style="flex:1;min-width:0"><div class="t1">${esc(personName(o.member_id) || '-')} <span class="sub">${esc(o.insurer)} · ${ago(o.created_at)}</span>${o.read_at ? ' <span class="tag t-sub">확인함</span>' : ''}</div>
+          <div class="t2"><span data-ov="${o.id}">••••••</span></div><div class="sec-btns"><button class="btn small" data-og="${o.id}">번호 보기</button></div></div></div>`).join('') || '<div class="empty">들어온 인증번호가 없어요.</div>'}
+        <div class="foot">FC가 앱에서 보내면 폰 알림이 와요. 10분 지나면 자동으로 지워져요.</div></div>
+      <div class="card"><div class="card-h"><h2>요청</h2><button class="btn small ghost" id="rqRe">새로고침</button></div>
+        <div class="seg" style="margin-bottom:8px">${[['open', `처리할 것 ${cnt(['new', 'doing', 'hold'])}`], ['done', '완료'], ['cancel', '취소']].map(([k, l]) => `<button data-rf="${k}" class="${f === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        ${L.map(r => { const [l, c] = RQ_ST[r.status] || ['', ''];
+          return `<div class="sec-item"><div style="flex:1;min-width:0">
+            <div class="t1">${esc(kindL(r.kind))} · ${esc(r.customer || '-')} <span class="sub">${esc(r.insurer || '')}</span> <span class="tag ${c}">${l}</span></div>
+            <div class="t2">${esc(personName(r.member_id) || '-')} · ${ago(r.created_at)}${r.consent ? ' · 고객 동의 받음' : ''}</div>
+            ${r.memo ? `<div class="t2" style="color:var(--ink)">${esc(r.memo)}</div>` : ''}${r.reply ? `<div class="t2">답: ${esc(r.reply)}</div>` : ''}
+            <div data-rp="${r.id}"></div>
+            <div class="sec-btns">${hasP.has(r.id) ? `<button class="btn small ghost" data-rpi="${r.id}">고객 정보 보기</button>` : ''}${r.insurer ? `<button class="btn small ghost" data-rcr="${r.id}">${esc(r.insurer)} 로그인</button>` : ''}
+              ${['new', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="doing" data-id="${r.id}">진행 중으로</button>` : ''}${['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="done" data-id="${r.id}">완료</button><button class="btn small ghost" data-rs="hold" data-id="${r.id}">보류</button>` : ''}</div></div></div>`; }).join('') || '<div class="empty">없어요.</div>'}
+        <div class="foot">고객 정보는 완료·취소 7일 뒤 자동으로 지워져요. 열 때마다 기록이 남아요.</div></div>
+    </div><div>
+      <div class="card"><div class="card-h"><h2>보험사 전산 로그인</h2><span class="sub">FC별 · 암호화</span></div>
+        <select id="crM"><option value="">FC 고르기</option>${P.filter(p => p.grade !== '스태프').sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${p.id}"${S.crM === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+        <div id="crBox" style="margin-top:8px"></div>
+        <div class="foot">보기를 누르면 30초 동안만 보이고, 열람 기록이 남아요. 비번을 바꾸면 FC에게 '바꿈' 알림만 가요. 퇴사 처리되면 바로 지워져요.</div></div>
+      <div class="card"><div class="card-h"><h2>비번 바꿀 때 된 것</h2><span class="sub">${PW_DAYS}일 넘음</span></div><div id="crOld"><div class="empty loading">불러오는 중…</div></div></div>
+    </div></div>`;
+    box.querySelectorAll('[data-rf]').forEach(b => b.onclick = () => { S.rqF = b.dataset.rf; drawReq(); });
+    $('rqRe').onclick = drawReq;
+    box.querySelectorAll('[data-og]').forEach(b => b.onclick = async () => { const { data: c, error } = await sb.rpc('otp_get', { p_id: b.dataset.og }); if (error) return toast(error.message); reveal(box.querySelector(`[data-ov="${b.dataset.og}"]`), c || '', 60); });
+    box.querySelectorAll('[data-rpi]').forEach(b => b.onclick = async () => { const { data: v, error } = await sb.rpc('sec_request_pii_get', { p_id: b.dataset.rpi }); if (error) return toast(error.message);
+      const el = box.querySelector(`[data-rp="${b.dataset.rpi}"]`); const txt = RQ_PII.filter(([k]) => v?.[k]).map(([k, l]) => `${l}: ${v[k]}`).join('\n');
+      el.innerHTML = `<div class="exp-note" style="white-space:pre-wrap;margin-top:6px">${esc(txt || '없어요')}</div><div class="sec-btns"><button class="btn small ghost" data-cp>복사</button><button class="btn small ghost" data-hide>가리기</button></div>`;
+      el.querySelector('[data-cp]').onclick = () => copyText(txt); el.querySelector('[data-hide]').onclick = () => { el.innerHTML = ''; }; setTimeout(() => { el.innerHTML = ''; }, 120000); });
+    box.querySelectorAll('[data-rcr]').forEach(b => b.onclick = () => { const r = (R || []).find(x => x.id === b.dataset.rcr); S.crM = r.member_id; $('crM').value = r.member_id; credBox($('crBox'), { member: r.member_id, bare: true, add: true }); $('crBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    box.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { const r = (R || []).find(x => x.id === b.dataset.id), st = b.dataset.rs, el = box.querySelector(`[data-rp="${r.id}"]`);
+      el.innerHTML = `<label>FC에게 한마디 (선택)</label><input id="rr-${r.id}" maxlength="500" value="${esc(r.reply || (st === 'done' ? '처리했어요' : st === 'hold' ? '확인이 필요해요: ' : ''))}" /><button class="btn small" id="rg-${r.id}">${RQ_TO[st]} 바꾸고 알림</button>`;
+      $('rg-' + r.id).onclick = async () => { const reply = $('rr-' + r.id).value.trim() || null;
+        const { error } = await sb.from('sec_requests').update({ status: st, reply, handled_by: S.me.id }).eq('id', r.id); if (error) return toast(error.message);
+        await push({ key: `rq:${r.id}:${st}`, kind: 'req', msgs: [{ ids: [r.member_id], title: `${kindL(r.kind)} ${RQ_ST[st][0]} · ${r.customer || ''}`.trim(), body: reply || `요청하신 ${kindL(r.kind)} 건이 ${RQ_ST[st][0]} 상태예요.`, url: '?tab=tools' }] });
+        toast(`${RQ_TO[st]} 바꿨어요`); drawReq(); }; });
+    $('crM').onchange = () => { S.crM = $('crM').value; if (S.crM) credBox($('crBox'), { member: S.crM, bare: true, add: true }); else $('crBox').innerHTML = ''; };
+    if (S.crM) credBox($('crBox'), { member: S.crM, bare: true, add: true });
+    sb.rpc('cred_list', { p_member: null }).then(({ data }) => { const el = $('crOld'); if (!el) return;
+      const old = (data || []).filter(x => !x.pw_changed_at || (Date.now() - new Date(x.pw_changed_at)) / 864e5 > PW_DAYS);
+      el.innerHTML = old.map(x => `<div class="exp-item"><div><div class="t1">${esc(personName(x.member_id) || '-')} <span class="sub">${esc(x.insurer)}</span></div><div class="t2">바꾼 날 ${x.pw_changed_at ? md(x.pw_changed_at) : '모름'}</div></div><button class="btn small ghost" data-om="${x.member_id}">열기</button></div>`).join('') || '<div class="empty">없어요.</div>';
+      el.querySelectorAll('[data-om]').forEach(b => b.onclick = () => { S.crM = b.dataset.om; $('crM').value = S.crM; credBox($('crBox'), { member: S.crM, bare: true, add: true }); }); });
+    clearTimeout(S.rqT); S.rqT = setTimeout(() => { if (S.tab === 'sec' && S.secView === 'req' && !box.querySelector('input:focus,[data-cf] input')) drawReq(); }, 30000);   // 30초마다 새 요청·인증번호
+  }
+
+  return { view, apView, consentOpen, reqBox, credBox };
 })();
