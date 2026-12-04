@@ -17,6 +17,7 @@ create table public.lead_logs (id uuid primary key default gen_random_uuid(), me
 await db.exec(fs.readFileSync('db/043_secretary.sql', 'utf8'));
 await db.exec(fs.readFileSync('db/045_sec_request_fields.sql', 'utf8'));
 await db.exec(fs.readFileSync('db/046_sec_request_log.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/047_cred_extra.sql', 'utf8'));
 const id = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const U = { owner: id(1), sm3: id(2), sec: id(3), fc: id(4), sm4: id(5) };
 for (const v of Object.values(U)) await q('insert into auth.users values ($1)', [v]);
@@ -75,7 +76,7 @@ await t('SM 열람 (막힘)', () => as(U.sm3, () => q('select cred_get($1)', [C1
 await t('SM이 FC 로그인 목록 (안 보임)', () => as(U.sm3, async () => (await q('select count(*) n from cred_list(null)')).rows[0].n), '0');
 await t('SM이 FC 로그인 덮어쓰기 (막힘)', () => as(U.sm3, () => q(`select cred_set($1,'DB손해보험','x','y')`, [U.fc]).then(() => 'ok')), /ERR/);
 await t('표 직접 읽기 (막힘)', () => as(U.sec, () => q('select * from insurer_logins').then(x => 'rows ' + x.rows.length)), /ERR|rows 0/);
-await t('비서 새 비번 저장 (아이디 유지)', () => as(U.sec, async () => { await q(`select cred_set($1,'DB손해보험',null,'Fake-pw-2')`, [U.fc]); return JSON.stringify((await q('select cred_get($1) j', [C1])).rows[0].j); }), '{"pw":"Fake-pw-2","login":"fake_id"}');
+await t('비서 새 비번 저장 (아이디 유지)', () => as(U.sec, async () => { await q(`select cred_set($1,'DB손해보험',null,'Fake-pw-2')`, [U.fc]); return JSON.stringify((await q('select cred_get($1) j', [C1])).rows[0].j); }), '{"pw":"Fake-pw-2","extra":"","login":"fake_id"}');
 await t('운영자 열람', () => as(U.owner, async () => (await q('select cred_get($1) j', [C1])).rows[0].j.login), 'fake_id');
 await t('로그인 열람 기록', async () => (await q(`select count(*) n from audit_log where tbl='insurer_logins' and action='read'`)).rows[0].n, '3');
 let O1;
@@ -104,4 +105,7 @@ await t('FC 본인 기록 보기', () => as(U.sm3, async () => (await q('select 
 await t('다른 사람 기록 (안 보임)', () => as(U.sm4, async () => (await q('select count(*) n from sec_request_log')).rows[0].n), '0');
 await t('기록 고치기 (막힘)', () => as(U.sec, () => q(`delete from sec_request_log`).then(x => 'rows ' + x.affectedRows)), /ERR/);
 await t('기록에 인증번호 없음', async () => /246810/.test(JSON.stringify((await q('select * from sec_request_log')).rows)) ? 'leak' : 'clean', 'clean');
+// 047 추가값
+await t('추가값 저장·유지', () => as(id(9), async () => { const i = (await q(`select cred_set(null,'ABL생명','fake_abl','Fake-pw-9','121212') i`)).rows[0].i; await q(`select cred_set(null,'ABL생명',null,'Fake-pw-10')`); return 'ok'; }), 'ok');
+await t('추가값 비서 열람', () => as(U.sec, async () => { const r = (await q(`select id from cred_list(null) where insurer='ABL생명'`)).rows[0]; const j = (await q('select cred_get($1) j', [r.id])).rows[0].j; return j.extra + ',' + j.pw; }), '121212,Fake-pw-10');
 console.log(r.join('\n')); console.log(bad ? `\n${bad}개 실패` : '\n모두 통과'); process.exit(bad ? 1 : 0);
