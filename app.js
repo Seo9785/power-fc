@@ -241,6 +241,7 @@ const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 const isBranch = () => S.me && (S.me.is_owner || S.me.grade === 'BM');   // 지점 관리 탭 (운영자·지점장)
+const canMvp = () => isBranch() || (S.me && S.me.grade === '스태프');   // 랭킹 'MVP 문구' (카톡 공지용)
 function tabs(){
   const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
@@ -250,8 +251,8 @@ function tabs(){
   return t;
 }
 function renderShell(){
-  const tb = $('tabbar'); tb.classList.remove('hidden');
-  $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
+  const tb = $('tabbar'); tb.classList.remove('hidden'); document.body.classList.toggle('ui-w', uiW());
+  $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${uiW() ? '' : `<span class="i">${i}</span>`}${l}</button>`).join('');
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><div class="top-acts"><button class="ta-btn ta-fb" id="fbTop" type="button" aria-label="의견 보내기"><span class="ta-ic">${ic('chat', 19)}</span><span class="ta-l">의견</span></button><button class="ta-btn ta-menu" id="menuTop" type="button" aria-label="전체 메뉴 열기"><span class="ta-ic">${ic('menu', 20)}</span><span class="ta-l">메뉴</span></button></div></header><div id="view"></div>`;
@@ -289,7 +290,7 @@ function menuItems(){
     T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
     T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
     T('tools', '도구', [['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
-    T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('ASM', 'asm'), rv('진급경쟁전', 'promo'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]),
+    T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
   const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
   if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
@@ -306,6 +307,8 @@ function favGet(G){
 const favSet = (a) => lsSet(favKey(), JSON.stringify(a));
 function favFind(G, k){ const i = k.indexOf('|'), g = G.find(x => x.tab === k.slice(0, i)); const it = g && g.items.find(x => x[0] === k.slice(i + 1)); return it ? { g, it } : null; }
 const swipeOn = () => lsGet('pf_swipe_menu') !== '0';
+/* 새 홈 화면(위젯형) — 내 정보에서 각자 켜고 끔. 이 폰에만 기억 */
+const uiW = () => lsGet('pf_ui_widget') === '1';
 function menuGo(g, it){
   if (it[1]) S[it[1]] = it[2];
   if (g.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel();
@@ -542,7 +545,7 @@ async function viewHome(){
   const tgtLine = tgt.targetCanp > 0 ? `<div class="goal"><div class="row-b"><span>${O.month ? '그달' : '이번 달'} 목표 CANP ${won(tgt.targetCanp)}${S.smTargets?.[`me_${selYM}`] ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span><b>${pc(mine[1].canp, tgt.targetCanp)}%</b></div><div class="bar"><i style="width:${pc(mine[1].canp, tgt.targetCanp)}%"></i></div></div>` : '';
   const w3now = w3.this_week + (S.withExp ? exp3w() : 0);
   const kpi = (items) => `<div class="kpi">${items.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('')}</div>`;
-  v.innerHTML = topF() + ranges.slice(0, 2).map((rg, i) => `
+  v.innerHTML = topF() + '<div id="expCard"></div>' + ranges.slice(0, 2).map((rg, i) => `
     <div class="card"><div class="card-h"><h2>${rg.label}</h2>${i === 0 ? pnav('week') : pnav('month', `<input type="month" id="pnMonth" value="${selYM}" max="${thisYM()}" style="width:auto;padding:4px 6px;font-size:13px" />`)}</div>
       <div class="sub" style="margin:-6px 0 6px">${rg.from.slice(2).replace(/-/g, '.')} – ${rg.to.slice(5).replace('-', '.')}</div>
       ${kpi([[mine[i].cnt, '건수'], [won(mine[i].cmip), 'CMIP'], [won(mine[i].canp), 'CANP']])}${exNote(i)}
@@ -564,7 +567,6 @@ async function viewHome(){
       ${S.withExp && w3now !== w3.this_week ? `<div class="exp-note">이번 주 예상 ${w3now - w3.this_week}건 포함</div>` : ''}
       <div class="foot">${w3now >= 3 ? `이번 주 달성${S.withExp && w3.this_week < 3 ? '(예상)' : ''} — 다음 주도 이어가요.` : `이번 주 ${3 - w3now}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
     <div id="incCard"></div>
-    <div id="expCard"></div>
     <div id="weeklyCard"></div>
     <div class="card"><div class="card-h"><h2>유지율</h2><span class="sub">생보 · 유지분 ÷ 모집분</span></div>
       ${kpi([[ret.rate == null ? '-' : ret.rate + '%', '유지율'], [won(ret.kept), '유지분'], [won(ret.raised), '모집분']])}
@@ -834,26 +836,44 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  const W = uiW();
+  const taGoalBox = `<details style="margin-top:10px"><summary class="sub">하루 목표 바꾸기</summary><div style="display:flex;gap:6px;margin-top:8px"><input id="taGoal" inputmode="numeric" value="${goal.ta}" style="flex:1" /><button class="btn small" id="taGoalSave">저장</button></div>
+        <div class="foot">매일 기본 목표예요. SM도 리딩 화면에서 고칠 수 있어요.</div></details>`;
+  const wgFavs = () => { const G = menuItems(); let ks = favGet(G); if (!ks.length) ks = ['tools|보험금 청구서', 'tools|메리츠 동의서', 'tools|보장분석', 'tools|고지사항 분석'];
+    return ks.map(k => favFind(G, k)).filter(Boolean).slice(0, 6); };
+  const wgBox = (key, k, val, sub, cls = '') => `<button class="wg ${cls}" data-wg="${key}"><span class="k">${k}</span><b>${val}</b><span class="wg-f"><span class="s">${sub}</span><span class="wg-go">보기</span></span></button>`;
+  const widgets = !W ? '' : `<div class="wgs">
+      <div class="wg wide"><span class="k">오늘 통화 · ${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' (SM 설정)' : ''}</span>
+        <div class="wg-ta"><b>${d.ta_done || 0}<small> / ${G}</small></b><div class="wg-mid"><span>${(d.ta_done || 0) >= G ? '오늘 목표 달성' : `목표까지 ${G - (d.ta_done || 0)}통`}</span><div class="bar"><i style="width:${pct}%"></i></div></div>${edit ? '<button class="btn" data-ta="1">+1 통화</button>' : ''}</div>
+        ${edit ? `<div class="wg-ta2"><button class="btn small ghost" data-ta="5">+5</button><button class="btn small ghost" data-ta="-1">-1</button></div>${taGoalBox}` : ''}</div>
+      ${wgBox('tasks', '오늘 할 일', `${tasks.length - doneN}<small>개 남음</small>`, tasks.length ? `${doneN}/${tasks.length} 완료` : '할 일을 적어 보세요', 'hot')}
+      ${wgBox('month', '이번 달 실적', '<span id="wgMon">-</span>', '생보 CANP · 접수일 기준')}
+      ${wgBox('hc', '해피콜 미완료', `${hcs.length}<small>건</small>`, hcs.length ? `마감 ${kDeadline(hcs[0].deadline)}` : '모두 완료', hcs.length ? 'alert' : '')}
+      ${wgBox('sil', '실손 5세대', '<span id="wgSil">-</span>', '이번 달 전환 대상')}
+      ${wgBox('unpaid', '미납·실효예정', '<span id="wgUnp">-</span>', '실효 전에 안내')}
+      ${wgBox('tmr', '내일 할 일', `${tTasks.length}<small>개</small>`, d.closed_at ? '오늘 마무리함' : '저녁에 마무리하기')}
+    </div>
+    <div class="wg-h"><b>바로 가기</b><button class="btn small ghost" id="wgFavEd">바꾸기</button></div>
+    <div class="wg-tiles">${wgFavs().map(({ g, it }, i) => `<button class="wg-tile" data-wf="${i}"><b>${esc(it[0])}</b><span class="wg-f"><span class="s">${esc(g.label)}</span><span class="wg-go">열기</span></span></button>`).join('')}</div>`;
+  box.innerHTML = widgets + `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length && !W ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
-    <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
+    ${W ? '' : `<div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
       ${edit ? `<div style="display:flex;gap:6px;margin-top:12px"><button class="btn" style="flex:2" data-ta="1">+1 통화</button><button class="btn ghost" style="flex:1" data-ta="5">+5</button><button class="btn ghost" style="flex:1" data-ta="-1">-1</button></div>
-      <details style="margin-top:10px"><summary class="sub">하루 목표 바꾸기</summary><div style="display:flex;gap:6px;margin-top:8px"><input id="taGoal" inputmode="numeric" value="${goal.ta}" style="flex:1" /><button class="btn small" id="taGoalSave">저장</button></div>
-        <div class="foot">매일 기본 목표예요. SM도 리딩 화면에서 고칠 수 있어요.</div></details>` : ''}</div>
+      ${taGoalBox}` : ''}</div>`}
 
     <div class="card"><div class="card-h"><h2>오늘의 영업방향</h2><span class="sub">${note?.sent_at ? '아침 7시 알림' : '매일 아침 7시'}</span></div>
       ${dir.length ? `<div>${dir.map(x => `<div class="exp-item" style="display:block"><div class="t1">${esc(x.text)}</div></div>`).join('')}</div>`
         : `<div class="empty" style="padding:8px">${note ? lines(note.body) : '전날 밤에 실적·3W·미납·목표를 보고 만들어져요. 내일 아침 7시부터 알림으로 와요.'}</div>`}</div>
 
-    <div class="card"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
+    <div class="card" id="todayTasks"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
       ${tasks.length ? tasks.map((x, i) => `<label class="exp-item" style="justify-content:flex-start;cursor:pointer"><input type="checkbox" data-tk="${i}" ${x.d ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px;flex:none" />
         <span class="t1" style="flex:1;${x.d ? 'text-decoration:line-through;color:var(--sub)' : ''}">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-tdel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</label>`).join('')
         : '<div class="empty" style="padding:8px">어제 적어 둔 할 일이 없어요. 오늘 할 일을 적어 보세요.</div>'}
       ${edit ? `<div style="display:flex;gap:6px;margin-top:10px"><input id="tkNew" placeholder="예: 홍길동님 상담 전화" style="flex:1" /><button class="btn small" id="tkAdd">추가</button></div>` : ''}</div>
 
-    <div class="card"><div class="card-h"><h2>내일 할 일</h2><span class="sub">${tmr.slice(5).replace('-', '.')} 아침 알림에 같이 와요</span></div>
+    <div class="card" id="tmrTasks"><div class="card-h"><h2>내일 할 일</h2><span class="sub">${tmr.slice(5).replace('-', '.')} 아침 알림에 같이 와요</span></div>
       ${tTasks.length ? tTasks.map((x, i) => `<div class="exp-item"><span class="t1">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-ndel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</div>`).join('') : '<div class="empty" style="padding:8px">아직 없어요.</div>'}
       ${edit ? `<div style="display:flex;gap:6px;margin-top:10px"><input id="nkNew" placeholder="내일 할 일" style="flex:1" /><button class="btn small" id="nkAdd">추가</button></div>
       <label class="switch-row" style="margin-top:12px"><span>못 한 일 내일로 넘기기</span><input type="checkbox" id="carry" checked /><i></i></label>
@@ -867,6 +887,23 @@ async function viewToday(){
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
   if (edit){ renderPendToday($('pendToday')); renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
+  if (W){
+    const goWork = (wv, extra) => { S.tab = 'work'; S.workView = wv; Object.assign(S, extra || {}); renderShell(); scrollTo(0, 0); };
+    const toCard = (id) => { const el = $(id); if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); };
+    const act = { tasks: () => toCard('todayTasks'), tmr: () => toCard('tmrTasks'), month: () => { S.homeView = 'perf'; viewHome(); scrollTo(0, 0); },
+      hc: () => goWork('hc'), sil: () => goWork('silson', { silSub: 'soon' }), unpaid: () => goWork('unpaid') };
+    box.querySelectorAll('[data-wg]').forEach(b => b.onclick = () => act[b.dataset.wg]());
+    const fv = wgFavs(); box.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { const f = fv[Number(b.dataset.wf)]; if (f) menuGo(f.g, f.it); });
+    $('wgFavEd').onclick = () => openMenu();
+    const ym0 = today.slice(0, 7);
+    perf(periodAt('month', 0)).then(r => { const x = r.find(y => y.member_id === me.id); const el = $('wgMon'); if (el) el.innerHTML = x ? `${Math.round(Number(x.canp) / 10000).toLocaleString()}<small>만</small>` : '0<small>만</small>'; }).catch(() => {});
+    loadMyPols(me.id).then(P => {
+      const sil = silsonRows(P).filter(r => !r.old && r.rejoin.slice(0, 7) === ym0).length;
+      const unp = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).length;
+      if ($('wgSil')){ $('wgSil').innerHTML = `${sil}<small>명</small>`; $('wgSil').closest('.wg').classList.toggle('alert', sil > 0); }
+      if ($('wgUnp')){ $('wgUnp').innerHTML = `${unp}<small>명</small>`; $('wgUnp').closest('.wg').classList.toggle('alert', unp > 0); }
+    }).catch(() => {});
+  }
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
   box.querySelectorAll('[data-ta]').forEach(b => b.onclick = async () => { d.ta_done = Math.max(0, (d.ta_done || 0) + Number(b.dataset.ta)); if (await save()) viewToday(); });
@@ -1395,7 +1432,7 @@ async function loadMyPols(mid){
   mid = mid || S.me.id;
   if (S.polCache && S.polCache.mid === mid && S.polCache.at > Date.now() - 300000) return S.polCache.rows;
   const all = []; for (let i = 0; i < 20; i++){
-    const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,status,contractor_name,insured_name')
+    const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,status,contractor_name,insured_name,unpaid_count')
       .or(`owner_id.eq.${mid},recruiter_id.eq.${mid}`).order('id').range(i * 1000, i * 1000 + 999);
     if (r.error) break; all.push(...r.data); if (r.data.length < 1000) break; }
   S.polCache = { mid, at: Date.now(), rows: all }; return all;
@@ -1525,7 +1562,7 @@ async function renderInfoToday(el){
   const done = await infoDone().catch(() => ({}));
   if (dow === 6){
     const k = weekKey(6) + ':sat';
-    el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>📮 토요일 청구 정보전달</b>${done[k] ? '<span class="tag t-ok">보냄 ✓</span>' : '<span class="tag t-warn">오늘 할 일</span>'}</div>
+    el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>토요일 청구 정보전달</b>${done[k] ? '<span class="tag t-ok">보냄</span>' : '<span class="tag t-warn">오늘 할 일</span>'}</div>
       <div class="foot" style="margin-top:4px">"영수증 모으지 말고 바로 청구" 안내예요. 내 서명·계절 인사가 들어간 문구로 고객들께 보내세요.</div>
       <button class="btn block" id="infoOpen" style="margin-top:8px">문구 열기</button></div>`;
     $('infoOpen').onclick = () => infoSheet('sat', () => renderInfoToday(el));
@@ -1533,10 +1570,21 @@ async function renderInfoToday(el){
   }
   const P = await loadMyPols().catch(() => []); const G = customerGaps(P);
   const mk = weekKey(1); const sent = INFO_TOPICS.filter(([t]) => done[`${mk}:${t}`]).length;
-  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>📮 ${dow === 0 ? '내일(월) 정보전달 준비됐어요' : '월요일 정보전달'}</b>${dow === 1 ? `<span class="tag ${sent ? 't-ok' : 't-warn'}">${sent}/${INFO_TOPICS.length} 보냄</span>` : ''}</div>
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>${dow === 0 ? '내일(월) 정보전달 준비됐어요' : '월요일 정보전달'}</b>${dow === 1 ? `<span class="tag ${sent ? 't-ok' : 't-warn'}">${sent}/${INFO_TOPICS.length} 보냄</span>` : ''}</div>
     <div class="foot" style="margin-top:4px">간병인 없는 고객 <b>${G.care.length}</b> · 치매·재가 없는 <b>${G.dementia.length}</b> · 종신 없는 <b>${G.whole.length}</b> · 3년+ 계약 <b>${G.old.length}</b> · 이번 주 이슈</div>
     <button class="btn block" id="infoOpen" style="margin-top:8px">대상·문구 보기</button></div>`;
   $('infoOpen').onclick = () => infoSheet('mon', () => renderInfoToday(el));
+}
+const INFO_AI_KW = ['실손 5세대', '간병인 증액', '연말 보험 점검', '어린이보험', '자동차보험 갱신', '독감·호흡기'];
+async function infoSuggest(payload){   // 서버(daily-notify)에서 Claude로 헤드라인·멘트·문구 3안
+  if (/[?&]demo=/.test(location.search)){ await new Promise(r => setTimeout(r, 700)); const k = payload.keyword || payload.issue?.title || '';
+    return { ideas: [
+      { headline: `※${k.slice(0, 14)}, 지금 확인하세요!`, hook: `요즘 ${k} 관련 문의가 정말 많아요. 지금 가입하신 보험으로 충분한지 5분이면 확인해 드릴 수 있어요.`, message: `※${k.slice(0, 14)}, 지금 확인하세요!\n\n안녕하세요 {서명}입니다.\n\n요즘 ${k} 관련해서 문의가 많이 들어오고 있어요.\n\n막상 일이 생기고 나서 보험을 열어 보면\n생각했던 것과 다른 경우가 많더라고요.\n\n지금 가지고 계신 보장으로 충분한지\n무료로 한번 점검해 드릴게요.\n\n편하실 때 부담 없이 연락 주세요!` },
+      { headline: `#${k.replace(/\s/g, '').slice(0, 10)} 나도 해당될까?`, hook: '주변에서 다들 챙긴다는데, 나는 괜찮은지 궁금하지 않으세요?', message: `#${k.replace(/\s/g, '').slice(0, 10)} 나도 해당될까?\n\n안녕하세요 {서명}입니다.\n\n이번 주 많이 들으신 소식 하나 전해 드려요.\n\n(체험 모드 예시 문구예요. 실제 앱에서는 AI가 이슈 내용에 맞춰 써 줘요.)\n\n궁금하신 점은 언제든 편하게 연락 주세요!` },
+      { headline: `${k.slice(0, 12)} 놓치면 손해!`, hook: '알고 있으면 도움 되는 정보라 고객님께 먼저 알려 드려요.', message: `${k.slice(0, 12)} 놓치면 손해!\n\n안녕하세요 {서명}입니다.\n\n(체험 모드 예시 문구예요.)\n\n편하실 때 연락 주세요!` }] }; }
+  const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return { error: '다시 로그인해 주세요' };
+  return fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'info_suggest', ...payload }) })
+    .then(r => r.json()).catch(e => ({ error: '연결 실패: ' + e.message }));
 }
 async function infoSheet(which, after){
   document.getElementById('ldSheet')?.remove();
@@ -1549,23 +1597,58 @@ async function infoSheet(which, after){
   const render = () => {
     const isSat = which === 'sat', topic = isSat ? 'sat' : S.infoTopic, dk = `${weekKey(isSat ? 6 : 1)}:${topic}`;
     const issueTxt = issues.slice(0, 3).map(it => `· ${it.title}`).join('\n');
-    const msg = fillInfo(infoText(T, topic), T, { issue: issueTxt || '· (이번 주 모인 소식이 없어요. 직접 적어 주세요)' });
+    const baseMsg = fillInfo(infoText(T, topic), T, { issue: issueTxt || '· (이번 주 모인 소식이 없어요. 직접 적어 주세요)' });
+    S.infoOverride = S.infoOverride || {}; const msg = S.infoOverride[topic] || baseMsg;
     const targets = isSat || topic === 'issue' ? null : G[topic];
     const sentNames = new Set((done[dk + ':names'] || []));
-    d.querySelector('.nt-card').innerHTML = `<div class="row-b"><h2 style="margin:0">${isSat ? '📮 토요일 청구 정보전달' : '📮 월요일 정보전달'}</h2><button class="icon-btn" id="ifX" aria-label="닫기">${ic('x')}</button></div>
-      ${isSat ? '' : `<div class="seg" style="margin-top:10px">${INFO_TOPICS.map(([k, l]) => `<button data-it="${k}" class="${topic === k ? 'on' : ''}">${l}${k !== 'issue' ? ` ${G[k].length}` : ''}${done[`${weekKey(1)}:${k}`] ? ' ✓' : ''}</button>`).join('')}</div>`}
-      <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 3년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
-      <label style="margin-top:10px">서명</label><input id="ifSign" value="${esc(infoSign(T))}" placeholder="예: 서정원 부지점장" />
-      <label>보낼 문구</label><textarea id="ifMsg" rows="12" style="font-size:13px;line-height:1.55">${esc(msg)}</textarea>
-      ${topic === 'issue' && issues.length > 3 ? `<details style="margin-top:6px"><summary class="sub">다른 소식 ${issues.length - 3}개 더 보기</summary>${issues.slice(3).map(it => `<div style="font-size:12px;padding:4px 0">· ${esc(it.title)}</div>`).join('')}</details>` : ''}
-      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="flex:2" id="ifSend">카톡·문자로 보내기</button><button class="btn ghost" style="flex:1" id="ifDone">${done[dk] ? '보냄 ✓' : '보냄 표시'}</button></div>
-      <div style="display:flex;gap:8px;margin-top:6px"><button class="btn ghost small" style="flex:1" id="ifSaveMine">내 문구로 저장</button>${S.me.is_owner ? '<button class="btn ghost small" style="flex:1" id="ifSaveBr">지점 기본 문구로 저장</button>' : ''}<button class="btn ghost small" style="flex:1" id="ifReset">기본 문구로</button></div>
-      ${targets ? `<div style="margin-top:14px"><div class="row-b"><b>대상 고객 ${targets.length}명</b><span class="sub">보냄 ${targets.filter(c => sentNames.has(c.name)).length}</span></div>
+    const listHtml = targets ? `<div style="margin-top:12px"><div class="row-b"><b>대상 고객 ${targets.length}명</b><span class="sub">보냄 ${targets.filter(c => sentNames.has(c.name)).length}</span></div>
         ${targets.sort((a, b) => b.pols.length - a.pols.length).slice(0, 150).map(c => `<div class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line)"><div style="min-width:0;flex:1"><b>${esc(c.name)}</b>${sentNames.has(c.name) ? ' <span class="tag t-ok">보냄</span>' : ''}<div class="muted" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">계약 ${c.pols.length}건 · ${esc(c.pols.map(x => x.insurer).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(', '))}${topic === 'old' ? ` · 가장 오래된 ${c.pols.map(x => x.contract_date).filter(Boolean).sort()[0]?.slice(0, 4)}년` : ''}</div></div>
           <div style="display:flex;gap:6px;flex-shrink:0;margin-left:6px"><button class="btn small" data-ifone="${esc(c.name)}">보내기</button><button class="btn small ghost" data-iflead="${esc(c.name)}">담기</button></div></div>`).join('')}
-        ${targets.length > 150 ? `<div class="muted" style="text-align:center;font-size:12px;margin-top:6px">계약이 많은 고객부터 150명까지 보여요</div>` : ''}</div>` : ''}`;
+        ${targets.length > 150 ? `<div class="muted" style="text-align:center;font-size:12px;margin-top:6px">계약이 많은 고객부터 150명까지 보여요</div>` : ''}</div>` : '';
+    const firstLine = msg.split('\n').map(x => x.trim()).filter(Boolean)[0] || '';
+    const editHtml = `<label style="margin-top:10px">서명</label><input id="ifSign" value="${esc(infoSign(T))}" placeholder="예: 서정원 부지점장" />
+      <label>보낼 문구</label><textarea id="ifMsg" rows="${targets ? 9 : 12}" style="font-size:13px;line-height:1.55">${esc(msg)}</textarea>
+      ${topic === 'issue' && issues.length > 3 ? `<details style="margin-top:6px"><summary class="sub">다른 소식 ${issues.length - 3}개 더 보기</summary>${issues.slice(3).map(it => `<div style="font-size:12px;padding:4px 0">· ${esc(it.title)}</div>`).join('')}</details>` : ''}
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost small" style="flex:1" id="ifSaveMine">내 문구로 저장</button>${S.me.is_owner ? '<button class="btn ghost small" style="flex:1" id="ifSaveBr">지점 기본 문구로 저장</button>' : ''}<button class="btn ghost small" style="flex:1" id="ifReset">기본 문구로</button></div>`;
+    const sendHtml = `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="flex:2" id="ifSend">${targets ? '여러 명에게 한 번에 보내기' : '카톡·문자로 보내기'}</button><button class="btn ghost" style="flex:1" id="ifDone">${done[dk] ? '보냄 완료' : '보냄 표시'}</button></div>`;
+    const A = S.infoAi || {}; const kwSeed = topic !== 'issue' ? INFO_TOPICS.find(t => t[0] === topic)[1] : '';
+    const aiOpen = topic === 'issue' || A.loading || (A.ideas || []).length || A.err;
+    const aiHtml = isSat ? '' : `<details id="aiBox" style="margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px"${aiOpen ? ' open' : ''}>
+      <summary style="cursor:pointer"><b>AI 문구 추천</b> <span class="sub">헤드라인 · 관심 멘트 · 보낼 문구</span></summary>
+      <div class="muted" style="font-size:12px;margin-top:2px">이번 주 이슈를 누르거나 키워드를 적으면 3가지 안을 만들어 줘요. 심의 여부는 보내는 분이 판단해 주세요.</div>
+      ${issues.length ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${issues.slice(0, 4).map((it, i) => `<button class="btn ghost small" style="text-align:left;justify-content:flex-start;white-space:normal;line-height:1.4" data-aiiss="${i}">이슈 · ${esc(it.title)}</button>`).join('')}</div>` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${[...new Set([kwSeed, ...INFO_AI_KW].filter(Boolean))].map(k => `<button class="btn ghost small" data-aikw="${esc(k)}">${esc(k)}</button>`).join('')}</div>
+      <div style="display:flex;gap:6px;margin-top:8px"><input id="aiKw" placeholder="키워드 직접 적기 (예: 독감 유행, 연말 보험 점검)" value="${esc(A.kw || '')}" style="flex:1;margin:0" /><button class="btn small" id="aiGo" style="flex-shrink:0">추천 받기</button></div>
+      ${A.loading ? `<div class="empty loading" style="margin-top:8px">${esc(A.label || '')} 문구 만드는 중… (10초쯤 걸려요)</div>` : ''}
+      ${A.err ? `<div style="color:var(--bad);font-size:12px;margin-top:8px">${esc(A.err)}</div>` : ''}
+      ${(A.ideas || []).map((x, i) => `<div style="margin-top:10px;padding:10px;border-radius:10px;background:var(--bg2, rgba(0,0,0,.03))">
+        <div class="sub">${i + 1}안 · ${esc(A.label || '')}</div><b style="display:block;margin-top:2px;line-height:1.4">${esc(x.headline)}</b>
+        <div style="font-size:13px;line-height:1.5;margin-top:4px">${esc(x.hook)}</div>
+        <div style="display:flex;gap:6px;margin-top:8px"><button class="btn small" style="flex:1" data-aiuse="${i}">이 문구로 쓰기</button><button class="btn small ghost" style="flex:1" data-aicopy="${i}">헤드라인·멘트 복사</button></div></div>`).join('')}
+    </details>`;
+    d.querySelector('.nt-card').innerHTML = `<div class="row-b"><h2 style="margin:0">${isSat ? '토요일 청구 정보전달' : '월요일 정보전달'}</h2><button class="icon-btn" id="ifX" aria-label="닫기">${ic('x')}</button></div>
+      ${isSat ? '' : `<div class="seg" style="margin-top:10px">${INFO_TOPICS.map(([k, l]) => `<button data-it="${k}" class="${topic === k ? 'on' : ''}">${l}${k !== 'issue' ? ` ${G[k].length}` : ''}${done[`${weekKey(1)}:${k}`] ? ' · 보냄' : ''}</button>`).join('')}</div>`}
+      <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 3년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
+      ${aiHtml}
+      ${targets ? `<details id="ifEdit" style="margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:8px 12px"${S.infoEditOpen ? ' open' : ''}><summary style="cursor:pointer"><b>보낼 문구</b> <span class="sub">눌러서 보기·고치기</span><div class="muted" style="font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(firstLine)}</div></summary>${editHtml}</details>${sendHtml}${listHtml}` : `${editHtml}${sendHtml}`}`;
+    if ($('ifEdit')) $('ifEdit').ontoggle = () => { S.infoEditOpen = $('ifEdit').open; };
+    const keepEdit = () => { const v = $('ifMsg')?.value; if (v != null && v !== msg) S.infoOverride[topic] = v; };
+    const ask = async (label, payload) => {
+      keepEdit(); S.infoAi = { ...S.infoAi, loading: true, err: '', ideas: [], label }; render();
+      const r = await infoSuggest(payload);
+      S.infoAi = { ...S.infoAi, loading: false, err: r.error || '', ideas: r.ideas || [], label }; if (d.isConnected) render();
+    };
+    d.querySelectorAll('[data-aiiss]').forEach(b => b.onclick = () => { const it = issues[+b.dataset.aiiss]; ask(it.title, { issue: { title: it.title, source: it.source || '' }, topic }); });
+    d.querySelectorAll('[data-aikw]').forEach(b => b.onclick = () => { S.infoAi = { ...S.infoAi, kw: b.dataset.aikw }; ask(b.dataset.aikw, { keyword: b.dataset.aikw, topic }); });
+    if ($('aiGo')) $('aiGo').onclick = () => { const k = $('aiKw').value.trim(); if (!k) return toast('키워드를 적어 주세요'); S.infoAi = { ...S.infoAi, kw: k }; ask(k, { keyword: k, topic }); };
+    if ($('aiKw')) $('aiKw').onkeydown = (e) => { if (e.key === 'Enter') $('aiGo').click(); };
+    d.querySelectorAll('[data-aiuse]').forEach(b => b.onclick = () => {
+      const x = S.infoAi.ideas[+b.dataset.aiuse]; S.infoOverride[topic] = fillInfo(x.message, T); S.infoEditOpen = true; render();
+      $('ifMsg')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('보낼 문구에 넣었어요. 읽어 보고 고쳐서 보내세요');
+    });
+    d.querySelectorAll('[data-aicopy]').forEach(b => b.onclick = () => { const x = S.infoAi.ideas[+b.dataset.aicopy]; copyText(`${x.headline}\n\n${x.hook}`, '헤드라인과 멘트를 복사했어요'); });
     $('ifX').onclick = close;
-    d.querySelectorAll('[data-it]').forEach(b => b.onclick = () => { S.infoTopic = b.dataset.it; render(); });
+    d.querySelectorAll('[data-it]').forEach(b => b.onclick = () => { S.infoTopic = b.dataset.it; S.infoEditOpen = false; render(); });
     const curMsg = () => $('ifMsg').value;
     const markDone = async (name) => {
       done[dk] = true; if (name){ const a = new Set(done[dk + ':names'] || []); a.add(name); done[dk + ':names'] = [...a]; }
@@ -1577,7 +1660,7 @@ async function infoSheet(which, after){
     const tplOf = () => curMsg().split(infoSign(T)).join('{서명}');
     $('ifSaveMine').onclick = async () => { T.mine[topic] = tplOf(); const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); toast(error ? '저장 실패: ' + error.message : '내 문구로 저장했어요'); };
     if ($('ifSaveBr')) $('ifSaveBr').onclick = async () => { T.branch[topic] = tplOf(); const { error } = await sb.from('branch_settings').upsert({ key: INFO_BRANCH, value: T.branch }); toast(error ? '저장 실패: ' + error.message : '지점 기본 문구로 저장했어요 (모든 FC에게 적용)'); };
-    $('ifReset').onclick = async () => { delete T.mine[topic]; await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); render(); };
+    $('ifReset').onclick = async () => { delete S.infoOverride[topic]; delete T.mine[topic]; await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); render(); };
     d.querySelectorAll('[data-ifone]').forEach(b => b.onclick = async () => {
       const name = b.dataset.ifone; const txt = curMsg().replace(/^안녕하세요/m, `안녕하세요, ${name} 고객님!`);
       if (await shareText(txt)){ await markDone(name); render(); }
@@ -1585,7 +1668,7 @@ async function infoSheet(which, after){
     d.querySelectorAll('[data-iflead]').forEach(b => b.onclick = async () => {
       const name = b.dataset.iflead; const c = targets.find(x => x.name === name);
       const ld = await leadUpsertRef(`info:${topic}:${nmKey(name)}`, { name, source: '정보전달', next_at: iso(new Date()), memo: `${INFO_TOPICS.find(t => t[0] === topic)[1]} 안내 대상 · 계약 ${c.pols.length}건` });
-      if (ld){ b.textContent = '담음 ✓'; b.disabled = true; toast(`${name} 고객을 가망고객에 담았어요`); }
+      if (ld){ b.textContent = '담음'; b.disabled = true; toast(`${name} 고객을 가망고객에 담았어요`); }
     });
   };
   render();
@@ -1593,7 +1676,7 @@ async function infoSheet(which, after){
 }
 function renderInfoTool(){
   const box = $('infoBox'); if (!box) return;
-  box.innerHTML = `<div class="card"><h2>📮 주간 정보전달</h2><div class="muted" style="font-size:12px">토요일은 청구 안내, 월요일은 이번 주 이슈와 보장이 빈 고객 안내. 요일과 상관없이 미리 볼 수 있어요.</div>
+  box.innerHTML = `<div class="card"><h2>주간 정보전달</h2><div class="muted" style="font-size:12px">토요일은 청구 안내, 월요일은 이번 주 이슈와 보장이 빈 고객 안내. 요일과 상관없이 미리 볼 수 있어요.</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" style="flex:1" id="infoSat">토요일 청구 안내</button><button class="btn ghost" style="flex:1" id="infoMon">월요일 정보전달</button></div></div>`;
   $('infoSat').onclick = () => infoSheet('sat'); $('infoMon').onclick = () => infoSheet('mon');
 }
@@ -2638,28 +2721,100 @@ async function bjDeliver(blob, filename){
   }
   const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
+/* 카톡으로 보내는 이미지: 폰 화면 폭(540)으로 세로 장을 나눠 만듦 → 2배로 찍어 1080px. 넓은 표 한 장은 카톡이 줄여서 글자가 깨짐 */
+function bjKakaoHead(cu, title, page, pages){
+  const U = BJ_UI;
+  return `<div style="background:linear-gradient(120deg,${U.navy} 0%,${U.navy2} 100%);padding:22px 24px 20px;color:#fff">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><img src="logo-white.png" alt="" style="height:38px;width:auto;opacity:.95" /><span style="font-size:13px;opacity:.7;font-weight:600">${page} / ${pages}</span></div>
+    <div style="font-size:13px;letter-spacing:.12em;opacity:.6;font-weight:700;margin-top:16px">INSURANCE REVIEW</div>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:4px"><div style="font-size:27px;font-weight:800;letter-spacing:-.02em">${esc(title)}</div><div style="font-size:22px;font-weight:800;white-space:nowrap">${esc(cu.name)}<span style="font-size:15px;font-weight:500;opacity:.75"> 님</span></div></div></div>`;
+}
+function bjKakaoFoot(){
+  return `<div style="padding:14px 24px 18px;font-size:13px;color:${BJ_UI.sub};display:flex;justify-content:space-between;gap:10px;border-top:1px solid ${BJ_UI.line}"><span>${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')}</span><span>에즈 파워지점</span></div>`;
+}
+function bjKakaoPill(x){
+  const U = BJ_UI, t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : '');
+  if (!t) return '';
+  const up = x.dir > 0, dn = x.dir < 0;
+  return `<span style="flex:none;font-size:15px;font-weight:800;border-radius:999px;padding:5px 12px;white-space:nowrap;color:${up ? U.up : dn ? U.dn : U.warn};background:${up ? U.upbg : dn ? U.dnbg : U.warnbg}">${esc(t)}</span>`;
+}
+function bjKakaoSummary(cu, r){   // 1장: 보험료 + 9가지 보장 (바꾸는 게 있으면 지금 → 바꾼 뒤)
+  const U = BJ_UI, change = r.added.length || r.dropped.length, pd = r.premDiff;
+  const lab = (it) => `<span style="display:inline-flex;align-items:center;gap:9px;font-size:18px;font-weight:700;color:${U.ink}"><span style="width:5px;height:19px;border-radius:3px;background:${U.grp[it.grp] || U.faint}"></span>${esc(it.short || it.label)}</span>`;
+  const prem = change ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div style="background:${U.soft};border-radius:14px;padding:14px 16px"><div style="font-size:14px;color:${U.sub};font-weight:600">지금 월 보험료</div><div style="font-size:24px;font-weight:800;margin-top:4px">${won(r.before.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></div></div>
+      <div style="background:${U.tint};border-radius:14px;padding:14px 16px"><div style="font-size:14px;color:${U.blue};font-weight:700">바꾼 뒤 월 보험료</div><div style="font-size:24px;font-weight:800;margin-top:4px;color:${U.navy}">${won(r.after.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></div></div></div>
+      <div style="margin-top:10px;border-radius:14px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:700;background:${pd > 0 ? U.dnbg : pd < 0 ? U.upbg : U.soft};color:${pd > 0 ? U.dn : pd < 0 ? U.up : U.ink}"><span>월 보험료 차이</span><span style="font-size:20px;font-weight:800">${pd ? esc(BOJANG.signed(pd)) + '원' : '같아요'}</span></div>`
+    : `<div style="background:${U.soft};border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:16px;color:${U.sub};font-weight:600">계약 ${r.before.cols.length}건 · 월 보험료</span><span style="font-size:24px;font-weight:800">${won(r.before.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></span></div>`;
+  const row = (x, last) => change
+    ? `<div style="padding:10px 0;border-bottom:${last ? 0 : 1}px solid ${U.line}"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px">${lab(x.item)}${bjKakaoPill(x)}</div>
+        <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:3px;padding-left:14px;font-size:17px"><span style="color:${U.sub}">${esc(x.before || '없음')}</span><span style="color:${U.faint}">→</span><b style="color:${x.before !== x.after ? U.blue : U.navy};font-size:19px">${esc(x.after || '없음')}</b></div></div>`
+    : `<div style="padding:14px 0;border-bottom:${last ? 0 : 1}px solid ${U.line};display:flex;align-items:center;justify-content:space-between;gap:12px">${lab(x.item)}<b style="font-size:19px;color:${x.before ? U.navy : U.faint};text-align:right">${esc(x.before || '없음')}</b></div>`;
+  return `<div style="padding:20px 24px 6px">${prem}
+    <div style="font-size:14px;color:${U.sub};font-weight:700;margin:20px 0 2px">${change ? '주요보장 · 지금 → 바꾼 뒤' : '주요보장 · 계약 합계'}</div>
+    ${r.cmp.map((x, i) => row(x, i === r.cmp.length - 1)).join('')}</div>`;
+}
+function bjKakaoCard(c, tag){   // 계약 1건
+  const U = BJ_UI, p = BOJANG.premOf(c);
+  const tags = { keep: [U.sub, '#e6ebf2', '유지'], drop: [U.dn, U.dnbg, '해지 예정'], add: ['#fff', U.blue, '신규'], now: null };
+  const tg = tags[tag];
+  const chips = BOJANG.ITEMS.map(it => (it.life && c.kind !== 'life') ? '' : [it, BOJANG.cellText(it, (c.cov || {})[it.k])]).filter(x => x && x[1])
+    .map(([it, v]) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;font-size:16px;border-top:1px solid ${U.line}"><span style="display:inline-flex;align-items:center;gap:8px;color:${U.sub};font-weight:600"><span style="width:4px;height:15px;border-radius:2px;background:${U.grp[it.grp] || U.faint}"></span>${esc(it.short || it.label)}</span><b style="color:${U.ink};text-align:right">${esc(v)}</b></div>`).join('');
+  return `<div class="bjk-card" style="border:1px solid ${U.line};border-radius:16px;padding:14px 16px 8px;margin-bottom:12px;background:#fff${tag === 'drop' ? ';opacity:.8' : ''}">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-size:18px;font-weight:800;color:${U.ink}">${esc(c.ins || '보험사 없음')}</div>${c.product ? `<div style="font-size:14px;color:${U.sub};margin-top:2px;line-height:1.4">${esc(c.product)}</div>` : ''}</div>
+      ${tg ? `<span style="flex:none;font-size:14px;font-weight:800;border-radius:999px;padding:4px 11px;color:${tg[0]};background:${tg[1]}">${tg[2]}</span>` : ''}</div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 6px;font-size:15px;color:${U.sub}"><span>${esc(c.term || '')}</span><span>${c.paidUp ? '<b style="color:' + U.sub + '">납입 끝남</b>' : `월 <b style="font-size:19px;color:${U.navy}">${p ? won(p) : '–'}</b>원`}</span></div>
+    ${chips || `<div style="font-size:15px;color:${U.faint};padding:7px 0;border-top:1px solid ${U.line}">9가지 주요보장에 해당하는 보장 없음</div>`}</div>`;
+}
 async function bjExportImage(cu){
   const b = $('bjImg'); b.disabled = true; b.textContent = '만드는 중…';
+  const nodes = [];
   try {
     if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
     await bjFont();
-    const r = BOJANG.build(cu);
-    const node = document.createElement('div');
-    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.max(760, 150 + 100 * Math.max(r.before.cols.length, r.after.cols.length))}px;`+'padding:28px 26px 18px;background:#f2f4f8;font-family:'+BJ_UI.font+';color:#111';
-    node.innerHTML = `${bjCompareHtml(cu.name, r)}${bjTableHtml('보장분석 · 지금', cu.name, r.before)}${bjTableHtml('보장분석 · 바꾼 뒤', cu.name, r.after, true)}<div style="font-size:11px;color:#6b7280;text-align:right">${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</div>`;
-    node.querySelectorAll('.scroll').forEach(s => s.style.overflow = 'visible');
-    document.body.appendChild(node);
+    const r = BOJANG.build(cu), change = r.added.length || r.dropped.length, W = 540, MAXH = 1000;
+    const shell = (inner) => { const n = document.createElement('div'); n.style.cssText = `position:fixed;left:-10000px;top:0;width:${W}px;background:#fff;font-family:${BJ_UI.font};color:${BJ_UI.ink};font-variant-numeric:tabular-nums;line-height:1.35`; n.innerHTML = inner; document.body.appendChild(n); nodes.push(n); return n; };
+    // 계약 카드: 지금 계약(유지·해지) → 신규
+    const cards = [];
+    const sec = (t) => `<div style="font-size:15px;font-weight:800;color:${BJ_UI.navy};margin:4px 2px 10px">${esc(t)}</div>`;
+    const olds = cu.contracts.filter(c => c.side === 'old');
+    if (olds.length) { cards.push({ sec: sec(change ? `지금 가입한 계약 ${olds.length}건` : `가입한 계약 ${olds.length}건`) }); olds.forEach(c => cards.push({ html: bjKakaoCard(c, !change ? 'now' : c.keep === false ? 'drop' : 'keep') })); }
+    if (r.added.length) { cards.push({ sec: sec(`새로 드리는 설계 ${r.added.length}건`) }); r.added.forEach(c => cards.push({ html: bjKakaoCard(c, 'add') })); }
+    // 카드 높이를 재서 장마다 MAXH 안으로 묶음 (머리·바닥 빼고)
+    const probe = shell(`<div style="padding:18px 24px">${cards.map(x => `<div>${x.sec || x.html}</div>`).join('')}</div>`);
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    await Promise.all([...node.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
-    const need = Math.max(...[...node.querySelectorAll('table')].map(t => t.scrollWidth)) + 60;   // 계약이 많아도 합계 칸까지 다 나오게
-    if (need > node.offsetWidth) node.style.width = need + 'px';
-    try {
-      const cv = await html2canvas(node, { scale: 2, backgroundColor: '#fff', logging: false });
+    const hs = [...probe.firstChild.children].map(e => e.offsetHeight + 12);
+    probe.remove(); nodes.pop();
+    const groups = []; let cur = [], h = 0;
+    cards.forEach((x, i) => {
+      const need = hs[i] + (x.sec ? (hs[i + 1] || 0) : 0);   // 제목만 장 끝에 남지 않게
+      if (cur.length && h + need > MAXH - 230) { groups.push(cur); cur = []; h = 0; }
+      cur.push(x); h += hs[i];
+    });
+    if (cur.length) groups.push(cur);
+    const pages = 1 + groups.length;
+    const htmls = [bjKakaoHead(cu, change ? '보장 전후 비교' : '보장 한눈에 보기', 1, pages) + bjKakaoSummary(cu, r) + bjKakaoFoot()]
+      .concat(groups.map((g, i) => bjKakaoHead(cu, '계약별 보장', i + 2, pages) + `<div style="padding:18px 24px 6px">${g.map(x => x.sec || x.html).join('')}</div>` + bjKakaoFoot()));
+    const files = [], day = iso(new Date());
+    for (let i = 0; i < htmls.length; i++){
+      const n = shell(htmls[i]);
+      await Promise.all([...n.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
+      const cv = await html2canvas(n, { scale: 2, backgroundColor: '#fff', logging: false });
       const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
-      await bjDeliver(blob, `보장분석_${cu.name}_${iso(new Date())}.png`);
-    } finally { node.remove(); }
+      files.push({ blob, name: `보장분석_${cu.name}_${day}_${i + 1}.png` });
+      n.remove();
+    }
+    await bjDeliverMany(files);
   } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
+  finally { nodes.forEach(n => n.remove()); }
   b.disabled = false; b.textContent = '이미지로 저장·공유';
+}
+async function bjDeliverMany(list){   // 여러 장을 한 번에 공유(카톡 등), 안 되면 한 장씩 저장
+  const fs = (() => { try { return list.map(x => new File([x.blob], x.name, { type: x.blob.type })); } catch (_) { return null; } })();
+  if (fs && isMobile() && navigator.canShare && navigator.canShare({ files: fs })){
+    try { await navigator.share({ files: fs }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  for (const x of list){ await bjDeliver(x.blob, x.name); await new Promise(ok => setTimeout(ok, 350)); }
 }
 async function bjExportExcel(cu, b){   // 고객에게 바로 보낼 수 있는 엑셀 (전후 비교 · 지금 · 바꾼 뒤)
   b = b || $('bjXls'); const label = b.textContent; b.disabled = true; b.textContent = '만드는 중…';
@@ -3251,7 +3406,7 @@ function drawWork(){
     if (wv === 'every' && L.length > more) body += `<button class="btn ghost block" id="wkMore">더 보기 (${L.length - more}건)</button>`; }
   const hadMain = !!$('wkMain'); const q = $('wkQ'); const focused = q && document.activeElement === q;
   const main = `<div class="card"><div class="kpi"><div><b>${todoG.length}</b><span>진행할 계약자</span></div><div><b style="color:${lateCnt ? '#d33' : 'inherit'}">${lateCnt}</b><span>1주 지남</span></div><div><b style="color:${unpaid.length ? '#d33' : 'inherit'}">${unpaid.length}</b><span>미납</span></div></div></div>
-    <div class="seg">${seg.map(([k, l]) => `<button data-wv="${k}" class="${wv === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg seg-grid">${seg.map(([k, l]) => `<button data-wv="${k}" class="${wv === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${body}
     <div class="card muted">증권전달·모니터링·액자는 계약일로부터 1주 안에 해 주세요. 기프트·용종키트·혈압혈당·건강검진은 기한 없이 계약자분께 챙겨 드리면 돼요. 한 계약자에게 계약이 여러 건이면 한 번만 나오고, 누르면 그 계약들이 함께 완료돼요(다시 누르면 취소).</div>`;
   if (hadMain && $('wkSbar')){   // 검색창은 그대로 두고 아래만 바꿈 → 입력 중이던 글자·키보드 유지
@@ -3358,12 +3513,12 @@ function procCard(g, st){
     return `<button class="chip ${done ? 'done' : dl != null && dl < 0 ? 'late' : ''}" data-step="${s.k}" data-pids="${ps.map(x => x.id).join(',')}">${done ? ic('check', 13) + ' ' : ''}${s.label}${done ? ` <small>${done.slice(5)}</small>` : dl != null ? ` <small>${dl >= 0 ? 'D-' + dl : (-dl) + '일 지남'}</small>` : part}</button>`;
   }).join('');
   const late = st.some(x => x.late);
-  if (g.length === 1) return `<div class="card ${late ? 'warn' : ''}">${polHead(g[0])}<div class="chips">${chips}</div></div>`;
+  if (g.length === 1) return `<div class="card ${late ? 'warn' : ''}">${polHead(g[0])}<div class="chips steps">${chips}</div></div>`;
   const tot = g.reduce((a, x) => a + Number(x.premium || 0), 0);
   return `<div class="card ${late ? 'warn' : ''}"><div class="row-b"><b>${esc(g[0].contractor_name || '-')}</b><span class="muted">계약 ${g.length}건 · ${won(tot)}원</span></div>
     <div class="pg-list">${g.map(x => `<div class="pg-item"><div class="row-b"><span class="pg-prod">${esc(x.product || '-')}</span><span class="muted" style="white-space:nowrap">${won(x.premium)}원</span></div>
       <div class="muted" style="font-size:12px">${esc(x.insurer)} · 계약 ${esc((x.contract_date || x.receipt_date || '').slice(2))}${x.insured_name && x.insured_name !== x.contractor_name ? ' · 피 ' + esc(x.insured_name) : ''} · 증권 <span style="font-variant-numeric:tabular-nums">${esc(x.policy_no || '-')}</span>${x.status && x.status !== '정상' ? ' · ' + esc(x.status) : ''}</div></div>`).join('')}</div>
-    <div class="chips">${chips}</div></div>`;
+    <div class="chips steps">${chips}</div></div>`;
 }
 /* 18회차 미만 = 유지율·환수에 바로 걸리는 계약 → 빨간 글씨 + 왼쪽 빨간 줄로 눈에 띄게 */
 const under18 = (x) => x.paid_count != null && Number(x.paid_count) < 18;
@@ -3401,12 +3556,14 @@ async function toggleStep(pids, k){
 async function viewRank(){
   const v = $('view');
   const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['q0', '이번 분기'], ['year0', '올해'], ['pick', '날짜 지정']];
-  const views = [['fc', '개인(FC·SM)'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['promo', '진급경쟁전'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
+  /* ASM·진급경쟁전은 2026-12-04 서정원 요청으로 뺌. MVP 문구는 지점 관리(운영자·지점장)·총무만 */
+  const views = [['fc', '개인(FC·SM)'], ['sm', 'SM(팀)'], ['rookie', '신입'], ['w3', '3W'], ...(canMvp() ? [['mvp', 'MVP 문구']] : [])];
+  if (!views.some(([k]) => k === S.rankView)) S.rankView = 'fc';
   const rg = periodRange(S.period);
   v.innerHTML = `<div class="card">
-      <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${S.period === 'pick' ? pickHtml() : ''}
       <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="rk-period"><div class="rk-plabel">기간</div><div class="seg seg-sm">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      ${S.period === 'pick' ? pickHtml() : ''}
       <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준 <span id="snapTag"></span></div></div>
     <div class="card" id="rankBody"><div class="empty loading">불러오는 중…</div></div>`;
   v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; viewRank(); });
@@ -4310,12 +4467,15 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     <div id="refBox"></div>
     <div id="pushCard"></div>
+    <div class="card"><div class="row-b"><div><h2 style="margin:0">새 홈 화면 (위젯형)</h2><div class="sub" style="margin-top:4px">홈 위쪽에 할 일·실적·해피콜 같은 숫자 카드와 바로 가기를 모아 보여 줘요. 마음에 안 들면 다시 끄면 돼요. 이 폰에만 적용돼요.</div></div>
+      <button class="btn small ${uiW() ? '' : 'ghost'}" id="uiWTg" style="flex:none">${uiW() ? '켜짐' : '꺼짐'}</button></div></div>
     ${seasonAdminHtml()}
     ${installHint()}
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" id="appVer" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
   appVerShow();
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
   mzHint($('mMz'), $('mMzHint'));
+  $('uiWTg').onclick = () => { const on = !uiW(); lsSet('pf_ui_widget', on ? '1' : '0'); toast(on ? '새 홈 화면을 켰어요. 홈 탭에서 보세요' : '예전 홈 화면으로 돌아왔어요'); renderShell(); };
   $('saveMe').onclick = async () => { const mz = $('mMz').value.replace(/\s/g, ''); if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return toast('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요');
     const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null, ...('meritz_no' in S.me || mz ? { meritz_no: mz || null } : {}) }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('carSave').onclick = async () => {

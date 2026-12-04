@@ -106,6 +106,33 @@ def one_bojang(P, key, tok):
 KEEP_EVERY = int(os.environ.get("MZ_KEEP_EVERY", "8")) * 60   # 메리츠 sessionCheck 11분보다 짧게
 
 
+def mz_alert():
+    """메리츠 로그인 풀림 → 운영자·동기화 권한자 폰 알림 (az.py 없이 직접, 같은 알림은 1시간에 한 번)."""
+    import urllib.request
+    now = time.time()
+    if now - _last_alert[0] < 3600:
+        return
+    try:
+        import powerfc_sync as P
+        token = P.quiet_token()
+        if not token:
+            say("알림 못 보냄: 앱 로그인 필요"); return
+        c = P.cfg()
+        body = json.dumps({"action": "sync_alert", "kind": "mz_login",
+                           "detail": "메리츠 로그인이 풀렸어요. 공용 PC에서 영업포탈 다시 로그인 (동의서·보장분석 대기 중)"}, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(c["url"].rstrip("/") + "/functions/v1/daily-notify", data=body, method="POST",
+                                     headers={"apikey": c["key"], "Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+        _last_alert[0] = now
+        say("메리츠 로그인 풀림 알림 보냄")
+    except Exception as e:
+        say(f"알림 못 보냄: {type(e).__name__}")
+
+
+_last_alert = [0.0]
+
+
 def keep_meritz(state):
     """쉬는 동안 10분마다 메리츠 로그인 유지 (ezmeritz\\mz_keepalive.py 의 check 재사용).
     보이는 '연장' 단추만 누르고 가벼운 요청을 보낸다. 끊겼으면 한 번만 알린다."""
@@ -129,10 +156,7 @@ def keep_meritz(state):
         return "ok"
     if state == "ok":
         say("메리츠 로그인이 풀렸어요. 메리츠에 다시 로그인해 주세요.")
-        try:
-            K.notify("메리츠 로그인이 풀렸어요 (동의서·보장분석 처리 멈춤)")
-        except Exception:
-            pass
+        mz_alert()
     return st
 
 
@@ -170,6 +194,11 @@ def run():
                 mz_state, last_keep = keep_meritz(mz_state), time.time()
             if time.time() - last_tok > 1800:
                 tok, last_tok = P.login(), time.time()
+            if mz_state != "ok":
+                # 메리츠 로그인이 풀려 있으면 요청을 가져가지 않는다 (서버에 대기로 남아 로그인 뒤 처리됨)
+                time.sleep(20)
+                mz_state, last_keep = keep_meritz(mz_state), time.time()
+                continue
             rows = P.http("POST", "/rest/v1/rpc/consent_next", {}, tok) or []
             if not rows:
                 try:
@@ -194,7 +223,16 @@ def run():
                     raise RuntimeError(why)
                 if r.get("requester_meritz_no") and str(req.get("fcCode")) != str(r["requester_meritz_no"]):
                     raise RuntimeError("취급자 코드 불일치")
-                pdf = make_pdf(req)
+                # 메리츠 화면이 잠깐 느려 시간초과가 나면 고객이 다시 서명하지 않도록 한 번 더 해 본다
+                for attempt in (1, 2):
+                    try:
+                        pdf = make_pdf(req)
+                        break
+                    except Exception as e1:
+                        if attempt == 2 or not ("Timeout" in type(e1).__name__ or "못 닫음" in str(e1) or "안 열림" in str(e1)):
+                            raise
+                        say(f"동의서 만들기 다시 시도 ({type(e1).__name__})")
+                        time.sleep(10)
                 P.http("POST", "/rest/v1/rpc/consent_set", {"p_id": r["id"], "p_status": "done", "p_payload": SB.seal(r["pubkey"], r["id"], pdf, INFO_OUT)}, tok)
                 say(f"동의서 1건 보냄 ({r.get('requester_name') or ''} FC, 남은 대기 {max(0, (r.get('waiting') or 1) - 1)}건)")
             except Exception as e:
