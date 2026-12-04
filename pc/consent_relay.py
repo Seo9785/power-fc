@@ -72,6 +72,14 @@ def read_meritz(q):
     return bojang_meritz.read(q)
 
 
+def _where(e):
+    """고객 정보 없이 오류 종류와 위치(파일:줄)만 — 앱 화면과 PC 창에 같이 보임"""
+    import traceback
+    tb = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith(".py")]
+    at = f"{os.path.basename(tb[-1].filename)}:{tb[-1].lineno}" if tb else "?"
+    return f"({type(e).__name__} @ {at})"
+
+
 def one_bojang(P, key, tok):
     """보장분석 불러오기 요청 1건 처리. 처리했으면 True"""
     rows = P.http("POST", "/rest/v1/rpc/bojang_next", {}, tok) or []
@@ -92,7 +100,7 @@ def one_bojang(P, key, tok):
             P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": st, "p_msg": str(res)[:120]}, tok)
             say(f"보장분석 {st}: {res}")
     except Exception as e:
-        why = str(e)[:120] if isinstance(e, RuntimeError) else "읽기 실패"
+        why = str(e)[:120] if isinstance(e, RuntimeError) else "읽기 실패 " + _where(e)
         if "InvalidTag" in type(e).__name__:
             why = "PC 키가 바뀌었어요. 다시 눌러 주세요"
         P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": "fail", "p_msg": why}, tok)
