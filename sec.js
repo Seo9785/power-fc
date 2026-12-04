@@ -53,21 +53,22 @@ window.SEC = (function(){
   const DOCS_TXT = '◆모바일위촉필요서류◆\n\n[필수 구비서류]\n' + DOCS.map(([, t, s]) => `-${t}${s ? ` (${s})` : ''}`).join('\n') + '\n\n**모바일 작성 프로세스 출력 후 전달해 주기\nㄴ 등본, 초본, 졸업증명서는 열람용X, 제출용!!!';
 
   /* ---------------- 데이터 ---------------- */
-  let P = [];   // 활동 중인 사람
-  const personName = (id) => P.find(p => p.id === id)?.name || '';
+  let P = [], STAFF = [];   // 활동 중인 사람 / 총무·비서
+  const personName = (id) => (P.find(p => p.id === id) || STAFF.find(p => p.id === id))?.name || '';
   const smOf = (teamId) => P.find(p => p.grade === 'SM' && p.team_id === teamId);
   async function loadAll(){
     const y = S.secY, m = S.secM;
     const from = iso(new Date(y, m, 1)), to = iso(new Date(y, m + 1, 0));
-    const [ppl, ev, dn, ap, sends, has] = await Promise.all([
+    const [ppl, ev, dn, ap, sends, has, st] = await Promise.all([
       loadPeople(),
       sb.from('sec_events').select('*').gte('day', iso(new Date(y, m - 1, 1))).lte('day', iso(new Date(y, m + 2, 0))).order('day'),
       sb.from('sec_done').select('key'),
       sb.from('appointees').select('*').order('created_at', { ascending: false }),
       sb.from('sec_sends').select('key,kind,title,to_ids,ok,sent_at').order('sent_at', { ascending: false }).limit(300),
       DEMO() ? Promise.resolve({ data: (window.__DB?.appointee_pii || []).map(x => x.appointee_id) }) : sb.rpc('appointee_pii_has'),
+      sb.from('profiles').select('id,name,grade,can_sync,is_secretary').eq('active', true).eq('grade', '스태프'),
     ]);
-    P = ppl || [];
+    P = ppl || []; STAFF = st.data || [];
     S.secD = { from, to, ev: ev.data || [], done: new Set((dn.data || []).map(x => x.key)), ap: ap.data || [], sends: sends.data || [], pii: new Set((has.data || []).map(x => typeof x === 'string' ? x : x.appointee_pii_has || x)),
       err: ev.error || ap.error };
   }
@@ -253,6 +254,14 @@ window.SEC = (function(){
       fee: { title: `시험비 입금 · ${a.name} 님`, body: `${who} 님 시험비 입금을 확인해 주세요. 입금하면 비서에게 알려 주세요.` },
       req: { title: `위촉정보·서류 요청 · ${a.name} 님`, body: `${who} 님 위촉정보와 위촉서류를 비서에게 보내 주세요.\n${DOCS.map(x => x[1]).join(', ')}\n등본·초본·졸업증명서는 제출용(열람용 X)이에요.` },
     }[kind];
+    if (kind === 'toOpsExam' || kind === 'toOpsAppt'){   // 비서 → 총무: 확인 끝난 시험·위촉 서류 넘기기
+      const ops = STAFF.filter(p => p.can_sync && !p.is_secretary).map(p => p.id);
+      const docs = a.docs || {}, miss = DOCS.filter(([k]) => !docs[k]).map(x => x[1]);
+      const exam = kind === 'toOpsExam';
+      return sendSheet({ title: exam ? '시험 서류 총무께 전달' : '위촉 서류 총무께 전달', intro: ops.length ? '총무님 폰으로 알림이 가요. 서류 원본·출력물은 따로 전달해 주세요.' : '앱에 총무 계정이 없어요. 총무님이 가입·승인된 뒤 보낼 수 있어요.', key: `${exam ? 'opsExam' : 'opsAppt'}:${a.id}`, kind: 'handoff',
+        msgs: [{ ids: ops, title: `${exam ? '시험' : '위촉'} 서류 전달 · ${who} 님`, body: exam ? `${who} 님 시험정보·동의서${a.exam_fee_paid ? '·시험비 입금' : ''} 확인했어요. 시험 신청 부탁드려요.${a.exam_date ? `\n시험일 ${md(a.exam_date)}` : ''}`
+          : `${who} 님 위촉정보·서류 확인했어요. 위촉 진행 부탁드려요.${miss.length ? `\n아직 안 받은 서류: ${miss.join(', ')}` : '\n필요서류 8개 모두 받음'}`, url: '?tab=home' }] });
+    }
     sendSheet({ title: { examN: '시험 알림', fee: '시험비 입금 알림', req: '위촉정보·서류 요청' }[kind], intro: `받는 사람: 도입자 ${esc(personName(a.introducer_id) || '없음')} · ${esc(spaced(teamName(a.team_id)))} SM ${esc(smOf(a.team_id)?.name || '없음')}`,
       msgs: [{ ids, ...M, url: '?tab=home' }], key, kind });
   }
@@ -294,6 +303,7 @@ window.SEC = (function(){
         <button class="btn small ghost" data-cp="exam">시험정보 양식 복사</button>
         <button class="btn small ghost" data-cp="docs">필요서류 안내 복사</button>
         <button class="btn small ghost" data-sign="1">시험 동의서 서명 받기</button>
+        <button class="btn small" data-an="${a.stage === 'exam' ? 'toOpsExam' : 'toOpsAppt'}">${a.stage === 'exam' ? '시험 서류 총무께 전달' : '위촉 서류 총무께 전달'}</button>
       </div>
       <div class="row-b" style="margin-top:12px"><span class="sub">도입자 ${esc(intro || '-')} · SM ${esc(sm || '-')}</span><button class="btn small danger" data-adel="1">후보 지우기</button></div>
     </div>`;
@@ -478,20 +488,23 @@ window.SEC = (function(){
     const top = (L, k, o) => L.slice().sort((a, b) => Number(b[k]) - Number(a[k]) || Number(b[o]) - Number(a[o]))[0];
     const f1 = top(fc, 'cnt', 'canp'), f2 = top(fc, 'canp', 'cnt'), s1 = top(tm, 'cnt', 'canp'), s2 = top(tm, 'canp', 'cnt');
     const W = [
-      f1 && { k: 'fc_cnt', team: f1.team, name: f1.name, g: 'FC', label: 'FC 건수 1등', val: `${f1.cnt}건` },
-      f2 && { k: 'fc_canp', team: f2.team, name: f2.name, g: 'FC', label: 'FC CANP 1등', val: `${won(f2.canp)}` },
-      s1 && { k: 'sm_cnt', team: s1.team, name: s1.sm_name, g: 'SM', label: 'SM 건수 1등', val: `팀 ${s1.cnt}건` },
-      s2 && { k: 'sm_canp', team: s2.team, name: s2.sm_name, g: 'SM', label: 'SM CANP 1등', val: `팀 ${won(s2.canp)}` },
+      f1 && { k: 'fc_cnt', id: f1.member_id, team: f1.team, name: f1.name, g: 'FC', label: 'FC 건수 1등', val: `${f1.cnt}건` },
+      f2 && { k: 'fc_canp', id: f2.member_id, team: f2.team, name: f2.name, g: 'FC', label: 'FC CANP 1등', val: `${won(f2.canp)}` },
+      s1 && { k: 'sm_cnt', id: P.find(p => p.grade === 'SM' && p.name === s1.sm_name)?.id, team: s1.team, name: s1.sm_name, g: 'SM', label: 'SM 건수 1등', val: `팀 ${s1.cnt}건` },
+      s2 && { k: 'sm_canp', id: P.find(p => p.grade === 'SM' && p.name === s2.sm_name)?.id, team: s2.team, name: s2.sm_name, g: 'SM', label: 'SM CANP 1등', val: `팀 ${won(s2.canp)}` },
     ].filter(Boolean);
     S.phW = W; S.phImg = S.phImg || {};
     box.innerHTML = `<div class="card"><div class="cal-top"><button class="btn small ghost" data-pm="-1">이전 달</button><b>${S.phY}년 ${S.phM + 1}월 1등</b><button class="btn small ghost" data-pm="1">다음 달</button></div>
       <div class="muted">생보 · 접수일 기준 · 정상+미결 (랭킹과 같아요). 20일 먼슬리 재확인 뒤 출력하세요. 사진은 이 기기에서만 쓰고 서버에 올리지 않아요.</div></div>
       <div class="ph-grid">${W.map(w => `<div class="ph-card"><label class="ph-img" ${S.phImg[w.k] ? `style="background-image:url(${S.phImg[w.k]})"` : ''}>${S.phImg[w.k] ? '' : '<span>사진 넣기</span>'}<input type="file" accept="image/*" data-ph="${w.k}" hidden /></label>
-        <div class="ph-cap"><b>${esc(spaced(w.team))} &nbsp;${esc(w.name)} &nbsp;${w.g}</b><span>${w.label}</span><em>${esc(w.val)}</em></div></div>`).join('') || '<div class="card"><div class="empty">그달 실적이 없어요.</div></div>'}</div>
+        <div class="ph-cap"><b>${esc(spaced(w.team))} &nbsp;${esc(w.name)} &nbsp;${w.g}</b><span>${w.label}</span><em>${esc(w.val)}</em>${w.id ? `<button class="btn small ghost" data-phreq="${w.k}" style="margin-top:6px">사진 요청 알림</button>` : ''}</div></div>`).join('') || '<div class="card"><div class="empty">그달 실적이 없어요.</div></div>'}</div>
       ${W.length ? `<button class="btn block" id="phPdf">A4 출력용 PDF 만들기 (${W.length}장)</button>` : ''}`;
     box.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { const d = new Date(S.phY, S.phM + Number(b.dataset.pm), 1); S.phY = d.getFullYear(); S.phM = d.getMonth(); drawPhoto(); });
     box.querySelectorAll('[data-ph]').forEach(inp => inp.onchange = () => { const file = inp.files[0]; if (!file) return; const r = new FileReader(); r.onload = () => { S.phImg[inp.dataset.ph] = r.result; drawPhoto(); }; r.readAsDataURL(file); });
     if ($('phPdf')) $('phPdf').onclick = () => photoPdf(W);
+    box.querySelectorAll('[data-phreq]').forEach(b => b.onclick = () => { const w = W.find(x => x.k === b.dataset.phreq);
+      sendSheet({ title: '시상 사진 요청', intro: '수상자에게 시상판에 넣을 사진을 비서에게 보내 달라고 알려요.', key: `photo:${S.phY}-${S.phM + 1}:${w.k}`, kind: 'photo',
+        msgs: [{ ids: [w.id], title: `${S.phM + 1}월 ${w.label} 축하해요!`, body: `${w.name} 님, 시상판에 넣을 사진 한 장을 비서에게 카톡으로 보내 주세요. 원하는 사진으로 만들어 드려요.`, url: '?tab=rank' }] }); });
   }
   async function photoPdf(W){
     const b = $('phPdf'); b.disabled = true; b.textContent = '만드는 중…';
