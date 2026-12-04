@@ -124,6 +124,11 @@
       { request_id: 'demo-q2', event: 'new', actor_name: MODE_SEC ? '이바다' : '나', at: new Date(Date.now() - 3 * 36e5).toISOString() },
       { request_id: 'demo-q2', event: 'doing', actor_name: '권비서', note: '오늘 오후에 보내드릴게요', at: new Date(Date.now() - 2 * 36e5).toISOString() },
     ],
+    sec_request_files: [   // 첨부 (053, 가짜 원본은 SECF.demoSeed가 만듦)
+      { id: 'demo-f1', request_id: 'demo-q1', member_id: 'demo-m0', uploader_id: 'demo-m0', name: '고객등록_동의서_사진.jpg', mime: 'image/jpeg', size: 1843200, from_sec: false, path: 'demo-q1/f1', created_at: new Date(Date.now() - 25 * 6e4).toISOString() },
+      { id: 'demo-f2', request_id: 'demo-q1', member_id: 'demo-m0', uploader_id: 'demo-m0', name: '기존_보험증권.pdf', mime: 'application/pdf', size: 412000, from_sec: false, path: 'demo-q1/f2', created_at: new Date(Date.now() - 25 * 6e4).toISOString() },
+      { id: 'demo-f3', request_id: 'demo-q2', member_id: MODE_SEC ? 'demo-m1' : ME, uploader_id: MODE_SEC ? 'demo-m1' : ME, name: '설계조건_메모.hwp', mime: '', size: 52000, from_sec: false, path: 'demo-q2/f3', created_at: new Date(Date.now() - 3 * 36e5).toISOString() },
+    ],
     sec_request_pii: [{ request_id: 'demo-q1', v: { rrn: '800101-1000000', phone: '010-0000-0000', address: '서울시 중구 세종대로 110', company: '가짜상사', job: '사무직', drive: '자가용' } }],
     insurer_logins: MODE_SEC ? [
       { id: 'demo-c1', member_id: 'demo-m0', insurer: 'DB손해보험', v: { login: 'demo_fc01', pw: 'Demo-pass-01' }, pw_changed_at: day(-95), updated_at: day(-95), updated_by: null },
@@ -283,6 +288,13 @@
       case 'sec_request_pii_set': DB.sec_request_pii.push({ request_id: a.p_id, v: a.p }); return R(null);
       case 'sec_request_pii_get': return R(DB.sec_request_pii.find(x => x.request_id === a.p_id)?.v || {});
       case 'sec_request_pii_has': return R(DB.sec_request_pii.map(x => x.request_id));
+      case 'sec_file_add': { const id = 'demo-f' + Date.now() + Math.random().toString(36).slice(2, 5), rq = DB.sec_requests.find(x => x.id === a.p_request);
+        DB.sec_request_files.push({ id, request_id: a.p_request, member_id: rq ? rq.member_id : ME, uploader_id: ME, name: a.p_name, mime: a.p_mime, size: a.p_size, from_sec: MODE_SEC, path: a.p_path, created_at: nowIso() });
+        (DB.sec_file_keys = DB.sec_file_keys || {})[id] = a.p_key; DB.sec_request_log.push({ request_id: a.p_request, event: 'file_add', actor_name: me.name, note: a.p_name, at: nowIso() }); return R(id); }
+      case 'sec_file_open': { const f = DB.sec_request_files.find(x => x.id === a.p_id); if (!f) return Promise.resolve({ data: null, error: { message: '파일이 없어요' } });
+        DB.sec_request_log.push({ request_id: f.request_id, event: 'file_' + (a.p_why || 'open'), actor_name: me.name, note: f.name, at: nowIso() });
+        return R({ path: f.path, key: (DB.sec_file_keys || {})[f.id], name: f.name, mime: f.mime }); }
+      case 'sec_file_del': { const f = DB.sec_request_files.find(x => x.id === a.p_id); DB.sec_request_files = DB.sec_request_files.filter(x => x.id !== a.p_id); return R(f ? f.path : null); }
       default: return R(null);
     }
   }
