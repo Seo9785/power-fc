@@ -1,0 +1,249 @@
+-- 043: 비서 역할 + 비서 업무(업무 캘린더 · 위촉 · 시험)
+--  · 비서 = 직급 '스태프' + is_secretary. 랭킹·3W 등 '스태프' 제외 규칙이 그대로 적용됨 (팀 소속 없음)
+--  · 비서는 지점 전체 계약·실적을 '봄' (can_see). 가망고객·하루 기록·예상 계약·직급 변경 같은 FC 개인 영역은 예전 규칙 그대로
+--  · 위촉·시험 후보의 주민번호·주소·연락처·계좌는 암호화해 따로 저장 (2-1, 서정원 결정 2026-12-04)
+--    비서·운영자·그 팀 SM만 열 수 있고, 열 때마다 기록, 위촉 30일 뒤 자동 삭제
+--  · 먼슬리 확정 알림 15일 → 20일
+
+-- ---------------------------------------------------------------- 1) 역할
+alter table public.profiles add column if not exists is_secretary boolean not null default false;
+
+do $$ declare c text; begin
+  select conname into c from pg_constraint
+   where conrelid = 'public.profiles'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%requested_grade%';
+  if c is not null then execute format('alter table public.profiles drop constraint %I', c); end if;
+end $$;
+alter table public.profiles add constraint profiles_requested_grade_check
+  check (requested_grade in ('FC', 'SM', 'BM', '스태프', '비서'));
+
+create or replace function app.is_secretary() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and active and is_secretary)
+$$;
+
+-- 예전 can_see (본인·관리자) — 비서를 빼야 하는 표에서 씀
+create or replace function app.can_see_core(member uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select (auth.uid() = member and app.is_member()) or app.can_manage(member)
+$$;
+-- can_see: + 비서(지점 전체 보기)
+create or replace function app.can_see(member uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select app.can_see_core(member) or app.is_secretary()
+$$;
+grant execute on function app.is_secretary(), app.can_see_core(uuid) to authenticated;
+
+-- 비서가 들어가면 안 되는 곳은 예전 규칙으로 고정
+drop policy if exists profiles_update on public.profiles;
+create policy profiles_update on public.profiles for update to authenticated
+  using (id = auth.uid() or app.can_see_core(id)) with check (id = auth.uid() or app.can_see_core(id));
+drop policy if exists sales_all on public.sales_entries;
+create policy sales_all on public.sales_entries for all to authenticated
+  using (app.can_see_core(member_id)) with check (app.can_see_core(member_id));
+drop policy if exists prospects_all on public.prospects;
+create policy prospects_all on public.prospects for all to authenticated
+  using (app.can_see_core(owner_id)) with check (app.can_see_core(owner_id));
+drop policy if exists msettings_all on public.member_settings;
+create policy msettings_all on public.member_settings for all to authenticated
+  using (app.can_see_core(member_id)) with check (app.can_see_core(member_id));
+drop policy if exists daily_plans_all on public.daily_plans;
+create policy daily_plans_all on public.daily_plans for all to authenticated
+  using (app.can_see_core(member_id)) with check (app.can_see_core(member_id));
+drop policy if exists pr_read on public.leads;
+create policy pr_read on public.leads for select to authenticated using (app.can_see_core(member_id));
+drop policy if exists pl_read on public.lead_logs;
+create policy pl_read on public.lead_logs for select to authenticated using (app.can_see_core(member_id));
+
+-- 가입: 비서 신청은 팀 없음, 승인은 운영자만(011 규칙: FC 외 신청), 승인되면 스태프+비서
+create or replace function app.guard_profile_insert() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return new; end if;
+  if app.is_owner() then return new; end if;
+  if new.id is distinct from auth.uid() then raise exception '본인 계정만 가입 신청할 수 있어요'; end if;
+  new.requested_grade := coalesce(new.requested_grade, 'FC');
+  if new.requested_grade in ('BM', '스태프', '비서') then new.team_id := null; end if;
+  new.active := false; new.grade := 'FC'; new.is_owner := false; new.can_sync := false; new.is_secretary := false;
+  new.approved_at := null; new.approved_by := null; new.asm_id := null; new.rookie := false;
+  return new;
+end $$;
+
+create or replace function app.tg_secretary_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.active and not old.active and old.requested_grade = '비서' then
+    new.grade := '스태프'; new.is_secretary := true; new.team_id := null;
+  end if;
+  if new.is_secretary is distinct from old.is_secretary and auth.uid() is not null and not app.is_owner()
+     and not (new.active and not old.active and old.requested_grade = '비서') then
+    raise exception '비서 지정은 운영자(서정원)만 할 수 있어요';
+  end if;
+  return new;
+end $$;
+drop trigger if exists secretary_guard on public.profiles;
+create trigger secretary_guard before update on public.profiles for each row execute function app.tg_secretary_guard();
+
+-- ---------------------------------------------------------------- 2) 위촉·시험 후보 (민감정보 칸 없음)
+create table if not exists public.appointees (
+  id             uuid primary key default gen_random_uuid(),
+  name           text not null check (length(trim(name)) between 1 and 40),
+  team_id        uuid references public.teams(id) on delete set null,
+  introducer_id  uuid references public.profiles(id) on delete set null,   -- 도입자
+  region         text check (length(region) <= 20),                         -- 활동지역 (한 곳)
+  stage          text not null default 'exam' check (stage in ('exam', 'edu', 'docs', 'done', 'dropped')),
+  exam_date      date,                -- 시험일
+  exam_fee_paid  date,                -- 시험비 입금 확인일
+  consent_at     date,                -- 시험용 신용정보조회동의서 서명일 (서명·PDF는 저장 안 함)
+  exam_passed_at date,                -- 생명 시험 합격일
+  edu_done_at    date,                -- 생명 교육 이수일 (끝난 날)
+  info_got_at    date,                -- 위촉정보 받은 날
+  docs           jsonb not null default '{}'::jsonb,   -- 모바일 위촉 서류 체크 {key: 'YYYY-MM-DD'}
+  printed_at     date,                -- 모바일 작성 프로세스 출력·전달
+  appointed_at   date,                -- 위촉일
+  memo           text check (length(memo) <= 500),
+  created_by     uuid default auth.uid() references public.profiles(id) on delete set null,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+create index if not exists appointees_stage on public.appointees (stage, exam_date);
+
+-- 보기: 비서·운영자·그 팀 SM / 쓰기: 비서·운영자
+create or replace function app.can_see_appointee(p_team uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select app.is_secretary() or app.is_owner() or exists (
+    select 1 from public.profiles me where me.id = auth.uid() and me.active and me.grade = 'SM'
+      and me.team_id is not null and me.team_id = p_team)
+$$;
+grant execute on function app.can_see_appointee(uuid) to authenticated;
+alter table public.appointees enable row level security;
+grant select, insert, update, delete on public.appointees to authenticated;
+drop policy if exists ap_read on public.appointees;
+create policy ap_read on public.appointees for select to authenticated using (app.can_see_appointee(team_id));
+drop policy if exists ap_write on public.appointees;
+create policy ap_write on public.appointees for all to authenticated
+  using (app.is_secretary() or app.is_owner()) with check (app.is_secretary() or app.is_owner());
+
+-- ---------------------------------------------------------------- 2-1) 위촉·시험 개인정보 (암호화 · 서정원 결정 2026-12-04)
+--  · 주민번호·주소·연락처·이메일·은행/계좌를 한 덩어리(JSON)로 pgcrypto 암호화해 저장
+--  · 암호 키는 app 스키마의 비공개 표에만 (앱 사용자는 표를 직접 못 읽음, 아래 함수로만)
+--  · 읽기: 비서·운영자·그 팀 SM, 읽을 때마다 audit_log에 남김 / 쓰기: 비서·운영자
+--  · 위촉 완료(appointed_at) 30일 뒤 또는 중단 30일 뒤 자동 삭제 (매일 새벽)
+create extension if not exists pgcrypto with schema extensions;
+create table if not exists app.pii_key (id int primary key default 1 check (id = 1), k text not null);
+insert into app.pii_key (k) select encode(extensions.gen_random_bytes(32), 'base64') where not exists (select 1 from app.pii_key);
+revoke all on app.pii_key from public, anon, authenticated;
+
+create table if not exists public.appointee_pii (
+  appointee_id uuid primary key references public.appointees(id) on delete cascade,
+  enc          bytea not null,
+  updated_by   uuid references public.profiles(id) on delete set null,
+  updated_at   timestamptz not null default now()
+);
+alter table public.appointee_pii enable row level security;   -- 정책 없음 = 표로는 아무도 못 봄, 함수로만
+revoke all on public.appointee_pii from anon, authenticated;
+
+-- 저장 (p: {rrn, address, phone, email, bank, account}) — 빈 값 키는 빼고 저장
+create or replace function public.appointee_pii_set(p_id uuid, p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare clean jsonb;
+begin
+  if not (app.is_secretary() or app.is_owner()) then raise exception '비서·운영자만 저장할 수 있어요'; end if;
+  if not exists (select 1 from public.appointees where id = p_id) then raise exception '후보를 찾지 못했어요'; end if;
+  select coalesce(jsonb_object_agg(k, left(trim(v), 200)), '{}'::jsonb) into clean
+    from jsonb_each_text(coalesce(p, '{}'::jsonb)) as e(k, v)
+   where k in ('rrn', 'address', 'phone', 'email', 'bank', 'account') and trim(coalesce(v, '')) <> '';
+  if clean = '{}'::jsonb then delete from public.appointee_pii where appointee_id = p_id;
+  else
+    insert into public.appointee_pii (appointee_id, enc, updated_by, updated_at)
+    values (p_id, extensions.pgp_sym_encrypt(clean::text, (select k from app.pii_key)), auth.uid(), now())
+    on conflict (appointee_id) do update set enc = excluded.enc, updated_by = excluded.updated_by, updated_at = now();
+  end if;
+  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'appointee_pii', p_id, 'write');
+end $$;
+
+-- 열어 보기 (권한 있는 사람만, 기록 남김)
+create or replace function public.appointee_pii_get(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record; e bytea;
+begin
+  select * into a from public.appointees where id = p_id;
+  if not found or not app.can_see_appointee(a.team_id) then raise exception '볼 수 있는 권한이 없어요'; end if;
+  select enc into e from public.appointee_pii where appointee_id = p_id;
+  if e is null then return '{}'::jsonb; end if;
+  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'appointee_pii', p_id, 'read');
+  return extensions.pgp_sym_decrypt(e, (select k from app.pii_key))::jsonb;
+end $$;
+
+-- 저장돼 있는지만 (목록 표시용, 기록 안 남김)
+create or replace function public.appointee_pii_has() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select p.appointee_id from public.appointee_pii p join public.appointees a on a.id = p.appointee_id
+   where app.can_see_appointee(a.team_id)
+$$;
+revoke execute on function public.appointee_pii_set(uuid, jsonb), public.appointee_pii_get(uuid), public.appointee_pii_has() from public, anon;
+grant execute on function public.appointee_pii_set(uuid, jsonb), public.appointee_pii_get(uuid), public.appointee_pii_has() to authenticated;
+
+-- 자동 삭제: 위촉 30일 뒤 · 중단 30일 뒤
+create or replace function app.purge_appointee_pii() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  delete from public.appointee_pii p using public.appointees a
+   where a.id = p.appointee_id
+     and ((a.stage = 'done' and a.appointed_at is not null and a.appointed_at < current_date - 30)
+       or (a.stage = 'dropped' and a.updated_at < now() - interval '30 days'));
+  get diagnostics n = row_count; return n;
+end $$;
+revoke execute on function app.purge_appointee_pii() from public, anon, authenticated;
+select cron.unschedule(jobname) from cron.job where jobname = 'pf_purge_appointee_pii';
+select cron.schedule('pf_purge_appointee_pii', '30 18 * * *', $$select app.purge_appointee_pii()$$);   -- 매일 03:30 (한국)
+
+-- ---------------------------------------------------------------- 3) 업무 캘린더: 직접 넣은 일정 + 끝낸 표시
+create table if not exists public.sec_events (
+  id          uuid primary key default gen_random_uuid(),
+  day         date not null,
+  title       text not null check (length(trim(title)) between 1 and 100),
+  memo        text check (length(memo) <= 500),
+  created_by  uuid default auth.uid() references public.profiles(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists sec_events_day on public.sec_events (day);
+-- 자동 일정(예: trophy:2026-12, envelope:2026-12-08)과 직접 일정(ev:<id>)의 '끝냄' 표시
+create table if not exists public.sec_done (
+  key      text primary key check (length(key) <= 80),
+  done_by  uuid default auth.uid() references public.profiles(id) on delete set null,
+  done_at  timestamptz not null default now()
+);
+-- 비서가 보낸 알림 기록 (누가·언제·누구에게) — 같은 알림 두 번 보내기 방지·확인용
+create table if not exists public.sec_sends (
+  id        uuid primary key default gen_random_uuid(),
+  key       text check (length(key) <= 80),     -- 예: w3:<member>:25, exam:<appointee>, fee:<appointee>
+  kind      text not null,
+  title     text not null,
+  body      text,
+  to_ids    uuid[] not null default '{}',
+  ok        int not null default 0,
+  sent_by   uuid references public.profiles(id) on delete set null,
+  sent_at   timestamptz not null default now()
+);
+create index if not exists sec_sends_key on public.sec_sends (key);
+
+alter table public.sec_events enable row level security;
+alter table public.sec_done enable row level security;
+alter table public.sec_sends enable row level security;
+grant select, insert, update, delete on public.sec_events, public.sec_done to authenticated;
+grant select on public.sec_sends to authenticated;   -- 쓰기는 Edge Function(서비스 키)만
+drop policy if exists se_all on public.sec_events;
+create policy se_all on public.sec_events for all to authenticated
+  using (app.is_secretary() or app.is_owner()) with check (app.is_secretary() or app.is_owner());
+drop policy if exists sd_all on public.sec_done;
+create policy sd_all on public.sec_done for all to authenticated
+  using (app.is_secretary() or app.is_owner()) with check (app.is_secretary() or app.is_owner());
+drop policy if exists ss_read on public.sec_sends;
+create policy ss_read on public.sec_sends for select to authenticated using (app.is_secretary() or app.is_owner());
+
+-- ---------------------------------------------------------------- 4) 먼슬리 확정 15일 → 20일
+select cron.unschedule(jobname) from cron.job where jobname = 'pf_rank_monthly_final';
+select cron.schedule('pf_rank_monthly_final', '0 3 20 * *', $$select app.call_rank_notify('monthly_final')$$);
