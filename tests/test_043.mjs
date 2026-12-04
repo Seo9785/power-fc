@@ -15,6 +15,7 @@ await db.exec(`create table public.daily_plans (member_id uuid, day date); alter
 create table public.leads (id uuid primary key default gen_random_uuid(), member_id uuid, name text); alter table public.leads enable row level security; grant select on public.leads to authenticated;
 create table public.lead_logs (id uuid primary key default gen_random_uuid(), member_id uuid); alter table public.lead_logs enable row level security;`);
 await db.exec(fs.readFileSync('db/043_secretary.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/045_sec_request_fields.sql', 'utf8'));
 const id = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const U = { owner: id(1), sm3: id(2), sec: id(3), fc: id(4), sm4: id(5) };
 for (const v of Object.values(U)) await q('insert into auth.users values ($1)', [v]);
@@ -61,6 +62,7 @@ await t('비서 완료 처리', () => as(U.sec, async () => { await q(`update se
 await t('다른 FC 요청 안 보임', () => as(U.sm4, async () => (await q('select count(*) n from sec_requests')).rows[0].n), '0');
 await q(`update sec_requests set updated_at=now()-interval '8 days' where id=$1`, [RQ]); await q(`alter table sec_requests disable trigger sec_request_guard`); await q(`update sec_requests set updated_at=now()-interval '8 days'`); await q(`alter table sec_requests enable trigger sec_request_guard`);
 await t('완료 7일 뒤 고객정보 삭제', async () => { await q('select app.purge_request_pii()'); return (await q('select count(*) n from sec_request_pii')).rows[0].n; }, '0');
+await t('직장명·운전여부 저장 (045)', () => as(U.sm3, async () => { const id2 = (await q(`insert into sec_requests(kind,customer,consent) values ('custreg','다고객',true) returning id`)).rows[0].id; await q(`select sec_request_pii_set($1,'{"company":"가짜상사","drive":"자가용","name":"x"}'::jsonb)`, [id2]); return Object.keys((await as(U.sec, () => q('select sec_request_pii_get($1) j', [id2]))).rows[0].j).sort().join(','); }), 'company,drive');
 // 6) 보험사 전산 로그인 보관 + 인증번호 (가짜 값)
 let C1;
 await t('FC 본인 로그인 저장', () => as(U.fc, async () => (C1 = (await q(`select cred_set(null,'DB손해보험','fake_id','Fake-pw-1') i`)).rows[0].i) ? 'ok' : 'no'), 'ok');
