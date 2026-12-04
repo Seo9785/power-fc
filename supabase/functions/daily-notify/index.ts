@@ -244,7 +244,7 @@ async function sendTo(memberIds: string[], msgFor: (id: string) => any) {
   await Promise.all((subs || []).map(async (s: any) => {
     const m = msgFor(s.member_id); if (!m) return;
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(m), { TTL: 60 * 60 * 6 });
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(m), { TTL: m.ttl || 60 * 60 * 6 });
       ok++; await sb.from("push_subs").update({ last_ok: new Date().toISOString(), fails: 0 }).eq("id", s.id);
     } catch (e: any) {
       if (e?.statusCode === 404 || e?.statusCode === 410) { gone++; await sb.from("push_subs").delete().eq("id", s.id); }
@@ -476,24 +476,31 @@ Deno.serve(async (req) => {
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);
       if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
-      const { data: me } = await sb.from("profiles").select("id,grade,is_owner,can_sync,active").eq("id", u.user.id).maybeSingle();
-      const isBm = !!(me?.active && (me.is_owner || me.grade === "BM")), canSync = !!(me?.active && (me.is_owner || me.can_sync));
+      const { data: me } = await sb.from("profiles").select("id,grade,is_owner,can_sync,is_secretary,active").eq("id", u.user.id).maybeSingle();
+      const isBm = !!(me?.active && (me.is_owner || me.grade === "BM")), canSync = !!(me?.active && (me.is_owner || me.can_sync || me.is_secretary));   // 총무·비서
       const { data: ppl } = await sb.from("profiles").select("id,name,grade,team_id,is_owner,can_sync").eq("active", true);
       const P = ppl || [];
       if (body.action === "push_notice") {
-        if (!(isBm || canSync)) return json({ error: "운영자·지점장·총무만 보낼 수 있어요" }, 403);
+        if (!(isBm || canSync)) return json({ error: "운영자·지점장·총무·비서만 보낼 수 있어요" }, 403);
         const { data: n } = await sb.from("notices").select("*").eq("id", body.notice_id).maybeSingle();
         if (!n) return json({ error: "공지를 찾지 못했어요" }, 404);
-        if (!isBm && n.kind !== "notice") return json({ error: "총무는 공지만 보낼 수 있어요" }, 403);
+        if (!isBm && n.kind !== "notice") return json({ error: "총무·비서는 공지만 보낼 수 있어요" }, 403);
         const aud = String(n.audience || "all");
-        const ids = P.filter((p: any) => aud === "all" || p.is_owner || p.grade === "BM" || (aud === "managers" && (p.grade === "SM" || p.grade === "스태프" || p.can_sync))
+        let ids = P.filter((p: any) => aud === "all" || p.is_owner || p.grade === "BM" || (aud === "managers" && (p.grade === "SM" || p.grade === "스태프" || p.can_sync))
           || (aud.startsWith("team:") && p.team_id === aud.slice(5))).map((p: any) => p.id);
+        if (body.remind) {   // 확인 안 한 영업조직에게만 다시
+          const { data: ak } = await sb.from("notice_acks").select("member_id").eq("notice_id", n.id);
+          const done = new Set((ak || []).map((a: any) => a.member_id));
+          ids = P.filter((p: any) => ids.includes(p.id) && ["FC", "ASM", "SM"].includes(p.grade) && !done.has(p.id)).map((p: any) => p.id);
+          const r = await sendTo(ids, () => ({ title: "확인해 주세요 · " + n.title, body: "아직 확인 안 한 공지예요. 열어 보고 '확인함'을 눌러 주세요", url: APP + "?notice=" + n.id, tag: "notice-" + n.id }));
+          return json({ people: ids.length, ...r });
+        }
         const first = String(n.body || "").split("\n").filter(Boolean).slice(0, 3).map((l: string) => l.replace(/^(NEW|UP|FIX)\s+/, "· ")).join("\n");
-        const r = await sendTo(ids, () => ({ title: (n.kind === "patch" ? `업데이트 ${n.version || ""} · ` : "공지 · ") + n.title, body: first || n.title, url: APP + "?notice=" + n.id, tag: "notice-" + n.id }));
+        const r = await sendTo(ids, () => ({ title: (n.kind === "patch" ? `업데이트 ${n.version || ""} · ` : "공지 · ") + n.title, body: (first || n.title) + (n.need_ack ? "\n열어 보고 '확인함'을 눌러 주세요" : ""), url: APP + "?notice=" + n.id, tag: "notice-" + n.id }));
         await sb.from("notices").update({ pushed_at: new Date().toISOString() }).eq("id", n.id);
         return json({ people: ids.length, ...r });
       }
-      if (!(isBm || canSync)) return json({ error: "총무·운영자·지점장만 보낼 수 있어요" }, 403);
+      if (!(isBm || canSync)) return json({ error: "총무·비서·운영자·지점장만 보낼 수 있어요" }, 403);
       if (body.action === "push_staff_req") {   // 총무 취합(신청 받기)·확인 요청. remind=true 면 아직 안 한 사람에게만
         const { data: q } = await sb.from("staff_requests").select("*").eq("id", body.request_id).maybeSingle();
         if (!q) return json({ error: "요청을 찾지 못했어요" }, 404);
@@ -504,14 +511,15 @@ Deno.serve(async (req) => {
         let ids: string[];
         if (q.kind === "collect") {
           const aud = String(q.audience || "all");
-          const applied = new Set(I.filter((i: any) => i.status === "applied").map((i: any) => i.member_id));
+          const applied = new Set(I.filter((i: any) => i.status === "applied" || i.status === "seen").map((i: any) => i.member_id));   // 신청 또는 '확인함'
+          if (body.remind) { const { data: ap } = await sb.from("appointees").select("introducer_id").eq("round_id", q.id); (ap || []).forEach((a: any) => applied.add(a.introducer_id)); }
           ids = P.filter((p: any) => p.grade !== "스태프" && (aud === "all" || (aud === "managers" && p.grade === "SM") || (aud.startsWith("team:") && p.team_id === aud.slice(5))))
             .map((p: any) => p.id).filter((id: string) => !body.remind || !applied.has(id));
-          const r = await sendTo(ids, () => ({ title: `${body.remind ? "마감 전 안내 · " : "신청 받아요 · "}${q.title}`, body: `${q.category}${dl}\n앱 홈 › 오늘 › 총무 요청에서 신청할 수 있어요`, url, tag: "req-" + q.id }));
+          const r = await sendTo(ids, () => ({ title: `${body.remind ? "마감 전 안내 · " : "신청 받아요 · "}${q.title}`, body: `${q.category}${dl}\n앱 홈 맨 위 '꼭 확인해 주세요'에서 신청하거나 '확인함'을 눌러 주세요`, url, tag: "req-" + q.id }));
           return json({ people: ids.length, ...r });
         }
         ids = I.filter((i: any) => i.status === "todo" || (!body.remind && i.status !== "cancelled")).map((i: any) => i.member_id);
-        const r1 = await sendTo(ids, () => ({ title: `${body.remind ? "다시 안내 · " : "총무 요청 · "}${q.title}`, body: `${q.category}${dl}\n끝나면 앱 홈 › 오늘 › 총무 요청에서 '완료했어요'를 눌러 주세요`, url, tag: "req-" + q.id }));
+        const r1 = await sendTo(ids, () => ({ title: `${body.remind ? "다시 안내 · " : "총무 요청 · "}${q.title}`, body: `${q.category}${dl}\n끝나면 앱 홈 맨 위에서 '완료했어요'를 눌러 주세요`, url, tag: "req-" + q.id }));
         const team: Record<string, number> = {}; ids.forEach(id => { const t = P.find((p: any) => p.id === id)?.team_id; if (t) team[t] = (team[t] || 0) + 1; });
         const sms = P.filter((p: any) => p.grade === "SM" && team[p.team_id] && !ids.includes(p.id));
         const r2 = await sendTo(sms.map((p: any) => p.id), id => { const t = P.find((p: any) => p.id === id)?.team_id; return { title: `우리 팀 ${team[t]}명 · ${q.title}`, body: `${q.category}${dl}\n팀원에게 한 번 더 알려 주세요`, url, tag: "req-sm-" + q.id }; });
@@ -520,7 +528,7 @@ Deno.serve(async (req) => {
       const { data: hcs } = await sb.from("happycalls").select("member_id,insurer,c_result,i_result,deadline").eq("status", "open").eq("insurer", body.insurer).not("member_id", "is", null);
       const by: Record<string, any[]> = {}; (hcs || []).forEach((h: any) => (by[h.member_id] = by[h.member_id] || []).push(h));
       const fcMsg = (id: string) => { const l = by[id]; if (!l) return null; const fix = l.filter((h: any) => /보완/.test(`${h.c_result}${h.i_result}`)).length; const dl = l.map((h: any) => h.deadline).filter(Boolean).sort()[0];
-        return { title: `${body.insurer} 해피콜 미완료 ${l.length}건`, body: `${fix ? `보완요청 ${fix}건 포함 · ` : ""}마감 ${kstLabel(dl)}\n계약관리 › 해피콜에서 확인하고, 안내 끝나면 '완료했어요'를 눌러 주세요`, url: APP + "?tab=work&wv=hc", tag: "hc-" + body.insurer };
+        return { title: `${body.insurer} 해피콜 미완료 ${l.length}건`, body: `${fix ? `보완요청 ${fix}건 포함 · ` : ""}마감 ${kstLabel(dl)}\n열어 보고 '확인함', 안내 끝나면 '완료했어요'를 눌러 주세요`, url: APP + "?tab=work&wv=hc", tag: "hc-" + body.insurer };
       };
       // SM: 우리 팀 미완료 요약
       const team: Record<string, number> = {}; Object.keys(by).forEach(id => { const t = P.find((p: any) => p.id === id)?.team_id; if (t) team[t] = (team[t] || 0) + by[id].length; });
@@ -536,8 +544,9 @@ Deno.serve(async (req) => {
       const { data: me } = await sb.from("profiles").select("id,active,is_owner,grade,is_secretary,can_sync").eq("id", u.user.id).maybeSingle();
       if (!(me?.active && (me.is_secretary || me.is_owner || me.grade === "BM" || me.can_sync))) return json({ error: "비서·총무·운영자만 보낼 수 있어요" }, 403);
       const msgs = (Array.isArray(body.msgs) ? body.msgs : []).slice(0, 300);
-      const { data: ppl } = await sb.from("profiles").select("id").eq("active", true);
+      const { data: ppl } = await sb.from("profiles").select("id,name,grade,team_id").eq("active", true);
       const ok = new Set((ppl || []).map((p: any) => p.id));
+      const smCopy: Record<string, { names: string[]; titles: Set<string> }> = {};   // 팀원에게 간 알림은 그 팀 SM에게도 (서정원 2026-12-04)
       let sent = 0, fail = 0, people = 0;
       for (const m of msgs) {
         const ids = [...new Set((Array.isArray(m.ids) ? m.ids : []).filter((id: string) => ok.has(id)))].slice(0, 300) as string[];
@@ -547,8 +556,13 @@ Deno.serve(async (req) => {
         const r = await sendTo(ids, () => ({ title, body: text, url, tag: "sec-" + (m.key || body.key || Date.now()) }));
         sent += r.ok; fail += r.fail; people += ids.length;
         await sb.from("sec_sends").insert({ key: String(m.key || body.key || "").slice(0, 80) || null, kind: String(body.kind || "free").slice(0, 20), title, body: text, to_ids: ids, ok: r.ok, sent_by: me.id });
+        ids.forEach(id => { const p = (ppl || []).find((x: any) => x.id === id); if (!p || !["FC", "ASM"].includes(p.grade) || !p.team_id) return;
+          (ppl || []).filter((s: any) => s.grade === "SM" && s.team_id === p.team_id && !ids.includes(s.id)).forEach((s: any) => { const c = smCopy[s.id] = smCopy[s.id] || { names: [], titles: new Set() }; if (!c.names.includes(p.name)) c.names.push(p.name); c.titles.add(title); }); });
       }
-      return json({ people, ok: sent, fail });
+      const smIds = Object.keys(smCopy);
+      const r2 = await sendTo(smIds, id => { const c = smCopy[id]; const t = [...c.titles];
+        return { title: `우리 팀 ${c.names.length}명에게 간 알림 · ${t[0]}${t.length > 1 ? ` 외 ${t.length - 1}건` : ""}`, body: `${c.names.slice(0, 6).join(", ")}${c.names.length > 6 ? ` 외 ${c.names.length - 6}명` : ""}\n팀원이 놓치지 않게 한 번 챙겨 주세요`, url: APP + "?tab=team&f=ack", tag: "sec-sm-" + (body.key || Date.now()) }; });
+      return json({ people, ok: sent, fail, sm: smIds.length, sm_ok: r2.ok });
     }
     if (body.action === "sec_notify") {   // FC·SM → 비서: 새 요청·인증번호 도착 알림. 문구는 서버가 만듦(인증번호·고객 정보는 알림에 안 넣음)
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -608,7 +622,7 @@ Deno.serve(async (req) => {
       const r = await sendTo(ids, () => ({ title: `의견 · ${who?.name || ""} ${who?.grade || ""}${fb.screen ? ` (${fb.screen})` : ""}`, body: String(fb.body).slice(0, 140), url: APP + "?tab=branch&f=feedback", tag: "fb-" + fb.id }));
       return json({ event: "feedback", ...r });
     }
-    if (kind === "event" && body.event === "security") {   // 보안 알림(048): 많이 열람·권한 변경·이름/메리츠 사번 변경 → 운영자 폰으로
+    if (kind === "event" && body.event === "security") {   // 보안 알림(050): 많이 열람·권한 변경·이름/메리츠 사번 변경 → 운영자 폰으로
       const { data: a } = await sb.from("security_alerts").select("id,kind,detail").eq("id", body.id).maybeSingle();
       if (!a) return json({ skip: true });
       const { data: owners } = await sb.from("profiles").select("id").eq("is_owner", true).eq("active", true);
@@ -616,6 +630,30 @@ Deno.serve(async (req) => {
       const label: Record<string, string> = { bulk_read: "민감정보 많이 열람", role_change: "권한 변경", name_change: "이름 변경", meritz_change: "메리츠 사번 변경" };
       const r = await sendTo(ids, () => ({ title: `보안 알림 · ${label[a.kind] || a.kind}`, body: String(a.detail || "").slice(0, 160), url: APP + "?tab=branch", tag: "sec-alert-" + a.id }));
       return json({ event: "security", ...r });
+    }
+    if (kind === "ack_ring") {   // 평일 9~19시 10분마다: 확인 안 한 사람 폰을 다시 울림 (확인하면 멈춤, 서정원 2026-12-04)
+      const { data: pend } = await sb.rpc("ack_pending_all");
+      const by: Record<string, any[]> = {}; ((pend || []) as any[]).forEach(x => (by[x.member_id] = by[x.member_id] || []).push(x));
+      const lab: Record<string, string> = { notice: "공지", collect: "취합", check: "확인 요청", hc: "해피콜" };
+      const r = dry ? { ok: 0 } : await sendTo(Object.keys(by), id => { const l = by[id]; const chk = l.filter(x => x.type === "check").length;
+        return { title: chk ? `확인 요청 ${chk}건${l.length > chk ? ` 외 ${l.length - chk}건` : ""} · 아직 안 했어요` : `확인해 주세요 · ${l.length}건`,
+          body: l.slice(0, 3).map(x => `· ${lab[x.type]} ${x.title}`).join("\n") + "\n확인하면 이 알림이 멈춰요", url: APP + "?tab=home", tag: "ack-ring", sticky: true, ttl: 600 }; });
+      return json({ kind, people: Object.keys(by).length, ...r });
+    }
+    if (kind === "ack_remind") {   // 매일(일 빼고) 09:10: SM에게 우리 팀 미확인 요약 (본인 알림은 ack_ring이 10분마다)
+      const { data: pend } = await sb.rpc("ack_pending_all");
+      const L = (pend || []) as any[];
+      const { data: ppl } = await sb.from("profiles").select("id,name,grade,team_id").eq("active", true);
+      const P = ppl || [];
+      const by: Record<string, any[]> = {}; L.forEach(x => (by[x.member_id] = by[x.member_id] || []).push(x));
+      const lab: Record<string, string> = { notice: "공지", collect: "취합", check: "확인 요청", hc: "해피콜" };
+      const r1 = { ok: 0 }; void lab;
+      const team: Record<string, Set<string>> = {}; Object.keys(by).forEach(id => { const t = P.find((p: any) => p.id === id)?.team_id; if (t) (team[t] = team[t] || new Set()).add(id); });
+      const sms = P.filter((p: any) => p.grade === "SM" && team[p.team_id] && [...team[p.team_id]].some(id => id !== p.id));
+      const r2 = dry ? { ok: 0 } : await sendTo(sms.map((p: any) => p.id), id => { const s = P.find((p: any) => p.id === id); const ids = [...team[s.team_id]].filter(x => x !== id);
+        const names = ids.map(x => P.find((p: any) => p.id === x)?.name).filter(Boolean);
+        return { title: `우리 팀 ${names.length}명 아직 확인 안 함`, body: `${names.slice(0, 6).join(", ")}${names.length > 6 ? ` 외 ${names.length - 6}명` : ""}\n우리 팀 › 확인 현황에서 누가 뭘 안 했는지 볼 수 있어요`, url: APP + "?tab=team&f=ack", tag: "ack-sm-" + today }; });
+      return json({ kind, people: Object.keys(by).length, sm: sms.length, ok: r1.ok + r2.ok });
     }
     if (kind === "brief") { const b = await makeBrief(today, !!body.force); return json({ kind, items: b.items?.length || 0, ai: !!b.summary, diag: DIAG }); }
     if (kind === "fc_morning") {
