@@ -2,7 +2,8 @@
    지점 공지방 카톡을 바탕으로 총무가 하는 일만 모은 화면. PC는 왼쪽 메뉴 + 넓은 본문, 폰은 위쪽 버튼.
    - 오늘: 진행 중인 취합·확인 요청, 해피콜 미완료, 이번 달 반복 업무
    - 공지 쓰기: 자주 쓰는 틀 · 앱 공지 + 폰 알림 · 카톡 문구 복사
-   - 취합(신청 받기): FC가 앱에서 신청 → 마감 뒤 명단 복사 (개인정보·서류는 지점비서가 받음)
+   - 취합(신청 받기): FC가 앱에서 신청 → 마감 뒤 명단 복사. 시험·위촉·연수원은 도입자가 후보를 신청하고
+     후보 개인정보는 카톡 대신 앱의 암호화 칸에만 (서정원 개인정보 원칙 2026-12-04: 암호화·열람자 제한·열람 기록·화면 가리기·자동 삭제)
    - 확인 요청: 사번·이름 명단 붙여넣기 → 그 사람에게만 뜨고 '완료했어요'
    - 해피콜 · 보험사 자료실 · 시책·CANP
    FC 쪽: 홈 › 오늘의 '총무 요청' 카드 (renderReqToday) · 도구의 '보험사 자료실' (renderInsDocs) */
@@ -15,6 +16,11 @@ const REQ_CATS = {
   collect: ['생명시험', '생명위촉', '손보위촉', '연수원', 'W스킵', '서류 제출', '행사 참석', '기타'],
   check: ['이행보증 전자동의', '모바일위촉 인증', '비교설명확인서', '서류 미제출', '기타'],
 };
+const CAND_CATS = ['생명시험', '생명위촉', '손보위촉', '연수원'];   // 도입자가 '후보'를 신청하는 취합
+const isCand = (q) => q && q.kind === 'collect' && CAND_CATS.includes(q.category);
+const PII_RE = /\d{6}\s*-\s*[1-8]\d{6}|01[016789]\s*-?\s*\d{3,4}\s*-?\s*\d{4}/;
+const piiBlock = (...t) => { if (!PII_RE.test(t.join(' '))) return false; toast('주민번호·휴대폰 번호는 공지·카톡 글에 쓰지 말아 주세요. 후보 정보는 앱의 암호화 칸에만 넣어요'); return true; };
+const PII_NOTE = '개인정보는 암호화해서 저장하고, 총무·비서·운영자·우리 팀 SM만 볼 수 있어요. 볼 때마다 기록이 남고, 위촉이 끝나거나 중단되면 자동으로 지워져요. 넣은 뒤에는 도입자도 다시 볼 수 없어요.';
 const DOC_KINDS = ['상품개정', '인수기준', '청약서', '금리표', '직업등급', '공지', '기타'];
 
 // 공지방에서 매번 거의 같게 쓰던 글 (개인정보 없이 틀만)
@@ -29,7 +35,7 @@ const NOTICE_TPL = [
 ];
 // 취합 글 틀 (카톡 #생명시험 · #생명위촉 · #연수원취합 등)
 const REQ_TPL = {
-  생명시험: { title: (m) => `${m}월 생명시험 취합`, body: '응시비 입금과 개인정보·동의서는 마감 시간 안에 지점비서에게 제출해 주세요. 정보를 안 주시면 명단에서 빠집니다.\n명단이 확정되면 취소·환불이 어렵습니다.\n시험 일정이 연수원 교육과 겹치면 미수료로 위촉이 안 되니 차수를 꼭 확인해 주세요.', choices: '○차 ○/○(○)\n○차 ○/○(○)' },
+  생명시험: { title: (m) => `${m}월 생명시험 취합`, body: '후보 신청과 개인정보는 카톡에 쓰지 말고 앱 홈 › 오늘 › 총무 요청에서 넣어 주세요. 응시비 입금과 동의서는 마감 시간 안에 지점비서에게 제출해 주세요. 정보를 안 주시면 명단에서 빠집니다.\n명단이 확정되면 취소·환불이 어렵습니다.\n시험 일정이 연수원 교육과 겹치면 미수료로 위촉이 안 되니 차수를 꼭 확인해 주세요.', choices: '○차 ○/○(○)\n○차 ○/○(○)' },
   생명위촉: { title: (m) => `${m}월 ○차 생명위촉 취합`, body: '구비서류 제출 마감: ○/○(○) 오후3시\n모바일위촉 작성 + 위촉서류 제출 마감: ○/○(○) 오후3시 (연장 불가)\n위촉일: ○/○ (예정)\n\n[필수 구비서류]\n- 시험합격증 (1년 이내)\n- 보험연수원 수료증 (생+손+3보 40시간, 1년 이내)\n- 신분증 사본\n- 주민등록 등본·초본 (제출용, 3개월 이내)\n- 졸업증명서 (고졸 이상)\n- 독후감\n- 통장사본\n\n[모바일위촉 순서]\n1. 구비서류를 지점비서에게 제출 → 모바일위촉 문자 발송\n2. 후보자 모바일 서류 작성 (끝나면 지점비서에게 꼭 말하기, 원수사 위촉서류 추가 작성)\n3. SM TS면담서 작성·서명\n4. BM TS면담서 작성·서명\n5. 총무 검토\n6. 본사 승인', choices: '' },
   손보위촉: { title: (m) => `${m}월 ○차 손보코드 위촉 취합`, body: '손해코드 위촉서류 마감: ○/○(○) 오후2시\n합격증 + 교육수료증 + 위촉서류 제출 (위촉서류는 지점비서에게 요청)\n생명 미위촉 시 보류될 수 있습니다.', choices: '' },
   연수원: { title: (m) => `${m}월 신입연수원 교육 신청`, body: '일시: ○/○(○) ~ ○/○(○)\n장소: \n시간: 09:00 ~ 22:00 (야간교육 포함)\n\n신청 마감 시간을 꼭 지켜 주세요.', choices: '' },
@@ -172,10 +178,10 @@ async function wsNotice(){
   h.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => { const t = NOTICE_TPL[+b.dataset.tpl]; $('wnTitle').value = t.title; $('wnBody').value = t.body(S.me.name); $('wnBody').focus(); });
   h.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => { const n = list.find(x => x.id === b.dataset.cp); copyText(kakaoText(n.title, n.body), '카톡 문구를 복사했어요'); });
   h.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('이 공지를 지울까요?')) return; const { error } = await sb.from('notices').delete().eq('id', b.dataset.del); if (error) return toast('삭제 실패: ' + error.message); toast('지웠어요'); wsNotice(); });
-  $('wnKakao').onclick = () => { const t = $('wnTitle').value.trim(), b = $('wnBody').value.trim(); if (!t && !b) return toast('내용을 적어 주세요'); copyText(kakaoText(t, b), '카톡 문구를 복사했어요'); };
+  $('wnKakao').onclick = () => { const t = $('wnTitle').value.trim(), b = $('wnBody').value.trim(); if (!t && !b) return toast('내용을 적어 주세요'); if (piiBlock(t, b)) return; copyText(kakaoText(t, b), '카톡 문구를 복사했어요'); };
   $('wnSave').onclick = async () => {
     const title = $('wnTitle').value.trim(), body = $('wnBody').value.trim();
-    if (!title) return toast('제목을 적어 주세요'); if (/○/.test(title + body) && !confirm('아직 ○ 표시(채울 칸)가 남아 있어요. 그대로 올릴까요?')) return;
+    if (!title) return toast('제목을 적어 주세요'); if (piiBlock(title, body)) return; if (/○/.test(title + body) && !confirm('아직 ○ 표시(채울 칸)가 남아 있어요. 그대로 올릴까요?')) return;
     $('wnSave').disabled = true;
     const { data: n, error } = await sb.from('notices').insert({ kind: 'notice', title, body, audience: $('wnAud').value, author_id: S.me.id }).select().single();
     if (error){ $('wnSave').disabled = false; return toast('저장 실패: ' + error.message); }
@@ -215,7 +221,7 @@ async function wsReqs(kind){
         <div style="flex:1"><label>대상</label><select id="wrAud"><option value="all">전원</option>${S.teams.map(t => `<option value="team:${t.id}">${esc(t.name)}</option>`).join('')}</select></div></div>
       <label class="switch-row" style="margin-top:10px"><span>${isC ? '대상자 폰에 알림' : '명단에 있는 사람과 그 팀 SM에게 알림'}</span><input type="checkbox" id="wrPush" checked /><i></i></label>
       <button class="btn block" id="wrSave" style="margin-top:10px">만들기</button>
-      <div class="foot">${isC ? '주민번호·연락처 같은 개인정보와 서류는 앱에서 받지 않아요. 지금처럼 지점비서에게 제출하도록 안내해 주세요.' : '못 찾은 이름은 만든 뒤 목록에서 직접 골라 넣을 수 있어요.'}</div></div>
+      <div class="foot">${isC ? (CAND_CATS.includes(S.wsCat) ? '시험·위촉·연수원은 도입자가 앱에서 후보를 신청하고, 후보 개인정보는 암호화 칸에 넣어요. 카톡에 주민번호·전화번호를 받지 마세요. 서류 원본은 지점비서가 확인해요.' : '명단은 이름·팀만 모여요. 개인정보는 받지 않아요.') : '못 찾은 이름은 만든 뒤 목록에서 직접 골라 넣을 수 있어요.'}</div></div>
     <div id="wrList">${rq.length ? '' : `<div class="card"><div class="empty">아직 ${isC ? '취합' : '확인 요청'}이 없어요.</div></div>`}</div></div>`;
   const setCat = (c) => {
     S.wsCat = c; h.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('ghost', b.dataset.cat !== c));
@@ -230,6 +236,7 @@ async function wsReqs(kind){
     const p = { kind, category: S.wsCat, line: wsLine() || null, title: $('wrTitle').value.trim(), body: $('wrBody').value.trim(), audience: $('wrAud').value,
       deadline: $('wrDl').value ? new Date($('wrDl').value).toISOString() : null, choices: isC ? $('wrChoices').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [] };
     if (!p.title) return toast('제목을 적어 주세요');
+    if (piiBlock(p.title, p.body, p.choices.join(' '), isC ? '' : $('wrLines').value.replace(/\b\d{8}\b/g, ''))) return;
     const lines = isC ? [] : parseLines($('wrLines').value);
     if (!isC && !lines.length) return toast('명단을 붙여넣어 주세요');
     if (/○/.test(p.title + p.body + p.choices.join('')) && !confirm('아직 ○ 표시(채울 칸)가 남아 있어요. 그대로 만들까요?')) return;
@@ -245,14 +252,20 @@ async function wsReqs(kind){
   if (rq.length) renderReqList($('wrList'), rq, ppl, kind);
 }
 async function renderReqList(box, rq, ppl, kind){
-  const { data: its } = await sb.from('staff_request_items').select('*').in('request_id', rq.map(q => q.id));
+  const cr = rq.filter(isCand).map(q => q.id);
+  const [{ data: its }, cands, hasP] = await Promise.all([
+    sb.from('staff_request_items').select('*').in('request_id', rq.map(q => q.id)),
+    cr.length ? sb.from('appointees').select('id,name,team_id,introducer_id,round_id,round_choice,stage,ops_checked_at').in('round_id', cr).then(r => r.data || []) : [],
+    cr.length ? sb.rpc('appointee_pii_has').then(r => new Set((r.data || []).map(x => typeof x === 'string' ? x : Object.values(x)[0]))) : new Set(),
+  ]);
   const P = Object.fromEntries(ppl.map(p => [p.id, p]));
-  const I = its || [];
   const isC = kind === 'collect';
-  const listFor = (q) => I.filter(i => i.request_id === q.id && i.status !== 'cancelled').map(i => ({ ...i, p: P[i.member_id] || { name: '?' } }))
+  // 후보 취합은 appointees를 같은 모양으로 (p = 후보, intro = 도입자)
+  const I = (its || []).concat(cands.map(a => ({ request_id: a.round_id, member_id: a.introducer_id, cand: a, status: 'applied', choice: a.round_choice, p: { name: a.name, team_id: a.team_id }, intro: (P[a.introducer_id] || {}).name || '' })));
+  const listFor = (q) => I.filter(i => i.request_id === q.id && i.status !== 'cancelled' && (!isCand(q) || i.cand)).map(i => ({ ...i, p: i.p || P[i.member_id] || { name: '?' } }))
     .sort((a, b) => teamNo(teamOf(a.p.team_id)) - teamNo(teamOf(b.p.team_id)) || String(a.p.name).localeCompare(b.p.name));
   const finalText = (q) => { const L = listFor(q).filter(i => isC ? i.status === 'applied' : i.status === 'todo');
-    return `**${q.title} ${isC ? '최종 명단' : '미완료'}**\n\n${L.map(i => `${teamOf(i.p.team_id) || '-'}/${i.p.name}${i.choice ? '/' + i.choice : ''}`).join('\n')}\n\nㄴ총 ${L.length}명${isC && q.closed_at ? ' 마감합니다.' : ''}\n- ${wsSign()}`; };
+    return `**${q.title} ${isC ? '최종 명단' : '미완료'}**\n\n${L.map(i => `${teamOf(i.p.team_id) || '-'}/${i.p.name}${i.intro ? '/도입 ' + i.intro : ''}${i.choice ? '/' + i.choice : ''}`).join('\n')}\n\nㄴ총 ${L.length}명${isC && q.closed_at ? ' 마감합니다.' : ''}\n- ${wsSign()}`; };
   box.innerHTML = rq.map(q => {
     const L = listFor(q), on = S.wsOpen === q.id;
     const n = isC ? L.filter(i => i.status === 'applied').length : L.filter(i => i.status === 'done').length;
@@ -260,15 +273,15 @@ async function renderReqList(box, rq, ppl, kind){
     const byTeam = {}; L.filter(i => isC ? i.status === 'applied' : i.status === 'todo').forEach(i => { const t = teamOf(i.p.team_id) || '팀 없음'; byTeam[t] = (byTeam[t] || 0) + 1; });
     return `<div class="card ws-req ${on ? 'on' : ''}"><div class="row-b" data-tg="${q.id}" style="cursor:pointer"><div><b>${esc(q.title)}</b>
         <div class="muted" style="font-size:12px">${esc(q.category)} · ${esc(audLabel(q.audience))} · ${q.deadline ? '마감 ' + esc(kDeadline(q.deadline)) : '마감 없음'}${q.closed_at ? ' · 마감 처리됨' : ''}</div></div>
-        <span class="tag ${q.closed_at ? 't-ok' : late ? 't-bad' : 't-sub'}">${isC ? `신청 ${n}명` : `${n}/${L.length} 완료`}</span></div>
+        <span class="tag ${q.closed_at ? 't-ok' : late ? 't-bad' : 't-sub'}">${isC ? `${isCand(q) ? '후보' : '신청'} ${n}명` : `${n}/${L.length} 완료`}</span></div>
       ${on ? `<div style="margin-top:10px">
         ${Object.keys(byTeam).length ? `<div class="ws-teams">${Object.keys(byTeam).sort((a, b) => teamNo(a) - teamNo(b)).map(t => `<span>${esc(t)} <b>${byTeam[t]}</b></span>`).join('')}</div>` : ''}
-        <table class="ws-tbl"><thead><tr><th>팀</th><th>이름</th><th>${isC ? '고른 항목' : '메모'}</th><th>상태</th><th></th></tr></thead><tbody>
-          ${L.map(i => `<tr><td>${esc(teamOf(i.p.team_id) || '-')}</td><td>${esc(i.p.name)}</td><td>${esc((isC ? i.choice : i.note) || '')}</td>
-            <td>${isC ? '<span class="tag t-ok">신청</span>' : i.status === 'done' ? '<span class="tag t-ok">완료</span>' : '<span class="tag t-warn">미완료</span>'}</td>
-            <td style="text-align:right">${isC ? `<button class="btn small ghost" data-un="${q.id}|${i.member_id}">빼기</button>` : `<button class="btn small ghost" data-dn="${q.id}|${i.member_id}|${i.status === 'done' ? 0 : 1}">${i.status === 'done' ? '되돌리기' : '완료 처리'}</button>`}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">아직 ${isC ? '신청한 사람이' : '명단이'} 없어요.</td></tr>`}
+        <table class="ws-tbl"><thead><tr><th>팀</th><th>${isCand(q) ? '후보 · 도입자' : '이름'}</th><th>${isC ? '고른 항목' : '메모'}</th><th>${isCand(q) ? '개인정보' : '상태'}</th><th></th></tr></thead><tbody>
+          ${L.map(i => `<tr><td>${esc(teamOf(i.p.team_id) || '-')}</td><td>${esc(i.p.name)}${i.intro ? ` <span class="sub">${esc(i.intro)}</span>` : ''}</td><td>${esc((isC ? i.choice : i.note) || '')}</td>
+            <td>${i.cand ? (hasP.has(i.cand.id) ? '<span class="tag t-ok">암호화 저장됨</span>' : '<span class="tag t-warn">아직 없음</span>') : isC ? '<span class="tag t-ok">신청</span>' : i.status === 'done' ? '<span class="tag t-ok">완료</span>' : '<span class="tag t-warn">미완료</span>'}</td>
+            <td style="text-align:right">${i.cand ? `<button class="btn small ghost" data-cx="${i.cand.id}">빼기</button>` : isC ? `<button class="btn small ghost" data-un="${q.id}|${i.member_id}">빼기</button>` : `<button class="btn small ghost" data-dn="${q.id}|${i.member_id}|${i.status === 'done' ? 0 : 1}">${i.status === 'done' ? '되돌리기' : '완료 처리'}</button>`}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">아직 ${isC ? '신청한 사람이' : '명단이'} 없어요.</td></tr>`}
         </tbody></table>
-        <div class="row" style="gap:6px;margin-top:8px"><select data-addp="${q.id}" style="flex:1"><option value="">${isC ? '대신 신청 넣기' : '사람 추가'}</option>${ppl.map(p => `<option value="${p.id}">${esc(teamOf(p.team_id) || '-')} ${esc(p.name)}</option>`).join('')}</select><button class="btn small ghost" data-add="${q.id}">넣기</button></div>
+        ${isCand(q) ? `<div class="foot">후보 개인정보는 여기서 보이지 않아요. 위촉·시험 메뉴에서 '개인정보 보기'를 누르면 열람 기록이 남고 보여요. <button class="btn small ghost" data-goap="1">위촉·시험 열기</button></div>` : `<div class="row" style="gap:6px;margin-top:8px"><select data-addp="${q.id}" style="flex:1"><option value="">${isC ? '대신 신청 넣기' : '사람 추가'}</option>${ppl.map(p => `<option value="${p.id}">${esc(teamOf(p.team_id) || '-')} ${esc(p.name)}</option>`).join('')}</select><button class="btn small ghost" data-add="${q.id}">넣기</button></div>`}
         <div class="foot" style="white-space:pre-wrap">${esc(q.body)}</div>
         <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">
           <button class="btn small" data-fin="${q.id}">${isC ? '명단 카톡 복사' : '미완료 명단 카톡 복사'}</button>
@@ -286,6 +299,8 @@ async function renderReqList(box, rq, ppl, kind){
   box.querySelectorAll('[data-cl]').forEach(b => b.onclick = async () => { const [id, c] = b.dataset.cl.split('|'); const { error } = await sb.rpc('staff_req_close', { p_req: id, p_close: c === '1' }); if (error) return toast(error.message); toast(c === '1' ? '마감 처리했어요. FC는 더 신청할 수 없어요' : '다시 열었어요'); re(); });
   box.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm('이 요청과 명단을 모두 지울까요?')) return; const { error } = await sb.rpc('staff_req_delete', { p_req: b.dataset.rm }); if (error) return toast(error.message); toast('지웠어요'); S.wsOpen = null; re(); });
   box.querySelectorAll('[data-un]').forEach(b => b.onclick = async () => { const [id, mid] = b.dataset.un.split('|'); const { error } = await sb.rpc('staff_req_apply', { p_req: id, p_on: false, p_choice: null, p_member: mid }); if (error) return toast(error.message); re(); });
+  box.querySelectorAll('[data-goap]').forEach(b => b.onclick = () => wsGo('appt'));
+  box.querySelectorAll('[data-cx]').forEach(b => b.onclick = async () => { if (!confirm('이 후보를 명단에서 뺄까요? 넣어 둔 개인정보도 같이 지워져요')) return; const { error } = await sb.rpc('staff_req_candidate_cancel', { p_id: b.dataset.cx }); if (error) return toast(error.message); toast('뺐어요'); re(); });
   box.querySelectorAll('[data-dn]').forEach(b => b.onclick = async () => { const [id, mid, d] = b.dataset.dn.split('|'); const { error } = await sb.rpc('staff_req_done', { p_req: id, p_member: mid, p_done: d === '1' }); if (error) return toast(error.message); re(); });
   box.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => {
     const sel = box.querySelector(`[data-addp="${b.dataset.add}"]`); if (!sel.value) return toast('사람을 골라 주세요');
@@ -299,10 +314,12 @@ async function renderReqList(box, rq, ppl, kind){
 async function renderReqToday(){
   const box = $('reqToday'); if (!box || !S.me) return;
   const since = new Date(Date.now() - 864e5).toISOString();
-  const [{ data: rq }, { data: mine }] = await Promise.all([
+  const [{ data: rq }, { data: mine }, { data: myC }] = await Promise.all([
     sb.from('staff_requests').select('*').is('closed_at', null).or(`deadline.is.null,deadline.gte.${since}`).order('deadline', { ascending: true, nullsFirst: false }).limit(20),
     sb.from('staff_request_items').select('*').eq('member_id', S.me.id),
+    sb.from('appointees').select('id,name,round_id,round_choice,stage').eq('introducer_id', S.me.id).not('round_id', 'is', null),
   ]);
+  const MC = {}; (myC || []).forEach(a => (MC[a.round_id] = MC[a.round_id] || []).push(a));
   if (!$('reqToday')) return;
   const M = Object.fromEntries((mine || []).map(i => [i.request_id, i]));
   const list = (rq || []).filter(q => q.kind === 'collect' || (M[q.id] && M[q.id].status === 'todo'));
@@ -310,20 +327,47 @@ async function renderReqToday(){
   const now = Date.now();
   box.innerHTML = `<div class="card"><div class="card-h"><h2>총무 요청</h2><span class="sub">${list.length}개</span></div>
     ${list.map(q => { const it = M[q.id], late = q.deadline && new Date(q.deadline) < now, applied = it && it.status === 'applied';
-      return `<div class="ws-fc ${q.kind === 'check' ? 'chk' : ''}"><div class="row-b"><b>${esc(q.title)}</b><span class="tag ${q.kind === 'check' ? 't-warn' : applied ? 't-ok' : 't-sub'}">${q.kind === 'check' ? '내가 할 일' : applied ? '신청함' : '신청 받는 중'}</span></div>
+      return `<div class="ws-fc ${q.kind === 'check' ? 'chk' : ''}"><div class="row-b"><b>${esc(q.title)}</b><span class="tag ${q.kind === 'check' ? 't-warn' : (applied || (MC[q.id] || []).length) ? 't-ok' : 't-sub'}">${q.kind === 'check' ? '내가 할 일' : isCand(q) ? ((MC[q.id] || []).length ? `후보 ${(MC[q.id] || []).length}명 신청` : '후보 받는 중') : applied ? '신청함' : '신청 받는 중'}</span></div>
         <div class="muted" style="font-size:12px">${esc(q.category)}${q.deadline ? ` · <span style="${late ? 'color:var(--bad);font-weight:700' : ''}">마감 ${esc(kDeadline(q.deadline))}</span>` : ''}${it && it.note ? ' · ' + esc(it.note) : ''}</div>
         <details style="margin-top:6px"><summary class="sub">안내 보기</summary><div class="foot" style="white-space:pre-wrap;margin-top:6px">${esc(q.body)}</div></details>
-        ${q.kind === 'check' ? `<button class="btn small" data-rdone="${q.id}" style="margin-top:8px">완료했어요</button>`
+        ${isCand(q) ? candForm(q, MC[q.id] || [], late) : q.kind === 'check' ? `<button class="btn small" data-rdone="${q.id}" style="margin-top:8px">완료했어요</button>`
           : applied ? `<div class="row" style="gap:6px;margin-top:8px;align-items:center"><span class="sub" style="flex:1">${it.choice ? esc(it.choice) + ' 신청' : '신청했어요'}</span>${late ? '' : `<button class="btn small ghost" data-rapp="${q.id}|0">신청 취소</button>`}</div>`
           : late ? '<div class="foot">마감됐어요. 총무님께 말씀해 주세요.</div>'
           : `<div class="row" style="gap:6px;margin-top:8px">${q.choices.length ? `<select data-rch="${q.id}" style="flex:1">${q.choices.map(c => `<option>${esc(c)}</option>`).join('')}</select>` : ''}<button class="btn small" data-rapp="${q.id}|1">신청하기</button></div>`}
       </div>`; }).join('')}</div>`;
   box.querySelectorAll('[data-rdone]').forEach(b => b.onclick = async () => { const { error } = await sb.rpc('staff_req_done', { p_req: b.dataset.rdone, p_member: S.me.id, p_done: true }); if (error) return toast(error.message); toast('완료로 표시했어요'); renderReqToday(); });
+  box.querySelectorAll('[data-cnx]').forEach(b => b.onclick = async () => { if (!confirm('이 후보 신청을 취소할까요? 넣은 개인정보도 같이 지워져요')) return; const { error } = await sb.rpc('staff_req_candidate_cancel', { p_id: b.dataset.cnx }); if (error) return toast(error.message); toast('취소했어요'); renderReqToday(); });
+  box.querySelectorAll('[data-cnd]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.cnd, f = (k) => box.querySelector(`[data-cf="${id}|${k}"]`);
+    const name = f('name').value.trim(); if (!name) return toast('후보 이름을 적어 주세요');
+    const pii = Object.fromEntries(['rrn', 'phone', 'address', 'email', 'bank', 'account'].map(k => [k, f(k).value.trim()]).filter(([, v]) => v));
+    if (pii.rrn && !/^\d{6}-?[1-8]\d{6}$/.test(pii.rrn)) return toast('주민번호 13자리를 확인해 주세요');
+    b.disabled = true;
+    const { data: aid, error } = await sb.rpc('staff_req_candidate', { p_req: id, p_name: name, p_choice: f('choice') ? f('choice').value : null });
+    if (error){ b.disabled = false; return toast(error.message); }
+    if (Object.keys(pii).length){ const { error: e2 } = await sb.rpc('appointee_pii_set', { p_id: aid, p: pii }); if (e2){ b.disabled = false; return toast('후보는 신청됐는데 개인정보 저장에 실패했어요: ' + e2.message); } }
+    box.querySelectorAll(`[data-cf^="${id}|"]`).forEach(el => { if (el.tagName === 'INPUT') el.value = ''; });
+    toast(Object.keys(pii).length ? '후보를 신청하고 개인정보를 암호화해 저장했어요' : '후보를 신청했어요. 개인정보는 나중에 지점비서·총무가 넣을 수도 있어요'); renderReqToday();
+  });
   box.querySelectorAll('[data-rapp]').forEach(b => b.onclick = async () => {
     const [id, on] = b.dataset.rapp.split('|'); const sel = box.querySelector(`[data-rch="${id}"]`);
     const { error } = await sb.rpc('staff_req_apply', { p_req: id, p_on: on === '1', p_choice: sel ? sel.value : null, p_member: null });
     if (error) return toast(error.message); toast(on === '1' ? '신청했어요. 서류·응시비는 안내대로 지점비서에게 제출해 주세요' : '신청을 취소했어요'); renderReqToday();
   });
+}
+
+// FC: 후보 신청 칸. 주민번호는 가려서 입력(type=password), 넣은 뒤엔 다시 안 보임
+function candForm(q, mine, late){
+  const k = (n) => `data-cf="${q.id}|${n}"`;
+  return `${mine.length ? `<div style="margin-top:8px">${mine.map(a => `<div class="row-b" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(a.name)}${a.round_choice ? ` <span class="sub">${esc(a.round_choice)}</span>` : ''}</span>${late ? '<span class="sub">신청됨</span>' : `<button class="btn small ghost" data-cnx="${a.id}">취소</button>`}</div>`).join('')}</div>` : ''}
+    ${late ? '<div class="foot">마감됐어요. 총무님께 말씀해 주세요.</div>' : `<details style="margin-top:8px"><summary class="sub">${mine.length ? '후보 더 신청하기' : '후보 신청하기'}</summary>
+      <div class="row" style="gap:6px"><div style="flex:1"><label>후보 이름</label><input ${k('name')} autocomplete="off" /></div>${q.choices.length ? `<div style="flex:1"><label>차수</label><select ${k('choice')}>${q.choices.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>` : ''}</div>
+      <label>주민번호 <span class="sub">— 화면에 가려져요</span></label><input ${k('rrn')} type="password" inputmode="numeric" autocomplete="off" placeholder="000000-0000000" />
+      <div class="row" style="gap:6px"><div style="flex:1"><label>휴대폰</label><input ${k('phone')} type="tel" autocomplete="off" /></div><div style="flex:1"><label>이메일</label><input ${k('email')} type="email" autocomplete="off" /></div></div>
+      <label>주소 (등본과 같게)</label><input ${k('address')} autocomplete="off" />
+      <div class="row" style="gap:6px"><div style="flex:1"><label>은행</label><input ${k('bank')} autocomplete="off" /></div><div style="flex:1.4"><label>계좌번호</label><input ${k('account')} type="password" inputmode="numeric" autocomplete="off" /></div></div>
+      <div class="foot">${esc(PII_NOTE)}</div>
+      <button class="btn small block" data-cnd="${q.id}" style="margin-top:8px">후보 신청</button></details>`}`;
 }
 
 /* ---------- 보험사 자료실 (총무: 올리기 / 모두: 보기) ---------- */
@@ -361,7 +405,7 @@ async function renderInsDocs(box, admin){
   box.querySelectorAll('[data-idd]').forEach(b => b.onclick = async () => { if (!confirm('이 자료를 지울까요?')) return; const d = all.find(x => x.id === b.dataset.idd); if (d.storage_path) await sb.storage.from('staff-docs').remove([d.storage_path]); const { error: e } = await sb.from('insurer_docs').delete().eq('id', d.id); if (e) return toast(e.message); toast('지웠어요'); re(); });
   $('idSave').onclick = async () => {
     const insurer = $('idIns').value.trim(), title = $('idTitle').value.trim(), f = $('idFile').files[0];
-    if (!insurer || !title) return toast('보험사와 제목을 적어 주세요');
+    if (!insurer || !title) return toast('보험사와 제목을 적어 주세요'); if (piiBlock(title, $('idBody').value)) return;
     if (f && f.size > 20 * 1024 * 1024) return toast('20MB 넘는 파일은 올릴 수 없어요');
     $('idSave').disabled = true;
     let path = null;

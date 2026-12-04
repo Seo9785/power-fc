@@ -231,3 +231,101 @@ create policy se_all on public.sec_events for all to authenticated
 drop policy if exists sd_all on public.sec_done;
 create policy sd_all on public.sec_done for all to authenticated
   using (app.is_secretary() or app.is_owner() or app.is_ops()) with check (app.is_secretary() or app.is_owner() or app.is_ops());
+
+-- ===================================================================== 개인정보 원칙 (서정원 2026-12-04)
+--  "불필요하게 저장하지 않되, 업무에 필요하면 카톡 평문보다 앱에서" → 암호화 · 열람자 제한 · 열람 기록 · 화면 가리기 · 필요 없어지면 삭제
+--  시험·위촉·연수원 취합: 예전엔 카톡에 '팀/이름/생년월일/전화'를 평문으로 올림
+--  → 도입자 FC가 앱에서 후보를 신청하면 appointees(round_id)로 들어가고, 개인정보는 043의 암호화 칸(appointee_pii)에만 저장
+--    · 쓰기: 비서·총무·운영자 + 그 후보의 도입자 FC / 읽기: 비서·총무·운영자·그 팀 SM (도입자는 넣기만, 다시 못 봄) / 읽기·쓰기 모두 audit_log
+--    · 삭제: 043의 위촉 완료·중단 30일 뒤 자동 삭제 + 아래 '취합 마감 60일 뒤 위촉 안 된 후보' 삭제
+alter table public.appointees add column if not exists round_choice text check (length(round_choice) <= 60);   -- 고른 차수 등
+
+drop policy if exists ap_read on public.appointees;
+create policy ap_read on public.appointees for select to authenticated
+  using (app.can_see_appointee(team_id) or introducer_id = auth.uid());   -- 도입자는 자기 후보의 진행 상태만 (개인정보는 appointee_pii_get이 막음)
+
+create or replace function public.appointee_pii_set(p_id uuid, p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare clean jsonb; a record;
+begin
+  select * into a from public.appointees where id = p_id;
+  if not found then raise exception '후보를 찾지 못했어요'; end if;
+  if not (app.is_secretary() or app.is_owner() or app.is_ops() or a.introducer_id = auth.uid()) then raise exception '비서·총무·도입자만 넣을 수 있어요'; end if;
+  select coalesce(jsonb_object_agg(k, left(trim(v), 200)), '{}'::jsonb) into clean
+    from jsonb_each_text(coalesce(p, '{}'::jsonb)) as e(k, v)
+   where k in ('rrn', 'address', 'phone', 'email', 'bank', 'account') and trim(coalesce(v, '')) <> '';
+  if clean = '{}'::jsonb then delete from public.appointee_pii where appointee_id = p_id;
+  else
+    insert into public.appointee_pii (appointee_id, enc, updated_by, updated_at)
+    values (p_id, extensions.pgp_sym_encrypt(clean::text, (select k from app.pii_key)), auth.uid(), now())
+    on conflict (appointee_id) do update set enc = excluded.enc, updated_by = excluded.updated_by, updated_at = now();
+  end if;
+  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'appointee_pii', p_id, 'write');
+end $$;
+
+-- 도입자 FC: 취합(생명시험·생명위촉·손보위촉·연수원)에 후보 신청 → appointees 한 줄 (개인정보는 appointee_pii_set으로 따로, 암호화)
+create or replace function public.staff_req_candidate(p_req uuid, p_name text, p_choice text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare q record; me record; nid uuid; nm text := trim(coalesce(p_name, ''));
+begin
+  select * into q from public.staff_requests where id = p_req;
+  if not found or q.kind <> 'collect' or q.category not in ('생명시험', '생명위촉', '손보위촉', '연수원') then raise exception '후보를 받는 취합이 아니에요'; end if;
+  select * into me from public.profiles where id = auth.uid() and active;
+  if not found then raise exception '로그인이 필요해요'; end if;
+  if not (app.can_sync() or app.is_bm() or app.is_secretary()) then
+    if q.closed_at is not null or (q.deadline is not null and q.deadline < now()) then raise exception '마감됐어요. 총무님께 말씀해 주세요'; end if;
+    if not app.notice_visible(q.audience) then raise exception '대상이 아니에요'; end if;
+  end if;
+  if length(nm) < 2 or length(nm) > 20 or nm ~ '\d' then raise exception '후보 이름만 적어 주세요 (숫자 빼고)'; end if;
+  if p_choice is not null and cardinality(q.choices) > 0 and not (p_choice = any (q.choices)) then raise exception '고를 수 없는 항목이에요'; end if;
+  insert into public.appointees (name, team_id, introducer_id, stage, round_id, round_choice, created_by)
+  values (nm, me.team_id, me.id, case when q.category = '생명시험' then 'exam' when q.category = '연수원' then 'edu' else 'docs' end, p_req, p_choice, me.id)
+  returning id into nid;
+  return nid;
+end $$;
+revoke execute on function public.staff_req_candidate(uuid, text, text) from public, anon;
+grant execute on function public.staff_req_candidate(uuid, text, text) to authenticated;
+
+-- 도입자: 마감 전 자기 후보 신청 취소 (개인정보도 같이 지워짐)
+create or replace function public.staff_req_candidate_cancel(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare a record; q record;
+begin
+  select * into a from public.appointees where id = p_id;
+  if not found then return; end if;
+  if not (app.is_secretary() or app.is_owner() or app.is_ops() or a.introducer_id = auth.uid()) then raise exception '권한이 없어요'; end if;
+  select * into q from public.staff_requests where id = a.round_id;
+  if not (app.is_secretary() or app.is_owner() or app.is_ops()) and (a.round_id is null or q.closed_at is not null or (q.deadline is not null and q.deadline < now())) then raise exception '마감됐어요. 총무님께 말씀해 주세요'; end if;
+  delete from public.appointee_pii where appointee_id = p_id;
+  delete from public.appointees where id = p_id;
+end $$;
+revoke execute on function public.staff_req_candidate_cancel(uuid) from public, anon;
+grant execute on function public.staff_req_candidate_cancel(uuid) to authenticated;
+
+-- 취합 마감(또는 마감 시각) 60일이 지났는데 위촉까지 안 간 후보는 개인정보 삭제 (매일 새벽, 043의 자동 삭제와 같이)
+create or replace function app.purge_round_pii() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  delete from public.appointee_pii p using public.appointees a, public.staff_requests q
+   where p.appointee_id = a.id and a.round_id = q.id and a.appointed_at is null
+     and coalesce(q.closed_at, q.deadline, q.created_at) < now() - interval '60 days';
+  get diagnostics n = row_count; return n;
+end $$;
+select cron.unschedule(jobname) from cron.job where jobname = 'pf_purge_round_pii';
+select cron.schedule('pf_purge_round_pii', '20 18 * * *', $$select app.purge_round_pii()$$);
+
+-- 공지·취합 글에 주민번호·휴대폰 번호를 평문으로 쓰지 못하게 (카톡에서 하던 습관 막기)
+create or replace function app.no_plain_pii(t text) returns boolean
+language sql immutable as $$
+  select not (coalesce(t, '') ~ '\d{6}\s*-\s*[1-8]\d{6}' or coalesce(t, '') ~ '01[016789]\s*-?\s*\d{3,4}\s*-?\s*\d{4}')
+$$;
+alter table public.staff_requests drop constraint if exists staff_requests_no_pii;
+alter table public.staff_requests add constraint staff_requests_no_pii check (app.no_plain_pii(title || ' ' || body));
+alter table public.staff_request_items drop constraint if exists staff_request_items_no_pii;
+alter table public.staff_request_items add constraint staff_request_items_no_pii check (app.no_plain_pii(coalesce(note, '') || ' ' || coalesce(choice, '')));
+alter table public.insurer_docs drop constraint if exists insurer_docs_no_pii;
+alter table public.insurer_docs add constraint insurer_docs_no_pii check (app.no_plain_pii(title || ' ' || body));
+alter table public.notices drop constraint if exists notices_no_pii;
+alter table public.notices add constraint notices_no_pii check (app.no_plain_pii(title || ' ' || body)) not valid;   -- 예전 글은 검사 안 함

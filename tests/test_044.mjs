@@ -58,4 +58,17 @@ await t('총무 캘린더 쓰기', () => as(U.ops, async () => { await q(`insert
 await t('FC 캘린더 막힘', () => as(U.fc, async () => (await q('select count(*) n from sec_events')).rows[0].n), '0');
 await t('비서는 여전히 FC 가망고객 못 봄', () => as(U.sec, async () => { await db.exec('reset role'); await q(`insert into leads(member_id,name) values ($1,'고객')`, [U.fc]); await db.exec('set role authenticated'); return (await q('select count(*) n from leads')).rows[0].n; }), '0');
 await t('총무도 가망고객 못 봄', () => as(U.ops, async () => (await q('select count(*) n from leads')).rows[0].n), '0');
+let A;
+await t('공지에 전화번호 평문 막힘', () => as(U.ops, () => q(`insert into notices(kind,title,body,author_id) values ('notice','연락처','김OO 010-1234-5678',$1)`, [U.ops]).then(() => 'ok')), /ERR/);
+await t('취합 글에 주민번호 막힘', () => as(U.ops, () => q(`select staff_req_create('{"kind":"collect","title":"x","body":"900101-1234567"}'::jsonb)`).then(() => 'ok')), /ERR/);
+let W; await as(U.ops, async () => { W = (await q(`select staff_req_create('{"kind":"collect","category":"생명위촉","title":"12월 3차 생명위촉","deadline":"2099-01-01T00:00:00Z"}'::jsonb) r`)).rows[0].r.id; });
+await t('FC 후보 신청', () => as(U.fc, async () => { A = (await q(`select staff_req_candidate($1,'홍후보',null) x`, [W])).rows[0].x; return (await q('select stage,introducer_id=$1 me from appointees where id=$2', [U.fc, A])).rows.map(x => x.stage + x.me).join(); }), 'docstrue');
+await t('이름에 숫자 막힘', () => as(U.fc, () => q(`select staff_req_candidate($1,'홍 900101',null)`, [W]).then(() => 'ok')), /ERR/);
+await t('도입자 개인정보 넣기 (암호화)', () => as(U.fc, async () => { await q(`select appointee_pii_set($1,'{"rrn":"900101-1234567","phone":"010-1111-2222"}'::jsonb)`, [A]); return 'ok'; }), 'ok');
+await t('표에는 평문 없음', async () => { const x = (await q('select enc::text e from appointee_pii where appointee_id=$1', [A])).rows[0].e; return /900101/.test(x) ? 'plain' : 'enc'; }, 'enc');
+await t('도입자는 다시 못 봄', () => as(U.fc, () => q('select appointee_pii_get($1)', [A]).then(() => 'ok')), /ERR/);
+await t('남의 FC는 못 넣음', () => as(U.fc4, () => q(`select appointee_pii_set($1,'{"rrn":"1"}'::jsonb)`, [A]).then(() => 'ok')), /ERR/);
+await t('총무 열람', () => as(U.ops, async () => (await q('select appointee_pii_get($1)->>\'phone\' x', [A])).rows[0].x), '010-1111-2222');
+await t('열람·입력 기록', async () => (await q(`select count(*) n from audit_log where tbl='appointee_pii' and row_id=$1`, [A])).rows[0].n, '2');
+await t('도입자 취소 → 개인정보 삭제', () => as(U.fc, async () => { await q('select staff_req_candidate_cancel($1)', [A]); return 'ok'; }).then(async () => (await q('select count(*) n from appointee_pii where appointee_id=$1', [A])).rows[0].n), '0');
 console.log(r.join('\n')); console.log(bad ? `\n${bad}개 실패` : '\n모두 통과'); process.exit(bad ? 1 : 0);

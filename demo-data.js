@@ -118,6 +118,11 @@
   };
   if (!MODE_OPS){ delete OPS.notices; delete OPS.happycalls; }
   Object.assign(DB, OPS);
+  if (!MODE_SM && !MODE_SEC){ const fc = mates.filter(x => !['SM', '스태프'].includes(x.grade));
+    DB.appointees = DB.appointees || [];
+    DB.appointees.push({ id: 'demo-c1', name: '한예린', team_id: fc[0].team_id, introducer_id: fc[0].id, round_id: 'demo-r1', round_choice: '5차 12/11(금)', stage: 'exam', docs: {}, created_at: nowIso() },
+      { id: 'demo-c2', name: '오준혁', team_id: fc[3].team_id, introducer_id: fc[3].id, round_id: 'demo-r1', round_choice: '6차 12/14(월)', stage: 'exam', docs: {}, created_at: nowIso() },
+      { id: 'demo-c3', name: '문서진', team_id: fc[1].team_id, introducer_id: fc[1].id, round_id: 'demo-r2', round_choice: null, stage: 'docs', docs: {}, created_at: nowIso() }); }
   window.__DB = DB;
 
   // ---- 가짜 쿼리 (select·필터·정렬·쓰기)
@@ -209,6 +214,9 @@
       case 'staff_req_done': { const it = (DB.staff_request_items || []).find(x => x.request_id === a.p_req && x.member_id === a.p_member); if (it) it.status = a.p_done ? 'done' : 'todo'; return R(null); }
       case 'staff_req_add': (DB.staff_request_items = DB.staff_request_items || []).push({ request_id: a.p_req, member_id: a.p_member, status: 'todo' }); return R(null);
       case 'staff_req_close': { const q = (DB.staff_requests || []).find(x => x.id === a.p_req); if (q) q.closed_at = a.p_close ? nowIso() : null; return R(null); }
+      case 'staff_req_candidate': { const id = nid('a'); (DB.appointees = DB.appointees || []).push({ id, name: a.p_name, team_id: me.team_id, introducer_id: ME, round_id: a.p_req, round_choice: a.p_choice, stage: 'exam', docs: {}, created_at: nowIso() }); return R(id); }
+      case 'staff_req_candidate_cancel': DB.appointees = (DB.appointees || []).filter(x => x.id !== a.p_id); return R(null);
+      case 'appointee_pii_has': return R(['demo-c1', 'demo-c3']);
       case 'staff_req_delete': DB.staff_requests = (DB.staff_requests || []).filter(x => x.id !== a.p_req); return R(null);
       default: return R(null);
     }
