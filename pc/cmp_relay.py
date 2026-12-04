@@ -274,6 +274,10 @@ def cmd_practice(policy_no):
         head, raw, smart = read_raw()
         todo, _ = build(head, raw, smart)
         rows = [t for t in todo if want and re.sub(r"\D", "", t["policy_no"]) == want]
+        if not want and todo:   # 증권번호를 안 넣으면: 서정원 계약 중 하나, 없으면 첫 건
+            me = os.environ.get("CMP_PRACTICE_FC", "서정원")
+            rows = [t for t in todo if t.get("fc_name") == me and not t.get("sent")][:1] or [t for t in todo if not t.get("sent")][:1] or todo[:1]
+            say(f"증권번호를 안 넣어서 미작성 건 하나를 골랐어요: {rows[0]['policy_no']}")
         if not rows:
             say(f"미작성 목록({len(todo)}건)에 그 증권번호가 없어요. 증권번호를 다시 확인해 주세요."); return
     job = rows[0]
@@ -316,7 +320,7 @@ if __name__ == "__main__":
         cmd_list()
     elif a[:1] == ["살펴보기"]:
         cmd_probe()
-    elif a[:1] == ["연습"] and len(a) > 1:
-        cmd_practice(a[1])
+    elif a[:1] == ["연습"]:
+        cmd_practice(a[1] if len(a) > 1 else "")
     else:
         run()
