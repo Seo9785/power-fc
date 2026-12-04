@@ -887,7 +887,7 @@ async function viewToday(){
     </div>
     <div class="wg-h"><b>바로 가기</b><button class="btn small ghost" id="wgFavEd">바꾸기</button></div>
     <div class="wg-tiles">${wgFavs().map(({ g, it }, i) => `<button class="wg-tile" data-wf="${i}"><b>${esc(it[0])}</b><span class="wg-f"><span class="s">${esc(g.label)}</span><span class="wg-go">열기</span></span></button>`).join('')}</div>`;
-  box.innerHTML = widgets + `<div id="reqToday"></div><div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length && !W ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  box.innerHTML = widgets + `<div id="reqToday"></div><div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="bjToday"></div><div id="carToday"></div>${hcs.length && !W ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
     ${W ? '' : `<div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
@@ -917,7 +917,7 @@ async function viewToday(){
       ${(brief?.items || []).length ? `<div class="${issues.length ? 'foot' : ''}">${(brief.items || []).map(x => `<div class="exp-item" style="display:block"><div class="t2"><span class="tag t-sub">${esc(x.topic)}</span> <a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a></div><div class="t2">${esc(x.source || '')}</div></div>`).join('')}</div>`
         : (issues.length ? '' : '<div class="empty" style="padding:8px">아직 오늘 브리핑이 없어요.</div>')}
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
-  if (edit){ renderReqToday().catch(() => {}); renderPendToday($('pendToday')); renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
+  if (edit){ renderReqToday().catch(() => {}); renderPendToday($('pendToday')); renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderBjToday($('bjToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
   if (W){
     const goWork = (wv, extra) => { S.tab = 'work'; S.workView = wv; Object.assign(S, extra || {}); renderShell(); scrollTo(0, 0); };
@@ -2402,7 +2402,7 @@ function renderBojang(){
   const tabs = [['old', `기존 계약 ${olds.length}`], ['diag', '보장 진단'], ['new', `신규 설계 ${news.length}`], ['res', '전후 비교']];
   let body = '';
   if (B.tab === 'res') body = bjResultHtml(cu);
-  else if (B.tab === 'diag') body = olds.length ? `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjDiagImg" style="flex:1">이미지로 저장·공유</button></div><div id="bjDiag">${bjDiagHtml(cu)}</div>` : '<div class="empty">기존 계약을 먼저 넣어 주세요</div>';
+  else if (B.tab === 'diag') body = olds.length ? `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="bjDiagImg" style="flex:1">이미지로 저장·공유</button><button class="btn ghost" id="bjBenchGo">권장 기준 바꾸기</button></div>${B.bench ? bjBenchHtml() : ''}<div id="bjDiag">${bjDiagHtml(cu)}</div>` : '<div class="empty">기존 계약을 먼저 넣어 주세요</div>';
   else {
     const list = B.tab === 'old' ? olds : news;
     body = (B.tab === 'old' ? bjMzHtml(cu) : '') + (B.tab === 'new' ? bjKeepHtml(olds) + bjPropHtml() + (news.length ? `<div style="font-weight:700;font-size:14px;margin:14px 0 8px">새로 제안하는 계약 ${news.length}건</div>` : '') : '')
@@ -2467,6 +2467,8 @@ function bjBind(box, cu){
   box.querySelectorAll('[data-bjkeep]').forEach(el => el.onclick = () => { const c = find(el.dataset.bjkeep); c.keep = el.dataset.v === '1'; bjSave(); renderBojang(); });
   box.querySelectorAll('[data-bjdelc]').forEach(el => el.onclick = () => { if (!confirm('이 계약을 지울까요?')) return; cu.contracts = cu.contracts.filter(c => c.id !== el.dataset.bjdelc); bjSave(); renderBojang(); });
   const img = $('bjImg'); if (img) img.onclick = () => bjExportImage(cu);
+  const bg = $('bjBenchGo'); if (bg) bg.onclick = () => { B.bench = !B.bench; renderBojang(); };
+  if (B.bench) bjBenchBind();
   const dimg = $('bjDiagImg'); if (dimg) dimg.onclick = () => bjSnap(bjDiagHtml(cu, true), `보장진단_${cu.name}_${iso(new Date())}.png`, dimg, 720);
   const xl = $('bjXls'); if (xl) xl.onclick = () => bjExportExcel(cu, xl);
   box.querySelectorAll('[data-bjfold]').forEach(el => el.ontoggle = () => { B.fold = B.fold || {}; B.fold[el.dataset.bjfold] = el.open; });
@@ -2552,30 +2554,32 @@ async function bjMzRequest(cu, btn){
   if (!SEAL.ok()) return toast('이 브라우저는 암호화를 지원하지 않아요. 크롬·사파리 최신 버전으로 열어 주세요');
   btn.disabled = true;
   try {
-    const pc = await mzcPcKey();
-    if (!pc) throw new Error('메리츠 PC가 아직 연결 안 됐어요. 총무님께 알려 주세요');
-    const id = crypto.randomUUID(), mine = await SEAL.newKey();
-    if (!window.PF_DEMO){
-      const sealed = await SEAL.seal(pc, id, { name: cu.name, birth, fcCode: S.me?.meritz_no || '', fcName: S.me?.name || '' }, BJMZ_IN);
-      const { error } = await sb.from('bojang_requests').insert({ id, sealed, pubkey: mine.pub });
-      if (error) throw new Error(error.message);
-    }
-    await SEAL.idb('keys').set(id, mine.priv);
-    cu.birth6 = birth; cu.mz = { id, at: new Date().toISOString() }; (S.bjMzSt = S.bjMzSt || {})[id] = { status: 'wait' };
+    cu.birth6 = birth; cu.mz = await bjMzSend(cu.name, birth);
     bjSave(); renderBojang();
   } catch (e) { btn.disabled = false; toast(e.message || String(e)); }
 }
-async function bjMzPoll(cu){
-  clearTimeout(S.bjMzT);
-  const p = cu.mz; if (!p) return;
+/* 메리츠 보장분석 요청 하나 보내기 (보장분석 도구 · 계약관리 '보장 보기' 같이 씀). 이름·생년월일은 PC 공개키로 잠가서만 */
+async function bjMzSend(name, birth){
+  const pc = await mzcPcKey();
+  if (!pc) throw new Error('메리츠 PC가 아직 연결 안 됐어요. 총무님께 알려 주세요');
+  const id = crypto.randomUUID(), mine = await SEAL.newKey();
+  if (!window.PF_DEMO){
+    const sealed = await SEAL.seal(pc, id, { name, birth, fcCode: S.me?.meritz_no || '', fcName: S.me?.name || '' }, BJMZ_IN);
+    const { error } = await sb.from('bojang_requests').insert({ id, sealed, pubkey: mine.pub });
+    if (error) throw new Error(error.message);
+  }
+  await SEAL.idb('keys').set(id, mine.priv);
+  (S.bjMzSt = S.bjMzSt || {})[id] = { status: 'wait' };
+  return { id, at: new Date().toISOString() };
+}
+/* 요청 상태 한 번 보기. 다 됐으면 폰에서 풀어 result로 돌려주고 서버 줄은 지움 */
+async function bjMzTick(p, demo){
   const st = (S.bjMzSt = S.bjMzSt || {})[p.id] || {};
-  if (['fail', 'no_consent', 'gone'].includes(st.status)) return;
-  const still = () => bjCur() === cu && bjLoad().tab === 'old' && $('bjMzGo');
   let changed = false, result = null;
   try {
     if (window.PF_DEMO){
       const age = Date.now() - new Date(p.at).getTime();
-      if (age > 6000) result = bjMzDemo(cu); else if (age > 2500 && st.status !== 'working'){ S.bjMzSt[p.id] = { status: 'working' }; changed = true; }
+      if (age > 6000) result = demo(); else if (age > 2500 && st.status !== 'working'){ S.bjMzSt[p.id] = { status: 'working' }; changed = true; }
     } else {
       const { data, error } = await sb.from('bojang_requests').select('status,msg').eq('id', p.id).maybeSingle();
       if (!error){
@@ -2593,6 +2597,16 @@ async function bjMzPoll(cu){
       }
     }
   } catch (e) { S.bjMzSt[p.id] = { status: 'fail', msg: '결과를 열지 못했어요' }; changed = true; }
+  if (result) try { await SEAL.idb('keys').del(p.id); } catch (_) {}
+  return { changed, result, st: S.bjMzSt[p.id] || {} };
+}
+async function bjMzPoll(cu){
+  clearTimeout(S.bjMzT);
+  const p = cu.mz; if (!p) return;
+  const st = (S.bjMzSt = S.bjMzSt || {})[p.id] || {};
+  if (['fail', 'no_consent', 'gone'].includes(st.status)) return;
+  const still = () => bjCur() === cu && bjLoad().tab === 'old' && $('bjMzGo');
+  const { changed, result } = await bjMzTick(p, () => bjMzDemo(cu));
   if (result){
     const m = BOJANG.fromMeritz(result);
     const olds = cu.contracts.filter(c => c.side === 'old');
@@ -2601,7 +2615,6 @@ async function bjMzPoll(cu){
     m.contracts.forEach(c => cu.contracts.push({ id: bjId(), ...c }));
     if (m.birth) cu.birth = m.birth; if (m.gender) cu.gender = m.gender;
     cu.mzUntil = String(result['동의만료'] || '').slice(0, 10); cu.mzAt = new Date().toISOString();
-    try { await SEAL.idb('keys').del(p.id); } catch (_) {}
     cu.mz = null; bjSave(); toast(`메리츠 보장분석에서 계약 ${m.contracts.length}건을 넣었어요`);
     if (bjCur() === cu) renderBojang(); return;
   }
@@ -2616,9 +2629,67 @@ function bjMzDemo(cu){
     { ins: '현대해상', kind: 'damage', product: '실비', full: '무배당 체험 실손의료비보험', start: '2018.03.02', end: '2033.03.02', renew: true, paidUp: false, premium: 21000, term: '15년납', cov: { silbi: { a: '3세대' } }, note: '' },
     { ins: '메리츠화재', kind: 'damage', product: '건강', full: '(무) 체험 건강보험', start: '2021.11.20', end: '2101.11.20', renew: false, paidUp: false, premium: 53000, term: '20년납', cov: { cancer: '3000', cancerSurg: { a: '500', b: '2000' }, brain: '1000', heart: '1000' }, note: '' }] };
 }
+/* 홈 '보장분석' 카드 — 이 폰에 저장된 최근 고객 2명 + 바로 시작. 고객 보장 내용은 이 폰 것만 읽음(서버 안 감) */
+function renderBjToday(box){
+  if (!box) return;
+  const B = bjLoad(), today = iso(new Date());
+  const recent = B.list.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 2);
+  const line = (c) => { const olds = c.contracts.filter(k => k.side === 'old'), prem = olds.reduce((t, k) => t + BOJANG.premOf(k), 0);
+    const live = c.mzUntil && c.mzUntil >= today;
+    return `<a href="#" class="row-b" data-bjhome="${c.id}" style="padding:10px 0;border-top:1px solid var(--line2);color:inherit;text-decoration:none"><div><b>${esc(c.name)}</b><div class="muted" style="font-size:12px">${olds.length}건 · 월 ${won(prem)}원${live ? ' · 메리츠 동의 ' + esc(c.mzUntil.slice(5).replace('-', '.')) + '까지' : ''}</div></div><span class="muted" style="font-size:12px;white-space:nowrap">${esc(String(c.updatedAt || '').slice(5, 10).replace('-', '.'))}</span></a>`; };
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>보장분석</h2><span class="sub">메리츠 동의 후 90일 동안 자동으로 불러와요</span></div>
+    ${recent.length ? recent.map(line).join('') : '<div class="muted" style="font-size:12.5px">상담 전에 고객 보장을 정리해 기존 · 바꾼 뒤 · 전후 비교표와 고객용 진단을 만들어요.</div>'}
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="bjHomeNew" style="flex:1">새 고객 분석</button><button class="btn ghost" id="bjHomeMzc" style="flex:1">동의 요청</button></div></div>`;
+  const go = () => menuGo({ tab: 'tools' }, ['보장분석', null, null, '#bojangBox']);
+  box.querySelectorAll('[data-bjhome]').forEach(a => a.onclick = (e) => { e.preventDefault(); B.cur = a.dataset.bjhome; B.tab = 'old'; B.open = null; go(); });
+  $('bjHomeNew').onclick = () => { B.cur = null; go(); setTimeout(() => $('bjNew')?.focus(), 600); };
+  $('bjHomeMzc').onclick = () => { menuGo({ tab: 'tools' }, ['메리츠 동의서', null, null, '#mzcBox']); setTimeout(() => window.mzcOpen?.(), 400); };
+}
+/* 보장 진단 권장 기준 — FC마다 따로 (내 계정에 저장해서 폰을 바꿔도 그대로. 서버 칸이 아직 없으면 이 폰에만)
+   고객 정보가 아니라 FC의 상담 기준이라 서버에 둬도 됨 (db/051) */
+const BJ_BENCH_LS = () => 'pf_bj_bench_' + (S.me?.id || '');
+function bjBench(){
+  if (S.me && S.me.bojang_bench && typeof S.me.bojang_bench === 'object') return S.me.bojang_bench;
+  try { const v = JSON.parse(localStorage.getItem(BJ_BENCH_LS()) || 'null'); if (v && typeof v === 'object') return v; } catch (_) {}
+  return null;
+}
+const bjBenchMine = () => { const b = bjBench(); return !!b && !BOJANG.benchSame(b); };
+async function bjBenchSave(v){
+  try { if (v) localStorage.setItem(BJ_BENCH_LS(), JSON.stringify(v)); else localStorage.removeItem(BJ_BENCH_LS()); } catch (_) {}
+  if (S.me) S.me.bojang_bench = v;
+  if (window.PF_DEMO || !S.me || !('bojang_bench' in S.me)) return true;
+  const { error } = await sb.from('profiles').update({ bojang_bench: v }).eq('id', S.me.id);
+  if (error){ toast('이 폰에만 저장했어요 (' + error.message + ')'); return false; }
+  return true;
+}
+function bjBenchHtml(){
+  const cur = BOJANG.benchFrom(bjBench()), dflt = BOJANG.BENCH;
+  const val = (k, s) => cur[k] && cur[k] !== 'have' && cur[k][s] != null ? cur[k][s] : '';
+  const dv = (k, s) => dflt[k] && dflt[k] !== 'have' && dflt[k][s] != null ? BOJANG.fmt(dflt[k][s]) : '없음';
+  return `<div style="border:1px solid var(--accent);border-radius:12px;padding:12px;margin-bottom:12px">
+    <div class="row-b"><b style="font-size:14px">내 권장 기준</b><span class="tag ${bjBenchMine() ? 't-ok' : 't-sub'}">${bjBenchMine() ? '내 기준 사용 중' : '지점 기본값'}</span></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">만원 단위로 넣어요 (1억 = 10000). 비워 두면 그 보장은 '참고'로만 보여요. 내 계정에 저장돼서 모든 고객 진단에 똑같이 쓰여요. 다른 FC 기준은 안 바뀌어요.</div>
+    <div class="grid2">${BOJANG.BENCH_FIELDS.map(f => `<div><label style="margin:8px 0 4px">${esc(f.label)} <span class="muted" style="font-size:11px;font-weight:500">기본 ${dv(f.k, f.s)}</span></label><input data-bjbn="${f.k}.${f.s}" value="${esc(val(f.k, f.s))}" inputmode="decimal" placeholder="없음" autocomplete="off" style="padding:9px 10px;font-size:14px" /></div>`).join('')}</div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px">${BOJANG.BENCH_HAVE.map(f => `<label style="display:flex;gap:6px;align-items:center;margin:0;font-size:13px;cursor:pointer"><input type="checkbox" data-bjbh="${f.k}"${cur[f.k] === 'have' ? ' checked' : ''} style="width:18px;height:18px" />${esc(f.label)} 필요</label>`).join('')}</div>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="bjBenchReset" style="flex:1">지점 기본값으로</button><button class="btn" id="bjBenchSave" style="flex:2">저장</button></div></div>`;
+}
+function bjBenchBind(){
+  const B = bjLoad();
+  const sv = $('bjBenchSave'); if (!sv) return;
+  sv.onclick = async () => {
+    const v = {}; let bad = '';
+    document.querySelectorAll('[data-bjbn]').forEach(el => { const [k, sub] = el.dataset.bjbn.split('.'); const t = el.value.trim(); (v[k] = v[k] || {});
+      if (!t){ v[k][sub] = 0; return; } const n = BOJANG.man(t); if (n == null || n < 0) bad = bad || el.closest('div').querySelector('label').firstChild.textContent.trim(); else v[k][sub] = n; });
+    if (bad) return toast(`${bad} 금액을 다시 확인해 주세요 (예: 3000, 1억)`);
+    document.querySelectorAll('[data-bjbh]').forEach(el => { v[el.dataset.bjbh] = el.checked ? 'have' : false; });
+    sv.disabled = true; const ok = await bjBenchSave(BOJANG.benchSame(v) ? null : v);
+    if (ok) toast('내 권장 기준을 저장했어요'); B.bench = false; renderBojang();
+  };
+  $('bjBenchReset').onclick = async () => { if (!confirm('지점 기본 권장 기준으로 되돌릴까요?')) return; await bjBenchSave(null); toast('지점 기본값으로 되돌렸어요'); B.bench = false; renderBojang(); };
+}
 /* 보장 진단 — 상담 자리에서 고객에게 보여 주는 화면 */
 function bjDiagHtml(cu, forImage){
-  const U = BJ_UI, d = BOJANG.diagnose(cu), pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const U = BJ_UI, d = BOJANG.diagnose(cu, null, bjBench()), pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   const st = { ok: ['충분', U.up, U.upbg], low: ['부족', U.warn, U.warnbg], none: ['없음', U.dn, U.dnbg], info: ['참고', U.sub, '#eef1f6'] };
   const cnt = (k) => d.items.filter(x => x.status === k).length;
   const mainSum = d.prem - d.noMainSum;
@@ -2638,13 +2709,13 @@ function bjDiagHtml(cu, forImage){
         <div style="flex:1"><div style="font-size:11px;letter-spacing:.12em;opacity:.65;font-weight:600">INSURANCE CHECK-UP</div><div style="font-size:20px;font-weight:800;margin-top:2px">${esc(cu.name)} 님 보장 진단</div>${d.age ? `<div style="font-size:12px;opacity:.75;margin-top:2px">${d.age}세${cu.gender ? ' · ' + esc(cu.gender) : ''}</div>` : ''}</div></div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px">${[['보유 계약', d.count + '건'], ['월 보험료', won(d.prem) + '원'], ['충분한 보장', cnt('ok') + '개'], ['보완 필요', (cnt('low') + cnt('none')) + '개']].map(([l, v], i) => `<div style="background:rgba(255,255,255,${i === 3 ? '.16' : '.08'});border-radius:12px;padding:10px 12px"><div style="font-size:11px;opacity:.7">${l}</div><div style="font-size:${i === 1 ? 16 : 18}px;font-weight:800;margin-top:3px;white-space:nowrap">${v}</div></div>`).join('')}</div>
     </div>
-    ${card(h('주요보장 점검', '파워지점 권장 기준') + d.items.map(row).join(''))}
+    ${card(h('주요보장 점검', bjBenchMine() ? '담당 FC 권장 기준' : '파워지점 권장 기준') + d.items.map(row).join(''))}
     ${card(h('보험료 살펴보기', `월 ${won(d.prem)}원`) + `
       <div style="font-size:12.5px;font-weight:700;margin-top:12px">주요보장이 있는 계약 vs 없는 계약</div>${stack([[pct(mainSum, d.prem), U.blue], [pct(d.noMainSum, d.prem), '#c3cad6']])}${legend([[U.blue, '주요보장 있음', won(mainSum) + '원'], ['#c3cad6', '없음', won(d.noMainSum) + `원 (${pct(d.noMainSum, d.prem)}%)`]])}
       <div style="font-size:12.5px;font-weight:700;margin-top:14px">갱신형 vs 비갱신형</div>${stack([[pct(d.renewSum, d.prem), '#7aa2f0'], [100 - pct(d.renewSum, d.prem), U.navy]])}${legend([['#7aa2f0', '갱신형', won(d.renewSum) + `원 (${pct(d.renewSum, d.prem)}%)`], [U.navy, '비갱신형', won(d.prem - d.renewSum) + '원']])}
       <div style="font-size:12px;color:${U.sub};line-height:1.55;margin-top:8px;background:${U.soft};border-radius:10px;padding:9px 11px">갱신형이냐 비갱신형이냐보다 <b style="color:${U.ink}">필요한 보장을 낼 수 있는 보험료 안에서</b> 받는 게 기준이에요. 진단비처럼 비갱신형이 너무 비싼 보장은 갱신형으로 크게 받는 게 나을 수 있고, 비갱신형으로도 원하는 보장이 부담 없는 보험료면 비갱신형이 좋아요.</div>`)}
     ${card(h('보완하면 좋은 점', d.tips.length ? `${d.tips.length}가지` : '') + (d.tips.length ? d.tips.map((t, i) => `<div style="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:${i === d.tips.length - 1 ? 0 : 1}px solid ${U.line};font-size:13px;line-height:1.55"><span style="flex:none;width:22px;height:22px;border-radius:50%;background:${U.navy};color:#fff;font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:center">${i + 1}</span><span>${esc(t)}</span></div>`).join('') : `<div style="color:${U.sub};margin-top:8px">크게 비어 있는 곳은 없어요</div>`))}
-    <div style="font-size:11px;color:${U.faint};margin-top:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>권장 기준은 파워지점 상담 기준이에요. 실제 보상은 약관과 가입 조건에 따라 달라요.</span>${forImage ? `<span>${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</span>` : ''}</div>
+    <div style="font-size:11px;color:${U.faint};margin-top:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>권장 기준은 ${bjBenchMine() ? '담당 FC가 정한' : '파워지점'} 상담 기준이에요. 실제 보상은 약관과 가입 조건에 따라 달라요.</span>${forImage ? `<span>${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</span>` : ''}</div>
   </div>`;
 }
 async function bjSnap(html, filename, btn, width){
@@ -3521,9 +3592,111 @@ async function workSearch(q){
   const people = canPeek() ? await loadPeople() : []; const nm = Object.fromEntries(people.map(p => [p.id, p.name]));
   const rows = (data || []).map(x => ({ ...x, _who: x.recruiter_id && x.recruiter_id !== S.me.id && nm[x.recruiter_id] ? '모집 ' + nm[x.recruiter_id] : '' }));
   box.innerHTML = `<div class="row-b" style="margin:0 0 8px;align-items:center"><div class="foot" style="margin:0">'${esc(k)}' ${rows.length >= 100 ? '100건 넘게 나와요. 더 자세히 적어 보세요' : rows.length + '건'}${canPeek() ? ` · ${S.me.is_owner || S.me.grade === 'BM' ? '지점 전체' : '우리 팀'}에서 찾았어요` : ''}</div>${rows.length > 1 ? '<button class="btn small ghost" data-cpall>모두 복사</button>' : ''}</div>`
-    + (rows.length ? rows.map((x, i) => `<div class="card">${polHead(x)}<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn small ghost" data-cp="${i}">계약 내용 복사</button></div></div>`).join('') : '<div class="card"><div class="empty">찾는 계약이 없어요.</div></div>');
+    + (rows.length ? rows.map((x, i) => `<div class="card">${polHead(x)}<div class="row" style="justify-content:flex-end;gap:6px;margin-top:8px"><button class="btn small ghost" data-pcov="${i}">보장 보기${pcovCached(x) ? ' <span class="tag t-ok" style="margin-left:2px">동의 중</span>' : ''}</button><button class="btn small ghost" data-cp="${i}">계약 내용 복사</button></div></div>`).join('') : '<div class="card"><div class="empty">찾는 계약이 없어요.</div></div>');
   box.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => copyText(polText(rows[+b.dataset.cp]), '계약 내용을 복사했어요'));
+  box.querySelectorAll('[data-pcov]').forEach(b => b.onclick = () => pcovOpen(rows[+b.dataset.pcov]));
   const all = box.querySelector('[data-cpall]'); if (all) all.onclick = () => copyText(rows.map(polText).join('\n\n'), `${rows.length}건을 복사했어요`);
+}
+/* 계약관리 '보장 보기' — 메리츠 동의(90일) 동안 계약 한 건의 보장을 바로 봄
+   · 메리츠 보장분석은 지점 PC가 읽어 이 폰으로만 열리게 잠가 보냄 (보장분석 도구와 같은 요청 db/041, 서버에 보장 내용 안 남음)
+   · 받은 보장은 보장분석 도구의 '이 폰에 저장된 고객'에 들어가 동의 끝날 때까지 이 폰에만 둠 → 다음엔 PC 안 거치고 바로 보임
+   · 동의가 끝난 날이 지나면 보여 주지 않고 다시 불러오게 함 */
+const pcovName = (x) => String(x.insured_name || x.contractor_name || '').trim();
+function pcovFind(name){
+  const today = iso(new Date());
+  return bjLoad().list.filter(c => c.name === name && c.mzUntil && c.mzUntil >= today && c.contracts.some(k => k.side === 'old'))
+    .sort((a, b) => String(b.mzAt || '').localeCompare(String(a.mzAt || '')))[0] || null;
+}
+const pcovCached = (x) => !!pcovFind(pcovName(x));
+function pcovOpen(row){
+  S.pcov = { row, name: pcovName(row), birth: '', req: null, all: false };
+  let d = $('pcovSheet'); if (!d){ d = document.createElement('div'); d.id = 'pcovSheet'; d.className = 'mzc-sheet'; document.body.appendChild(d); document.body.style.overflow = 'hidden'; }
+  pcovDraw();
+}
+function pcovClose(){ clearTimeout(S.pcovT); S.pcov = null; $('pcovSheet')?.remove(); document.body.style.overflow = ''; }
+function pcovCovHtml(c, hi){
+  const life = c.kind === 'life';
+  const cells = BOJANG.ITEMS.map(it => { const t = it.life && !life ? '' : BOJANG.cellText(it, (c.cov || {})[it.k]); return t ? [it.short || it.label, t] : null; }).filter(Boolean);
+  return `<div style="border:1px solid ${hi ? 'var(--accent)' : 'var(--line)'};border-radius:12px;padding:12px;margin-bottom:8px">
+    <div class="row-b"><b>${esc(c.ins || '')} <span class="muted" style="font-weight:500">${esc(c.product || '')}</span></b><span class="muted" style="white-space:nowrap;font-size:12.5px">${c.paidUp ? '납입 끝남' : '월 ' + won(BOJANG.premOf(c)) + '원'}</span></div>
+    <div class="muted" style="font-size:11.5px;margin-top:2px">${esc(c.full || '')}${c.start ? ' · ' + esc(c.start) + ' 가입' : ''}${c.end ? ' · ~' + esc(c.end) : ''}${c.term ? ' · ' + esc(c.term) : ''}</div>
+    ${cells.length ? `<div class="grid2" style="margin-top:8px;gap:6px">${cells.map(([k, v]) => `<div style="background:var(--soft);border-radius:10px;padding:8px 10px"><div class="muted" style="font-size:11.5px">${esc(k)}</div><b style="font-size:14px;font-variant-numeric:tabular-nums">${esc(v)}</b></div>`).join('')}</div>`
+      : '<div class="muted" style="font-size:12.5px;margin-top:8px">9가지 주요보장에 들어가는 담보가 없는 계약이에요.</div>'}
+    ${c.note ? `<div class="muted" style="font-size:12px;margin-top:8px">비고: ${esc(c.note)}</div>` : ''}</div>`;
+}
+function pcovDraw(){
+  const d = $('pcovSheet'), P = S.pcov; if (!d || !P) return;
+  const r = P.row, cu = pcovFind(P.name), copy = `<div class="mzc-copy">© 2026 서정원. All rights reserved.</div>`;
+  const head = `<div class="mzc-top"><button class="mzc-back" id="pcovX" data-close>이전</button><b>보장 보기</b></div>`;
+  const pol = `<div class="card" style="margin-bottom:12px">${polHead(r)}</div>`;
+  let h;
+  if (cu){
+    const olds = cu.contracts.filter(c => c.side === 'old'), i = BOJANG.matchPolicy(r, olds), me = i >= 0 ? olds[i] : null;
+    const rest = olds.filter((_, j) => j !== i);
+    h = head + `<div class="mzc-body">${pol}
+      <div class="muted" style="font-size:12px;margin:0 2px 8px">${esc(cu.name)} 님 메리츠 동의 <b style="color:var(--text)">${esc(cu.mzUntil.replace(/-/g, '.'))}</b>까지 · ${esc(String(cu.mzAt || '').slice(5, 16).replace('T', ' ').replace('-', '.'))} 읽음 · 이 폰에만 저장</div>
+      ${me ? `<div style="font-weight:700;font-size:14px;margin:4px 2px 8px">이 계약의 보장</div>${pcovCovHtml(me, true)}`
+        : `<div class="card" style="font-size:13px">메리츠 보장분석에서 이 계약을 찾지 못했어요 (보험사·계약일이 다르게 나와요). 아래 전체 계약에서 확인해 주세요.</div>`}
+      <details${me && !P.all ? '' : ' open'} id="pcovAll" style="margin-top:12px"><summary style="font-weight:700;font-size:14px;cursor:pointer">${me ? '이 고객의 다른 계약' : '이 고객의 전체 계약'} ${rest.length}건</summary><div style="margin-top:8px">${rest.map(c => pcovCovHtml(c)).join('') || '<div class="muted">없어요</div>'}</div></details>
+      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="pcovAgain" style="flex:1">다시 불러오기</button><button class="btn" id="pcovBj" style="flex:1">보장분석에서 열기</button></div>
+      ${copy}</div>`;
+  } else {
+    const st = P.req ? ((S.bjMzSt || {})[P.req.id] || {}) : {};
+    const busy = P.req && !['fail', 'no_consent', 'gone'].includes(st.status);
+    const msg = !P.req ? '' : st.status === 'no_consent' ? '메리츠 동의가 없거나 끝났어요. 도구 탭 \'메리츠 동의서\'로 먼저 동의를 받아 주세요.'
+      : st.status === 'fail' ? '못 읽었어요: ' + esc(st.msg || '알 수 없음') : st.status === 'gone' ? '시간이 지나 요청이 사라졌어요. 다시 눌러 주세요.'
+      : st.status === 'working' ? '메리츠 보장분석을 읽는 중이에요 (보통 1~2분)' : `PC에 요청했어요${st.ahead ? ' · 앞에 ' + st.ahead + '건' : ''}. 이 화면을 열어 두면 바로 보여요.`;
+    const who = r.insured_name && r.contractor_name && r.insured_name !== r.contractor_name;
+    h = head + `<div class="mzc-body">${pol}
+      <div class="card"><b style="font-size:14px">메리츠 보장분석에서 불러오기</b>
+        <div class="muted" style="font-size:12px;margin-top:4px">메리츠 동의가 들어간 고객이면(동의 후 90일), 지점 PC가 메리츠 보장분석을 읽어 이 계약의 보장을 보여 줘요. 이름·생년월일은 암호화해서 PC로만 가고, 받은 보장은 이 폰에만 동의 기간 동안 둬요.</div>
+        ${who ? `<div class="seg" style="margin:10px 0 0"><button data-pcovw="i" class="${P.name === r.insured_name ? 'on' : ''}">피보험자 ${esc(r.insured_name)}</button><button data-pcovw="c" class="${P.name === r.contractor_name ? 'on' : ''}">계약자 ${esc(r.contractor_name)}</button></div>` : ''}
+        <div style="display:flex;gap:8px;align-items:end"><div style="flex:1"><label style="margin:8px 0 4px">${esc(P.name)} 님 생년월일 6자리</label><input id="pcovBirth" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="예: 900101" value="${esc(P.birth)}"${busy ? ' disabled' : ''} /></div><button class="btn" id="pcovGo" style="margin-bottom:2px"${busy ? ' disabled' : ''}>${busy ? '읽는 중' : '불러오기'}</button></div>
+        ${msg ? `<div style="font-size:12.5px;margin-top:8px;color:${['fail', 'no_consent'].includes(st.status) ? 'var(--bad)' : 'var(--accent)'};font-weight:600">${msg}</div>` : ''}
+        ${st.status === 'no_consent' ? '<button class="btn ghost block" id="pcovMzc" style="margin-top:10px">메리츠 동의 요청 만들기</button>' : ''}</div>
+      ${copy}</div>`;
+  }
+  d.innerHTML = h;
+  $('pcovX').onclick = pcovClose;
+  d.querySelectorAll('[data-pcovw]').forEach(b => b.onclick = () => { P.name = b.dataset.pcovw === 'i' ? r.insured_name : r.contractor_name; P.req = null; pcovDraw(); });
+  const all = $('pcovAll'); if (all) all.ontoggle = () => { P.all = all.open; };
+  const again = $('pcovAgain'); if (again) again.onclick = () => { const c = pcovFind(P.name); if (c){ c.mzUntil = ''; bjSave(); } P.birth = c?.birth6 || ''; P.req = null; pcovDraw(); };
+  const bj = $('pcovBj'); if (bj) bj.onclick = () => { const B = bjLoad(); B.cur = cu.id; B.tab = 'diag'; B.open = null; pcovClose(); menuGo({ tab: 'tools' }, ['보장분석', null, null, '#bojangBox']); };
+  const mz = $('pcovMzc'); if (mz) mz.onclick = () => { pcovClose(); menuGo({ tab: 'tools' }, ['메리츠 동의서', null, null, '#mzcBox']); setTimeout(() => window.mzcOpen?.(), 400); };
+  const bi = $('pcovBirth'); if (bi) bi.oninput = () => { P.birth = bi.value.replace(/\D/g, ''); };
+  const go = $('pcovGo'); if (go) go.onclick = async () => {
+    const birth = (P.birth || '').replace(/\D/g, '');
+    if (birth.length !== 6) return toast('생년월일 6자리를 넣어 주세요 (예: 900101)');
+    if (!SEAL.ok()) return toast('이 브라우저는 암호화를 지원하지 않아요. 크롬·사파리 최신 버전으로 열어 주세요');
+    go.disabled = true;
+    try { P.req = await bjMzSend(P.name, birth); pcovDraw(); } catch (e) { go.disabled = false; toast(e.message || String(e)); }
+  };
+  clearTimeout(S.pcovT);
+  if (!cu && P.req) S.pcovT = setTimeout(pcovPoll, 2000);
+}
+async function pcovPoll(){
+  const P = S.pcov; if (!P || !P.req || !$('pcovSheet')) return;
+  const req = P.req;
+  const st = (S.bjMzSt || {})[req.id] || {};
+  if (['fail', 'no_consent', 'gone'].includes(st.status)) return;
+  const demo = () => { const x = bjMzDemo({ name: P.name }); x['계약'][2] = { ...x['계약'][2], ins: P.row.insurer, start: String(P.row.contract_date || '').replace(/-/g, '.'), premium: P.row.premium }; return x; };
+  const { changed, result } = await bjMzTick(req, demo);
+  if (S.pcov !== P || P.req !== req) return;
+  if (result){
+    const m = BOJANG.fromMeritz(result), B = bjLoad();
+    let cu = B.list.find(c => c.name === P.name && c.birth6 === P.birth);
+    if (!cu){ cu = { id: bjId(), name: P.name, contracts: [] }; B.list.push(cu); }
+    cu.contracts = cu.contracts.filter(c => c.side !== 'old');
+    m.contracts.forEach(c => cu.contracts.push({ id: bjId(), ...c }));
+    if (m.birth) cu.birth = m.birth; if (m.gender) cu.gender = m.gender;
+    cu.birth6 = P.birth; cu.mzUntil = String(result['동의만료'] || '').slice(0, 10); cu.mzAt = new Date().toISOString(); cu.mz = null;
+    const keep = B.cur; B.cur = cu.id; bjSave(); B.cur = keep;
+    if (!cu.mzUntil) toast('동의 기간을 못 받아서 이번만 보여 줘요');
+    P.req = null; if (!cu.mzUntil){ cu.mzUntil = iso(new Date()); bjSave(); }
+    return pcovDraw();
+  }
+  if (changed) return pcovDraw();
+  S.pcovT = setTimeout(pcovPoll, 2000);
 }
 /* 계약 한 건을 카톡·문자·메모에 붙여넣기 좋은 글로 */
 function polText(x){

@@ -132,14 +132,35 @@
 
 
 
-  // ── 보장 진단 (상담 화면용) — 권장 기준은 지점 기본값, 바꾸려면 여기만 고치면 됨 (만원) ──
+  // ── 보장 진단 (상담 화면용) — 권장 기준: 지점 기본값(BENCH). FC마다 내 정보에서 바꿀 수 있음(benchFrom으로 정리해서 diagnose에 넘김) (만원) ──
   const BENCH = { surg: { b: 1000 }, hosp: { a: 3 }, cancer: { a: 10000 }, cancerSurg: { a: 1000, b: 5000 }, cancerHosp: { a: 10 }, brain: { a: 3000 }, heart: { a: 3000 }, silbi: 'have', driver: 'have' };
-  const benchText = (k) => { const b = BENCH[k]; if (!b) return ''; if (b === 'have') return '가입'; if (k === 'surg') return `5종 ${fmt(b.b)}`; if (b.b != null) return `${fmt(b.a)}/${fmt(b.b)}`; return fmt(b.a); };
-  function diagnose(cu, today) {
+  // 칸마다 고칠 수 있는 기준 (사용자 화면 순서). s = 칸 안의 a/b
+  const BENCH_FIELDS = [
+    { k: 'death', s: 'a', label: '일반사망' }, { k: 'surg', s: 'b', label: '일반수술 (5종)' }, { k: 'hosp', s: 'a', label: '일반입원 (일당)' },
+    { k: 'cancer', s: 'a', label: '암진단비' }, { k: 'cancerSurg', s: 'a', label: '암수술비' }, { k: 'cancerSurg', s: 'b', label: '표적항암치료비' },
+    { k: 'cancerHosp', s: 'a', label: '암입원 (일당)' }, { k: 'brain', s: 'a', label: '뇌혈관' }, { k: 'heart', s: 'a', label: '허혈성' },
+  ];
+  const BENCH_HAVE = [{ k: 'silbi', label: '실비 가입' }, { k: 'driver', label: '운전자 가입' }];
+  // 저장된 값(사용자 설정) → diagnose가 쓰는 모양. 이상한 값은 버리고 지점 기본값으로. 0 또는 빈칸 = 그 칸은 '참고'(기준 없음)
+  function benchFrom(saved) {
+    if (!saved || typeof saved !== 'object') return BENCH;
+    const out = {};
+    BENCH_FIELDS.forEach(({ k, s }) => {
+      const has = saved[k] && typeof saved[k] === 'object' && s in saved[k];
+      const v = has ? Number(saved[k][s]) : (BENCH[k] && BENCH[k] !== 'have' ? BENCH[k][s] : undefined);
+      if (v != null && isFinite(v) && v > 0 && v < 1e7) (out[k] = out[k] || {})[s] = Math.round(v * 100) / 100;
+    });
+    BENCH_HAVE.forEach(({ k }) => { const v = k in saved ? saved[k] : BENCH[k]; if (v === 'have' || v === true) out[k] = 'have'; });
+    return out;
+  }
+  const benchSame = (b) => JSON.stringify(benchFrom(b)) === JSON.stringify(benchFrom(BENCH));
+  const benchText = (k, B) => { const b = (B || BENCH)[k]; if (!b) return ''; if (b === 'have') return '가입'; if (k === 'surg') return b.b != null ? `5종 ${fmt(b.b)}` : `1종 ${fmt(b.a)}`; if (b.a != null && b.b != null) return `${fmt(b.a)}/${fmt(b.b)}`; return b.a != null ? fmt(b.a) : `표적 ${fmt(b.b)}`; };
+  function diagnose(cu, today, bench) {
     today = today || new Date().toISOString().slice(0, 10);
+    const BN = bench ? benchFrom(bench) : BENCH;
     const list = (cu.contracts || []).filter(c => c.side === 'old');
     const items = ITEMS.map(it => {
-      const t = sumItem(it, list), b = BENCH[it.k];
+      const t = sumItem(it, list), b = BN[it.k];
       let status = 'info';
       if (b === 'have') status = t.text ? 'ok' : 'none';
       else if (b) {
@@ -150,7 +171,7 @@
       let ratio = null;
       if (b && b !== 'have') { const rs = Object.entries(b).map(([s2, v]) => Math.min(1, (t[s2] || 0) / v)); ratio = Math.min(...rs); }
       else if (b === 'have') ratio = t.text ? 1 : 0;
-      return { item: it, now: t.text, rec: benchText(it.k), status, dup: !!t.dup, ratio };
+      return { item: it, now: t.text, rec: benchText(it.k, BN), status, dup: !!t.dup, ratio };
     });
     const prem = list.reduce((s, c) => s + premOf(c), 0);
     const renew = list.filter(c => c.renew || /갱신/.test(c.product || '')), renewSum = renew.reduce((s, c) => s + premOf(c), 0);
@@ -293,10 +314,21 @@
     return { name: cu.name || '', birth: cu.birth || '', gender: cu.gender || '', contracts, source: 'meritz' };
   }
 
+  // 계약관리 '보장 보기': 에즈 계약 한 건(policies 줄)과 메리츠 보장분석 계약 짝짓기
+  //  보험사 + 계약일이 같으면 짝(보험료까지 같으면 먼저), 우리 쪽 계약일이 없을 때만 보험료로. 못 찾으면 -1
+  function matchPolicy(row, contracts) {
+    const d8 = (s) => String(s || '').replace(/[^\d]/g, '').slice(0, 8);
+    const rd = d8(row.contract_date || row.receipt_date), rp = Number(row.premium || 0), ri = insName(row.insurer);
+    const same = (c) => insName(c.ins) === ri;
+    const tests = [(c) => rd && d8(c.start) === rd && wonOf(c.premium) === rp, (c) => rd && d8(c.start) === rd, (c) => !rd && rp && wonOf(c.premium) === rp];
+    for (const t of tests) { const i = contracts.findIndex(c => same(c) && t(c)); if (i >= 0) return i; }
+    return -1;
+  }
+
   // "안성호" → "안 성 호"
   const spaced = (n) => String(n || '').trim().split('').join(' ');
   const colTitle = (c) => [c.ins || '', c.product || ''].filter(Boolean).join('\n');
   const signed = (n) => (n > 0 ? '+ ' : n < 0 ? '- ' : '') + won(Math.abs(n));
 
-  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, insName, silbiGen, diagnose, BENCH, fromMeritz, parseProposal, amtMan };
+  root.BOJANG = { ITEMS, GENS, man, fmt, cellText, sumItem, build, spaced, colTitle, premOf, signed, insName, silbiGen, diagnose, BENCH, BENCH_FIELDS, BENCH_HAVE, benchFrom, benchSame, benchText, matchPolicy, fromMeritz, parseProposal, amtMan };
 })(typeof window !== 'undefined' ? window : globalThis);
