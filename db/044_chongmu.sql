@@ -209,7 +209,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- 위촉·시험: 비서가 서류를 받아 확인 → 총무가 검토·본사 제출. 총무도 보고 고침
---  (개인정보 appointee_pii_get 열람 범위는 043 그대로: 비서·운영자·그 팀 SM. 총무 추가는 서정원 결정 대기)
+--  개인정보(appointee_pii_get)도 can_see_appointee를 쓰므로 총무 열람 가능, 열람마다 audit_log (서정원 결정 2026-12-04)
 alter table public.appointees add column if not exists round_id uuid references public.staff_requests(id) on delete set null;   -- 어느 취합(차수)에서 왔는지
 alter table public.appointees add column if not exists ops_checked_at date;   -- 총무 검토 끝
 alter table public.appointees add column if not exists hq_sent_at date;       -- 본사 제출
@@ -219,26 +219,6 @@ language sql stable security definer set search_path = public as $$
     select 1 from public.profiles me where me.id = auth.uid() and me.active and me.grade = 'SM'
       and me.team_id is not null and me.team_id = p_team)
 $$;
--- 개인정보 열람은 043 범위 그대로 (총무 제외) — 서정원 결정 전까지
-create or replace function app.can_read_pii(p_team uuid) returns boolean
-language sql stable security definer set search_path = public as $$
-  select app.is_secretary() or app.is_owner() or exists (
-    select 1 from public.profiles me where me.id = auth.uid() and me.active and me.grade = 'SM'
-      and me.team_id is not null and me.team_id = p_team)
-$$;
-grant execute on function app.can_read_pii(uuid) to authenticated;
-create or replace function public.appointee_pii_get(p_id uuid) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare a record; e bytea;
-begin
-  select * into a from public.appointees where id = p_id;
-  if not found or not app.can_read_pii(a.team_id) then raise exception '볼 수 있는 권한이 없어요'; end if;
-  select enc into e from public.appointee_pii where appointee_id = p_id;
-  if e is null then return '{}'::jsonb; end if;
-  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
-  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'appointee_pii', p_id, 'read');
-  return extensions.pgp_sym_decrypt(e, (select k from app.pii_key))::jsonb;
-end $$;
 drop policy if exists ap_write on public.appointees;
 create policy ap_write on public.appointees for all to authenticated
   using (app.is_secretary() or app.is_owner() or app.is_ops()) with check (app.is_secretary() or app.is_owner() or app.is_ops());

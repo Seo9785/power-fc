@@ -52,7 +52,8 @@ await t('FC 자료실 올리기 막힘', () => as(U.fc, () => q(`insert into ins
 await t('총무 자료실 올리기', () => as(U.ops, async () => { await q(`insert into insurer_docs(insurer,kind,title) values ('흥국생명','인수기준','1월 1차 인수기준')`); return 'ok'; }), 'ok');
 await t('FC 자료실 보기', () => as(U.fc, async () => (await q('select count(*) n from insurer_docs')).rows[0].n), '1');
 await t('총무 위촉 후보 쓰기', () => as(U.ops, async () => { await q(`insert into appointees(name,team_id,round_id) values ('후보A',$1,$2)`, [T['3팀'], C]); await q(`update appointees set ops_checked_at=current_date`); return (await q('select count(*) n from appointees where ops_checked_at is not null')).rows[0].n; }), '1');
-await t('총무 개인정보 열람은 아직 막힘', () => as(U.ops, async () => { const a = (await q('select id from appointees limit 1')).rows[0].id; return (await q('select appointee_pii_get($1) x', [a])).rows[0].x; }), /ERR|null/);
+await t('총무 개인정보 열람 (기록 남김)', () => as(U.ops, async () => { const a = (await q('select id from appointees limit 1')).rows[0].id; await q(`select appointee_pii_get($1)`, [a]); return 'ok'; }), 'ok');
+await t('FC 개인정보 열람 막힘', () => as(U.fc, async () => { await db.exec('reset role'); const a = (await q('select id from appointees limit 1')).rows[0].id; await db.exec('set role authenticated'); return (await q('select appointee_pii_get($1) x', [a])).rows[0].x; }), /ERR/);
 await t('총무 캘린더 쓰기', () => as(U.ops, async () => { await q(`insert into sec_events(day,title,kind) values (current_date,'수수료 송금','ops')`); return 'ok'; }), 'ok');
 await t('FC 캘린더 막힘', () => as(U.fc, async () => (await q('select count(*) n from sec_events')).rows[0].n), '0');
 await t('비서는 여전히 FC 가망고객 못 봄', () => as(U.sec, async () => { await db.exec('reset role'); await q(`insert into leads(member_id,name) values ($1,'고객')`, [U.fc]); await db.exec('set role authenticated'); return (await q('select count(*) n from leads')).rows[0].n; }), '0');
