@@ -113,7 +113,7 @@
     sec_requests: [
       { id: 'demo-q1', member_id: 'demo-m0', kind: 'custreg', insurer: 'DB손해보험', customer: '김고객', consent: true, memo: '자녀 2명도 같이 등록 부탁드려요', status: MODE_SEC ? 'doing' : 'new', otp_asked_at: MODE_SEC ? new Date(Date.now() - 3 * 6e4).toISOString() : null, reply: null, handled_by: null, done_at: null, created_at: new Date(Date.now() - 25 * 6e4).toISOString(), updated_at: nowIso() },
       { id: 'demo-q2', member_id: MODE_SEC ? 'demo-m1' : ME, kind: 'proposal', insurer: '현대해상', customer: '이고객', consent: true, memo: '운전자보험 20년납, 벌금 2천', status: 'doing', otp_asked_at: MODE_SEC ? null : new Date(Date.now() - 6e4).toISOString(), reply: '오늘 오후에 보내드릴게요', handled_by: null, done_at: null, created_at: new Date(Date.now() - 3 * 36e5).toISOString(), updated_at: nowIso() },
-      { id: 'demo-q3', member_id: 'demo-m3', kind: 'claim', insurer: '메리츠화재', customer: '박고객', consent: true, memo: '실손 통원 서류 보험사 앱으로 접수', status: 'done', reply: '등기 보냈어요', handled_by: null, done_at: nowIso(), created_at: day(-1), updated_at: nowIso() },
+      { id: 'demo-q3', member_id: 'demo-m3', kind: 'application', insurer: '메리츠화재', customer: '박고객', consent: true, memo: '태아보험 청약서 부탁해요', status: 'done', reply: '청약서 보냈어요', handled_by: null, done_at: nowIso(), created_at: day(-1), updated_at: nowIso() },
     ],
     sec_request_pii: [{ request_id: 'demo-q1', v: { rrn: '800101-1000000', phone: '010-0000-0000', address: '서울시 중구 세종대로 110', job: '사무직' } }],
     insurer_logins: MODE_SEC ? [

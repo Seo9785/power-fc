@@ -660,7 +660,7 @@ window.SEC = (function(){
      · 요청 고객 정보, 보험사 아이디·비밀번호, 인증번호는 서버에서 암호화(043 5·6). 열람은 비서·운영자만, 열 때마다 기록
      · FC는 넣기만 하고 다시 보지 않음. 화면에는 기본으로 가리고 '보기'를 눌러야 잠깐 보임
      · 인증번호는 10분 지나면 안 보이고 서버에서 지움. 알림 문구에는 번호·고객 정보를 넣지 않음 */
-  const RQ_KIND = [['custreg', '고객등록'], ['proposal', '가입제안서'], ['application', '청약서'], ['claim', '청구'], ['etc', '기타']];
+  const RQ_KIND = [['custreg', '고객등록'], ['proposal', '가입제안서'], ['application', '청약서'], ['etc', '기타']];
   const RQ_ST = { new: ['접수', 't-warn'], doing: ['진행 중', 't-sub'], done: ['완료', 't-ok'], hold: ['보완', 't-bad'], cancel: ['취소', 't-sub'] };
   const RQ_TO = { doing: '진행 중으로', done: '완료로', hold: '보완으로' };
   const RQ_PII = [['rrn', '주민번호', '000000-0000000'], ['phone', '연락처', '010-0000-0000'], ['address', '주소', ''], ['job', '직업', '']];
