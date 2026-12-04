@@ -251,8 +251,8 @@ function tabs(){
   return t;
 }
 function renderShell(){
-  const tb = $('tabbar'); tb.classList.remove('hidden');
-  $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
+  const tb = $('tabbar'); tb.classList.remove('hidden'); document.body.classList.toggle('ui-w', uiW());
+  $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${uiW() ? '' : `<span class="i">${i}</span>`}${l}</button>`).join('');
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><div class="top-acts"><button class="ta-btn ta-fb" id="fbTop" type="button" aria-label="의견 보내기"><span class="ta-ic">${ic('chat', 19)}</span><span class="ta-l">의견</span></button><button class="ta-btn ta-menu" id="menuTop" type="button" aria-label="전체 메뉴 열기"><span class="ta-ic">${ic('menu', 20)}</span><span class="ta-l">메뉴</span></button></div></header><div id="view"></div>`;
@@ -307,6 +307,8 @@ function favGet(G){
 const favSet = (a) => lsSet(favKey(), JSON.stringify(a));
 function favFind(G, k){ const i = k.indexOf('|'), g = G.find(x => x.tab === k.slice(0, i)); const it = g && g.items.find(x => x[0] === k.slice(i + 1)); return it ? { g, it } : null; }
 const swipeOn = () => lsGet('pf_swipe_menu') !== '0';
+/* 새 홈 화면(위젯형) — 내 정보에서 각자 켜고 끔. 이 폰에만 기억 */
+const uiW = () => lsGet('pf_ui_widget') === '1';
 function menuGo(g, it){
   if (it[1]) S[it[1]] = it[2];
   if (g.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel();
@@ -835,26 +837,44 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  const W = uiW();
+  const taGoalBox = `<details style="margin-top:10px"><summary class="sub">하루 목표 바꾸기</summary><div style="display:flex;gap:6px;margin-top:8px"><input id="taGoal" inputmode="numeric" value="${goal.ta}" style="flex:1" /><button class="btn small" id="taGoalSave">저장</button></div>
+        <div class="foot">매일 기본 목표예요. SM도 리딩 화면에서 고칠 수 있어요.</div></details>`;
+  const wgFavs = () => { const G = menuItems(); let ks = favGet(G); if (!ks.length) ks = ['tools|보험금 청구서', 'tools|메리츠 동의서', 'tools|보장분석', 'tools|고지사항 분석'];
+    return ks.map(k => favFind(G, k)).filter(Boolean).slice(0, 6); };
+  const wgBox = (key, k, val, sub, cls = '') => `<button class="wg ${cls}" data-wg="${key}"><span class="k">${k}</span><b>${val}</b><span class="s">${sub}</span></button>`;
+  const widgets = !W ? '' : `<div class="wgs">
+      <div class="wg wide"><span class="k">오늘 통화 · ${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' (SM 설정)' : ''}</span>
+        <div class="wg-ta"><b>${d.ta_done || 0}<small> / ${G}</small></b><div class="wg-mid"><span>${(d.ta_done || 0) >= G ? '오늘 목표 달성' : `목표까지 ${G - (d.ta_done || 0)}통`}</span><div class="bar"><i style="width:${pct}%"></i></div></div>${edit ? '<button class="btn" data-ta="1">+1 통화</button>' : ''}</div>
+        ${edit ? `<div class="wg-ta2"><button class="btn small ghost" data-ta="5">+5</button><button class="btn small ghost" data-ta="-1">-1</button></div>${taGoalBox}` : ''}</div>
+      ${wgBox('tasks', '오늘 할 일', `${tasks.length - doneN}<small>개 남음</small>`, tasks.length ? `${doneN}/${tasks.length} 완료` : '할 일을 적어 보세요', 'hot')}
+      ${wgBox('month', '이번 달 실적', '<span id="wgMon">-</span>', '생보 CANP · 접수일 기준')}
+      ${wgBox('hc', '해피콜 미완료', `${hcs.length}<small>건</small>`, hcs.length ? `마감 ${kDeadline(hcs[0].deadline)}` : '모두 완료', hcs.length ? 'red' : '')}
+      ${wgBox('sil', '실손 5세대', '<span id="wgSil">-</span>', '이번 달 전환 대상')}
+      ${wgBox('unpaid', '미납·실효예정', '<span id="wgUnp">-</span>', '실효 전에 안내')}
+      ${wgBox('tmr', '내일 할 일', `${tTasks.length}<small>개</small>`, d.closed_at ? '오늘 마무리함' : '저녁에 마무리하기')}
+    </div>
+    <div class="wg-h"><b>바로 가기</b><button class="btn small ghost" id="wgFavEd">바꾸기</button></div>
+    <div class="wg-tiles">${wgFavs().map(({ g, it }, i) => `<button class="wg-tile" data-wf="${i}"><b>${esc(it[0])}</b><span>${esc(g.label)}</span></button>`).join('')}</div>`;
+  box.innerHTML = widgets + `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length && !W ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
-    <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
+    ${W ? '' : `<div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
       ${edit ? `<div style="display:flex;gap:6px;margin-top:12px"><button class="btn" style="flex:2" data-ta="1">+1 통화</button><button class="btn ghost" style="flex:1" data-ta="5">+5</button><button class="btn ghost" style="flex:1" data-ta="-1">-1</button></div>
-      <details style="margin-top:10px"><summary class="sub">하루 목표 바꾸기</summary><div style="display:flex;gap:6px;margin-top:8px"><input id="taGoal" inputmode="numeric" value="${goal.ta}" style="flex:1" /><button class="btn small" id="taGoalSave">저장</button></div>
-        <div class="foot">매일 기본 목표예요. SM도 리딩 화면에서 고칠 수 있어요.</div></details>` : ''}</div>
+      ${taGoalBox}` : ''}</div>`}
 
     <div class="card"><div class="card-h"><h2>오늘의 영업방향</h2><span class="sub">${note?.sent_at ? '아침 7시 알림' : '매일 아침 7시'}</span></div>
       ${dir.length ? `<div>${dir.map(x => `<div class="exp-item" style="display:block"><div class="t1">${esc(x.text)}</div></div>`).join('')}</div>`
         : `<div class="empty" style="padding:8px">${note ? lines(note.body) : '전날 밤에 실적·3W·미납·목표를 보고 만들어져요. 내일 아침 7시부터 알림으로 와요.'}</div>`}</div>
 
-    <div class="card"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
+    <div class="card" id="todayTasks"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
       ${tasks.length ? tasks.map((x, i) => `<label class="exp-item" style="justify-content:flex-start;cursor:pointer"><input type="checkbox" data-tk="${i}" ${x.d ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px;flex:none" />
         <span class="t1" style="flex:1;${x.d ? 'text-decoration:line-through;color:var(--sub)' : ''}">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-tdel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</label>`).join('')
         : '<div class="empty" style="padding:8px">어제 적어 둔 할 일이 없어요. 오늘 할 일을 적어 보세요.</div>'}
       ${edit ? `<div style="display:flex;gap:6px;margin-top:10px"><input id="tkNew" placeholder="예: 홍길동님 상담 전화" style="flex:1" /><button class="btn small" id="tkAdd">추가</button></div>` : ''}</div>
 
-    <div class="card"><div class="card-h"><h2>내일 할 일</h2><span class="sub">${tmr.slice(5).replace('-', '.')} 아침 알림에 같이 와요</span></div>
+    <div class="card" id="tmrTasks"><div class="card-h"><h2>내일 할 일</h2><span class="sub">${tmr.slice(5).replace('-', '.')} 아침 알림에 같이 와요</span></div>
       ${tTasks.length ? tTasks.map((x, i) => `<div class="exp-item"><span class="t1">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-ndel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</div>`).join('') : '<div class="empty" style="padding:8px">아직 없어요.</div>'}
       ${edit ? `<div style="display:flex;gap:6px;margin-top:10px"><input id="nkNew" placeholder="내일 할 일" style="flex:1" /><button class="btn small" id="nkAdd">추가</button></div>
       <label class="switch-row" style="margin-top:12px"><span>못 한 일 내일로 넘기기</span><input type="checkbox" id="carry" checked /><i></i></label>
@@ -868,6 +888,23 @@ async function viewToday(){
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
   if (edit){ renderPendToday($('pendToday')); renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
+  if (W){
+    const goWork = (wv, extra) => { S.tab = 'work'; S.workView = wv; Object.assign(S, extra || {}); renderShell(); scrollTo(0, 0); };
+    const toCard = (id) => { const el = $(id); if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); };
+    const act = { tasks: () => toCard('todayTasks'), tmr: () => toCard('tmrTasks'), month: () => { S.homeView = 'perf'; viewHome(); scrollTo(0, 0); },
+      hc: () => goWork('hc'), sil: () => goWork('silson', { silSub: 'soon' }), unpaid: () => goWork('unpaid') };
+    box.querySelectorAll('[data-wg]').forEach(b => b.onclick = () => act[b.dataset.wg]());
+    const fv = wgFavs(); box.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { const f = fv[Number(b.dataset.wf)]; if (f) menuGo(f.g, f.it); });
+    $('wgFavEd').onclick = () => openMenu();
+    const ym0 = today.slice(0, 7);
+    perf(periodAt('month', 0)).then(r => { const x = r.find(y => y.member_id === me.id); const el = $('wgMon'); if (el) el.innerHTML = x ? `${Math.round(Number(x.canp) / 10000).toLocaleString()}<small>만</small>` : '0<small>만</small>'; }).catch(() => {});
+    loadMyPols(me.id).then(P => {
+      const sil = silsonRows(P).filter(r => !r.old && r.rejoin.slice(0, 7) === ym0).length;
+      const unp = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).length;
+      if ($('wgSil')) $('wgSil').innerHTML = `${sil}<small>명</small>`;
+      if ($('wgUnp')) $('wgUnp').innerHTML = `${unp}<small>명</small>`;
+    }).catch(() => {});
+  }
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
   box.querySelectorAll('[data-ta]').forEach(b => b.onclick = async () => { d.ta_done = Math.max(0, (d.ta_done || 0) + Number(b.dataset.ta)); if (await save()) viewToday(); });
@@ -1396,7 +1433,7 @@ async function loadMyPols(mid){
   mid = mid || S.me.id;
   if (S.polCache && S.polCache.mid === mid && S.polCache.at > Date.now() - 300000) return S.polCache.rows;
   const all = []; for (let i = 0; i < 20; i++){
-    const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,status,contractor_name,insured_name')
+    const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,status,contractor_name,insured_name,unpaid_count')
       .or(`owner_id.eq.${mid},recruiter_id.eq.${mid}`).order('id').range(i * 1000, i * 1000 + 999);
     if (r.error) break; all.push(...r.data); if (r.data.length < 1000) break; }
   S.polCache = { mid, at: Date.now(), rows: all }; return all;
@@ -4431,12 +4468,15 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     <div id="refBox"></div>
     <div id="pushCard"></div>
+    <div class="card"><div class="row-b"><div><h2 style="margin:0">새 홈 화면 (위젯형)</h2><div class="sub" style="margin-top:4px">홈 위쪽에 할 일·실적·해피콜 같은 숫자 카드와 바로 가기를 모아 보여 줘요. 마음에 안 들면 다시 끄면 돼요. 이 폰에만 적용돼요.</div></div>
+      <button class="btn small ${uiW() ? '' : 'ghost'}" id="uiWTg" style="flex:none">${uiW() ? '켜짐' : '꺼짐'}</button></div></div>
     ${seasonAdminHtml()}
     ${installHint()}
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" id="appVer" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
   appVerShow();
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
   mzHint($('mMz'), $('mMzHint'));
+  $('uiWTg').onclick = () => { const on = !uiW(); lsSet('pf_ui_widget', on ? '1' : '0'); toast(on ? '새 홈 화면을 켰어요. 홈 탭에서 보세요' : '예전 홈 화면으로 돌아왔어요'); renderShell(); };
   $('saveMe').onclick = async () => { const mz = $('mMz').value.replace(/\s/g, ''); if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return toast('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요');
     const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null, ...('meritz_no' in S.me || mz ? { meritz_no: mz || null } : {}) }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('carSave').onclick = async () => {
