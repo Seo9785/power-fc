@@ -683,7 +683,17 @@ window.SEC = (function(){
   const insNames = () => [...new Set((window.INSURERS || []).map(x => x[1]))];
   const insOpts = (v) => `<option value="">보험사 선택</option>${insNames().map(n => `<option${n === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option${v === '기타' ? ' selected' : ''}>기타</option>`;
   const ago = (t) => { const m = Math.round((Date.now() - new Date(t)) / 6e4); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : md(iso(new Date(t))); };
-  const PW_DAYS = 80;   // 보험사 비번 변경 주기 안내 (대부분 90일)
+  const PW_DAYS = 80;
+  // 요청 기록 (046): 누가·언제·무엇. 고객 정보·인증번호는 안 남음
+  const LOG_L = { new: '요청', doing: '진행 중', hold: '보완 요청', done: '완료', cancel: '취소', reply: '비서 답', otp_ask: '인증번호 요청', otp_sent: '인증번호 보냄' };
+  const hm = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  async function logToggle(el, id){
+    if (el.innerHTML){ el.innerHTML = ''; return; }
+    const { data, error } = await sb.from('sec_request_log').select('event,actor_name,note,at').eq('request_id', id).order('at');
+    if (error) return toast('기록을 불러오지 못했어요: ' + error.message);
+    el.innerHTML = `<div class="rq-log">${(data || []).map(x => `<div><span class="sub">${hm(x.at)}</span> ${esc(x.actor_name || '')} · <b>${esc(LOG_L[x.event] || x.event)}</b>${x.note ? ' · ' + esc(x.note) : ''}</div>`).join('') || '<div class="sub">기록이 없어요.</div>'}</div>`;
+  }
+  const insUrl = (n) => (window.INSURERS || []).find(x => x[1] === n)?.[2] || '';   // 보험사 비번 변경 주기 안내 (대부분 90일)
   async function notifySec(type, id){   // FC → 비서 폰 알림 (문구는 서버가 만듦)
     if (DEMO()) return;
     const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return;
@@ -699,9 +709,9 @@ window.SEC = (function(){
   /* FC·SM 도구 탭: 비서에게 요청 */
   async function reqBox(box){
     if (!box || isSec()) return;
-    const since = iso(addD(new Date(), -30));
+    const since = iso(addD(new Date(), S.rqAll ? -3650 : -30));
     const [{ data: L, error }, { data: O }] = await Promise.all([
-      sb.from('sec_requests').select('*').eq('member_id', S.me.id).gte('created_at', since).order('created_at', { ascending: false }).limit(30),
+      sb.from('sec_requests').select('*').eq('member_id', S.me.id).gte('created_at', since).order('created_at', { ascending: false }).limit(S.rqAll ? 300 : 30),
       sb.rpc('otp_list')]);
     if (error){ box.innerHTML = ''; return; }   // 서버에 아직 없음(043 적용 전)
     const R = L || [], mine = (O || []).filter(o => o.member_id === S.me.id);
@@ -716,10 +726,13 @@ window.SEC = (function(){
       ${R.map(r => { const [l, c] = RQ_ST[r.status] || ['', '']; return `<div class="sec-item"><div style="flex:1;min-width:0">
         <div class="t1">${esc(kindL(r.kind))} · ${esc(r.customer || '-')} <span class="sub">${esc(r.insurer || '')}</span> <span class="tag ${c}">${l}</span></div>
         <div class="t2">${ago(r.created_at)}${r.memo ? ' · ' + esc(r.memo) : ''}</div>${r.reply ? `<div class="t2" style="color:var(--ink)">비서: ${esc(r.reply)}</div>` : ''}
-        ${r.status === 'new' ? `<div class="sec-btns"><button class="btn small ghost" data-rqc="${r.id}">요청 취소</button></div>` : ''}</div></div>`; }).join('') || '<div class="empty" style="padding:10px 0">최근 30일 요청이 없어요.</div>'}
+        <div class="sec-btns"><button class="btn small ghost" data-rql="${r.id}">기록</button>${r.status === 'new' ? `<button class="btn small ghost" data-rqc="${r.id}">요청 취소</button>` : ''}</div><div data-rqlog="${r.id}"></div></div></div>`; }).join('') || `<div class="empty" style="padding:10px 0">${S.rqAll ? '요청 기록이 없어요.' : '최근 30일 요청이 없어요.'}</div>`}
+      ${S.rqAll ? '' : '<button class="btn small ghost" id="rqAll" style="margin-top:8px">지난 요청 모두 보기</button>'}
       ${mine.length ? `<div class="muted" style="margin-top:8px">보낸 인증번호: ${mine.map(o => `${esc(o.insurer)} ${ago(o.created_at)} ${o.read_at ? '(비서 확인함)' : '(확인 전)'}`).join(' · ')}</div>` : ''}
       <div class="foot">고객 주민번호·연락처, 보험사 비밀번호, 인증번호는 서버에 암호화돼 비서만 열어 볼 수 있어요(내 보험사 비번은 나도 볼 수 있어요). 열면 기록이 남고, 일이 끝나면 지워져요.</div></div>`;
     const F = $('rqForm');
+    box.querySelectorAll('[data-rql]').forEach(b => b.onclick = () => logToggle(box.querySelector(`[data-rqlog="${b.dataset.rql}"]`), b.dataset.rql));
+    if ($('rqAll')) $('rqAll').onclick = () => { S.rqAll = true; reqBox(box); };
     box.querySelectorAll('[data-rqc]').forEach(b => b.onclick = async () => { if (!confirm('이 요청을 취소할까요?')) return;
       const { error } = await sb.from('sec_requests').update({ status: 'cancel' }).eq('id', b.dataset.rqc); if (error) return toast(error.message); toast('취소했어요'); reqBox(box); });
     box.querySelector('[data-rq="cred"]').onclick = () => { F.innerHTML = '<div id="credIn" style="margin-top:10px"></div>'; credBox($('credIn'), { inline: true }); };
@@ -812,7 +825,7 @@ window.SEC = (function(){
   async function drawReq(){
     const box = $('secMain'); if (!box) return;
     const [{ data: R, error }, { data: O }, has, { data: CL }] = await Promise.all([
-      sb.from('sec_requests').select('*').gte('created_at', iso(addD(new Date(), -60))).order('created_at', { ascending: false }).limit(300),
+      sb.from('sec_requests').select('*').gte('created_at', iso(addD(new Date(), -(S.rqDays || 60)))).order('created_at', { ascending: false }).limit(1000),
       sb.rpc('otp_list'), sb.rpc('sec_request_pii_has'), sb.rpc('cred_list', { p_member: null })]);
     const credOf = (r) => (CL || []).find(x => x.member_id === r.member_id && x.insurer === r.insurer), hasCred = (r) => !!credOf(r);
     const otpOf = (r) => (O || []).find(o => o.request_id === r.id || (r.otp_asked_at && o.member_id === r.member_id && o.insurer === r.insurer && o.created_at >= r.otp_asked_at));
@@ -843,8 +856,9 @@ window.SEC = (function(){
                   : `<div class="t2">FC가 내 정보에 ${esc(r.insurer)} 로그인을 넣어야 여기에 떠요. <button class="btn small ghost" data-rcask="${r.id}">등록 요청 알림</button></div>`}
                 ${o ? `<div class="t2">인증번호 <span data-ov="r-${o.id}">••••••</span> · ${ago(o.created_at)} <button class="btn small" data-og="${o.id}" data-ot="r-${o.id}">번호 보기</button></div>` : ''}`; })() : ''}
             <div data-rp="${r.id}"></div>
-            <div class="sec-btns">${hasP.has(r.id) ? `<button class="btn small ghost" data-rpi="${r.id}">고객 정보 보기</button>` : ''}${r.insurer ? `<button class="btn small ghost" data-rcr="${r.id}">${esc(r.insurer)} 로그인</button>` : ''}${r.insurer && ['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small${asking(r) || otpOf(r) ? ' ghost' : ''}" data-rotp="${r.id}">${r.otp_asked_at ? '인증번호 다시 요청' : '인증번호 요청'}</button>` : ''}
-              ${['new', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="doing" data-id="${r.id}">진행 중으로</button>` : ''}${['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="done" data-id="${r.id}">완료</button><button class="btn small ghost" data-rs="hold" data-id="${r.id}">보완 요청</button>` : ''}</div></div></div>`; }).join('') || '<div class="empty">없어요.</div>'}
+            <div class="sec-btns">${hasP.has(r.id) ? `<button class="btn small ghost" data-rpi="${r.id}">고객 정보 보기</button>` : ''}${r.insurer && insUrl(r.insurer) ? `<a class="btn small" href="${esc(insUrl(r.insurer))}" target="_blank" rel="noopener">${esc(r.insurer)} 전산 열기</a>` : ''}${r.insurer && hasCred(r) ? `<button class="btn small ghost" data-rcid="${credOf(r).id}">아이디 복사</button>` : ''}${r.insurer ? `<button class="btn small ghost" data-rcr="${r.id}">로그인 관리</button>` : ''}<button class="btn small ghost" data-rql="${r.id}">기록</button>${r.insurer && ['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small${asking(r) || otpOf(r) ? ' ghost' : ''}" data-rotp="${r.id}">${r.otp_asked_at ? '인증번호 다시 요청' : '인증번호 요청'}</button>` : ''}
+              ${['new', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="doing" data-id="${r.id}">진행 중으로</button>` : ''}${['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="done" data-id="${r.id}">완료</button><button class="btn small ghost" data-rs="hold" data-id="${r.id}">보완 요청</button>` : ''}</div><div data-rqlog="${r.id}"></div></div></div>`; }).join('') || '<div class="empty">없어요.</div>'}
+        <button class="btn small ghost" id="rqMore" style="margin-top:8px">${S.rqDays > 60 ? `지금 ${S.rqDays}일치 · ` : ''}이전 기록 더 보기</button>
         <div class="foot">고객 정보는 완료·취소 7일 뒤 자동으로 지워져요. 열 때마다 기록이 남아요.</div></div>
     </div><div>
       <div class="card"><div class="card-h"><h2>보험사 전산 로그인</h2><span class="sub">FC별 · 암호화</span></div>
@@ -856,6 +870,10 @@ window.SEC = (function(){
     box.querySelectorAll('[data-rf]').forEach(b => b.onclick = () => { S.rqF = b.dataset.rf; drawReq(); });
     $('rqRe').onclick = drawReq;
     box.querySelectorAll('[data-og]').forEach(b => b.onclick = async () => { const { data: c, error } = await sb.rpc('otp_get', { p_id: b.dataset.og }); if (error) return toast(error.message); reveal(box.querySelector(`[data-ov="${b.dataset.ot || b.dataset.og}"]`), c || '', 60); });
+    box.querySelectorAll('[data-rql]').forEach(b => b.onclick = () => logToggle(box.querySelector(`[data-rqlog="${b.dataset.rql}"]`), b.dataset.rql));
+    $('rqMore').onclick = () => { S.rqDays = (S.rqDays || 60) + 180; drawReq(); };
+    box.querySelectorAll('[data-rcid]').forEach(b => b.onclick = async () => { const { data: v, error } = await sb.rpc('cred_get', { p_id: b.dataset.rcid }); if (error) return toast(error.message);
+      copyText(v?.login || ''); });   // 아이디만 복사 (열람 기록 남음)
     box.querySelectorAll('[data-rcg]').forEach(b => b.onclick = async () => { const { data: v, error } = await sb.rpc('cred_get', { p_id: b.dataset.rcg }); if (error) return toast(error.message);
       reveal(box.querySelector(`[data-rcv="${b.dataset.rid}"]`), `${v?.login || ''} / ${v?.pw || ''}`); });
     box.querySelectorAll('[data-rcask]').forEach(b => b.onclick = async () => { const r = (R || []).find(x => x.id === b.dataset.rcask);

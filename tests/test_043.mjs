@@ -16,6 +16,7 @@ create table public.leads (id uuid primary key default gen_random_uuid(), member
 create table public.lead_logs (id uuid primary key default gen_random_uuid(), member_id uuid); alter table public.lead_logs enable row level security;`);
 await db.exec(fs.readFileSync('db/043_secretary.sql', 'utf8'));
 await db.exec(fs.readFileSync('db/045_sec_request_fields.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/046_sec_request_log.sql', 'utf8'));
 const id = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const U = { owner: id(1), sm3: id(2), sec: id(3), fc: id(4), sm4: id(5) };
 for (const v of Object.values(U)) await q('insert into auth.users values ($1)', [v]);
@@ -97,4 +98,10 @@ await t('고등: FC 요청 → 비서 인증번호 요청 → FC 번호 연결',
   return (await as(U.sec, () => q('select request_id from otp_list() where id=$1', [o]))).rows[0].request_id === RQ2 ? 'linked' : 'no'; }, 'linked');
 await t('FC가 인증번호 요청 표시 바꾸기 (막힘)', () => as(U.sm3, () => q(`update sec_requests set otp_asked_at=null where id=$1`, [RQ2]).then(x => 'rows ' + x.affectedRows)), /ERR|rows 0/);
 await t('남의 요청에 번호 붙이기 (연결 안 됨)', async () => { const o = (await as(U.owner, () => q(`select otp_send('현대해상','1',$1) i`, [RQ2]))).rows[0].i; return String((await q('select request_id from cred_otps where id=$1', [o])).rows[0].request_id); }, 'null');
+// 046 기록
+await t('요청 기록 (접수→진행→인증번호→완료)', async () => (await q(`select string_agg(event, '>' order by id) e from sec_request_log where request_id=$1`, [RQ2])).rows[0].e, 'new>doing>otp_ask>otp_sent');
+await t('FC 본인 기록 보기', () => as(U.sm3, async () => (await q('select count(*) n from sec_request_log where request_id=$1', [RQ2])).rows[0].n), '4');
+await t('다른 사람 기록 (안 보임)', () => as(U.sm4, async () => (await q('select count(*) n from sec_request_log')).rows[0].n), '0');
+await t('기록 고치기 (막힘)', () => as(U.sec, () => q(`delete from sec_request_log`).then(x => 'rows ' + x.affectedRows)), /ERR/);
+await t('기록에 인증번호 없음', async () => /246810/.test(JSON.stringify((await q('select * from sec_request_log')).rows)) ? 'leak' : 'clean', 'clean');
 console.log(r.join('\n')); console.log(bad ? `\n${bad}개 실패` : '\n모두 통과'); process.exit(bad ? 1 : 0);
