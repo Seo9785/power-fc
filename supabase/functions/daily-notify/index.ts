@@ -437,7 +437,11 @@ Deno.serve(async (req) => {
       const { data: ppl } = await sb.from("profiles").select("id").eq("active", true).or("is_owner.eq.true,can_sync.eq.true");
       const ids = (ppl || []).map((p: any) => p.id);
       const login = body.kind === "login";
-      const msg = login
+      const msg = body.kind === "mz_login"
+        ? { title: "메리츠 로그인이 풀렸어요", body: "공용 PC에서 메리츠 영업포탈을 다시 켜고 공용 코드로 로그인해 주세요\n그 전까지 동의서·보장분석 요청이 대기해요", url: APP, tag: "mz-login" }
+        : body.kind === "mz_idle"
+        ? { title: "메리츠 자동로그아웃 10분 전", body: "공용 PC 메리츠 화면의 '연장'을 눌러 주세요\n안 누르면 영업포탈이 닫혀 동의서·보장분석이 멈춰요", url: APP, tag: "mz-idle" }
+        : login
         ? { title: "에즈 로그인이 풀렸어요", body: "동기화 PC에서 '5_에즈로그인' 실행 → 총무님 폰으로 온 인증번호 입력\n그 전까지 앱 계약 동기화가 멈춰요", url: APP, tag: "sync-login" }
         : { title: "에즈 동기화 실패", body: String(body.detail || "동기화 PC의 out\\pf_error.txt 를 확인해 주세요").slice(0, 160), url: APP, tag: "sync-error" };
       const r = await sendTo(ids, () => msg);
@@ -500,6 +504,50 @@ Deno.serve(async (req) => {
       const r1 = await sendTo(Object.keys(by), fcMsg);
       const r2 = await sendTo(Object.keys(smMsg).filter(id => !by[id]), id => smMsg[id]);
       return json({ fc: Object.keys(by).length, sm: Object.keys(smMsg).length, ok: r1.ok + r2.ok, fail: r1.fail + r2.fail });
+    }
+    if (body.action === "sec_push") {   // 비서 업무 화면: 비서·운영자·지점장이 버튼으로 보내는 알림 (시험·시험비·위촉서류·미납·3W 등)
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await sb.auth.getUser(token);
+      if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
+      const { data: me } = await sb.from("profiles").select("id,active,is_owner,grade,is_secretary").eq("id", u.user.id).maybeSingle();
+      if (!(me?.active && (me.is_secretary || me.is_owner || me.grade === "BM"))) return json({ error: "비서·운영자만 보낼 수 있어요" }, 403);
+      const msgs = (Array.isArray(body.msgs) ? body.msgs : []).slice(0, 300);
+      const { data: ppl } = await sb.from("profiles").select("id").eq("active", true);
+      const ok = new Set((ppl || []).map((p: any) => p.id));
+      let sent = 0, fail = 0, people = 0;
+      for (const m of msgs) {
+        const ids = [...new Set((Array.isArray(m.ids) ? m.ids : []).filter((id: string) => ok.has(id)))].slice(0, 300) as string[];
+        if (!ids.length) continue;
+        const title = String(m.title || "").slice(0, 60), text = String(m.body || "").slice(0, 400);
+        const url = APP + (typeof m.url === "string" && m.url.startsWith("?") ? m.url : "");
+        const r = await sendTo(ids, () => ({ title, body: text, url, tag: "sec-" + (m.key || body.key || Date.now()) }));
+        sent += r.ok; fail += r.fail; people += ids.length;
+        await sb.from("sec_sends").insert({ key: String(m.key || body.key || "").slice(0, 80) || null, kind: String(body.kind || "free").slice(0, 20), title, body: text, to_ids: ids, ok: r.ok, sent_by: me.id });
+      }
+      return json({ people, ok: sent, fail });
+    }
+    if (body.action === "sec_notify") {   // FC·SM → 비서: 새 요청·인증번호 도착 알림. 문구는 서버가 만듦(인증번호·고객 정보는 알림에 안 넣음)
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await sb.auth.getUser(token);
+      if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
+      const { data: me } = await sb.from("profiles").select("id,name,active").eq("id", u.user.id).maybeSingle();
+      if (!me?.active) return json({ error: "승인된 사용자만 보낼 수 있어요" }, 403);
+      const KIND: Record<string, string> = { custreg: "고객등록", proposal: "가입제안서", application: "청약서", claim: "청구", etc: "기타 요청" };
+      let title = "", text = "", tag = "", url = APP + "?tab=sec&sv=req";
+      if (body.type === "req") {
+        const { data: r } = await sb.from("sec_requests").select("id,kind,insurer,status").eq("id", body.id).eq("member_id", me.id).maybeSingle();
+        if (!r || r.status !== "new") return json({ error: "요청을 찾지 못했어요" }, 404);
+        title = `새 요청 · ${KIND[r.kind] || "요청"}`; text = `${me.name}${r.insurer ? " · " + r.insurer : ""} — 비서 업무 > 요청함에서 확인해 주세요.`; tag = "secreq-" + r.id;
+      } else if (body.type === "otp") {
+        const { data: o } = await sb.from("cred_otps").select("id,insurer").eq("id", body.id).eq("member_id", me.id).maybeSingle();
+        if (!o) return json({ error: "인증번호를 찾지 못했어요" }, 404);
+        title = `인증번호 도착 · ${me.name}`; text = `${o.insurer} 전산 인증번호예요. 10분 안에 요청함에서 열어 주세요.`; tag = "secotp-" + o.id;
+      } else return json({ error: "알 수 없는 알림" }, 400);
+      const { data: secs } = await sb.from("profiles").select("id").eq("active", true).eq("is_secretary", true);
+      const ids = (secs || []).map((p: any) => p.id);
+      if (!ids.length) return json({ people: 0, ok: 0, fail: 0 });
+      const r = await sendTo(ids, () => ({ title, body: text, url, tag }));
+      return json({ people: ids.length, ok: r.ok, fail: r.fail });
     }
     if (body.action === "info_suggest") {   // 앱: 월요일 정보전달 AI 문구 추천 (로그인한 활성 사용자)
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
