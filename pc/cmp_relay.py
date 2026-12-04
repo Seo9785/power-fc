@@ -22,8 +22,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import seal_box as SB
 import cmp_ez as E
+
+
+class _LazySB:   # 잠금 도우미는 전송 요청 처리 때만 필요 (읽기만 시험은 cryptography 없이도 돌게)
+    def __getattr__(self, k):
+        import seal_box
+        return getattr(seal_box, k)
+
+
+SB = _LazySB()
 
 INFO_IN, INFO_OUT = "powerfc-cmp-v1", "powerfc-cmp-url-v1"
 KEY = HERE / "out" / "pc_key.pem"          # 동의서 처리(consent_relay)와 같은 키 파일. 서버엔 이름 'ez' 로 올림
@@ -50,22 +58,29 @@ def fmt_phone(ph):
 
 def with_ez(fn, wait_s=600):
     """az.lock 을 잡고 에즈 크롬에 붙어서 fn(ctx). 동기화가 도는 중이면 기다림"""
-    import az
+    try:
+        import az   # 예전 az.py 에는 lock·port_open 이 없을 수 있어 없으면 건너뜀
+    except ImportError:
+        az = None
+    port = getattr(az, "PORT", int(os.environ.get("AZ_PORT", "9224")))
+    lock, unlock = getattr(az, "lock", None), getattr(az, "unlock", None)
     t0 = time.time()
-    while not az.lock(max_age_min=40):
+    while lock and not lock(max_age_min=40):
         if time.time() - t0 > wait_s:
             raise RuntimeError("에즈 동기화가 오래 돌고 있어요")
         time.sleep(5)
     try:
-        if not az.port_open():
-            raise RuntimeError("에즈 로그인 끊김")
+        po = getattr(az, "port_open", None)
+        if po and not po():
+            raise RuntimeError("에즈 로그인 끊김 (에즈 크롬이 꺼져 있어요)")
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
-            browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{az.PORT}")
+            browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
             ctx = browser.contexts[0] if browser.contexts else browser.new_context()
             return fn(ctx)
     finally:
-        az.unlock()
+        if unlock:
+            unlock()
 
 
 def read_raw():
