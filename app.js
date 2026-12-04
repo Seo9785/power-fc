@@ -545,7 +545,7 @@ async function viewHome(){
   const tgtLine = tgt.targetCanp > 0 ? `<div class="goal"><div class="row-b"><span>${O.month ? '그달' : '이번 달'} 목표 CANP ${won(tgt.targetCanp)}${S.smTargets?.[`me_${selYM}`] ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span><b>${pc(mine[1].canp, tgt.targetCanp)}%</b></div><div class="bar"><i style="width:${pc(mine[1].canp, tgt.targetCanp)}%"></i></div></div>` : '';
   const w3now = w3.this_week + (S.withExp ? exp3w() : 0);
   const kpi = (items) => `<div class="kpi">${items.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('')}</div>`;
-  v.innerHTML = topF() + ranges.slice(0, 2).map((rg, i) => `
+  v.innerHTML = topF() + '<div id="expCard"></div>' + ranges.slice(0, 2).map((rg, i) => `
     <div class="card"><div class="card-h"><h2>${rg.label}</h2>${i === 0 ? pnav('week') : pnav('month', `<input type="month" id="pnMonth" value="${selYM}" max="${thisYM()}" style="width:auto;padding:4px 6px;font-size:13px" />`)}</div>
       <div class="sub" style="margin:-6px 0 6px">${rg.from.slice(2).replace(/-/g, '.')} – ${rg.to.slice(5).replace('-', '.')}</div>
       ${kpi([[mine[i].cnt, '건수'], [won(mine[i].cmip), 'CMIP'], [won(mine[i].canp), 'CANP']])}${exNote(i)}
@@ -567,7 +567,6 @@ async function viewHome(){
       ${S.withExp && w3now !== w3.this_week ? `<div class="exp-note">이번 주 예상 ${w3now - w3.this_week}건 포함</div>` : ''}
       <div class="foot">${w3now >= 3 ? `이번 주 달성${S.withExp && w3.this_week < 3 ? '(예상)' : ''} — 다음 주도 이어가요.` : `이번 주 ${3 - w3now}건 더 하면 ${w3.streak + 1}주 연속이에요.`} 실효·해지되면 그 주는 빠지고 다음 주부터 다시 세요.</div></div>
     <div id="incCard"></div>
-    <div id="expCard"></div>
     <div id="weeklyCard"></div>
     <div class="card"><div class="card-h"><h2>유지율</h2><span class="sub">생보 · 유지분 ÷ 모집분</span></div>
       ${kpi([[ret.rate == null ? '-' : ret.rate + '%', '유지율'], [won(ret.kept), '유지분'], [won(ret.raised), '모집분']])}
