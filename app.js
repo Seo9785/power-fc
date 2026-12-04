@@ -3408,7 +3408,7 @@ async function viewRank(){
   const rg = periodRange(S.period);
   v.innerHTML = `<div class="card">
       <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="rk-period"><div class="rk-plabel">기간</div><div class="seg seg-sm">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${S.period === 'pick' ? pickHtml() : ''}
       <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준 <span id="snapTag"></span></div></div>
     <div class="card" id="rankBody"><div class="empty loading">불러오는 중…</div></div>`;
