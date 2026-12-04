@@ -254,7 +254,7 @@ const canMvp = () => isBranch() || (S.me && S.me.grade === '스태프');   // �
 function tabs(){
   if (isChongmu()) return [['ws', ic('work', 22), '총무 업무'], ['sperf', ic('rank', 22), '실적'], ['work', ic('doc', 22), '계약관리'], ['office', ic('manage', 22), '지점 현황'], ['more', ic('more', 22), '내 정보']];   // 영업조직 실적·현황도 봄   // 총무 워크스테이션 (chongmu.js)
   if (isSec()) return [['sec', ic('work', 22), '비서 업무'], ['sperf', ic('rank', 22), '실적'], ['work', ic('doc', 22), '계약관리'], ['office', ic('manage', 22), '지점 현황'], ['more', ic('more', 22), '내 정보']];
-  const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
+  const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '업무'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
   else if (S.me && S.me.grade === 'SM') t.push(['team', ic('manage', 22), '우리 팀']);
   if (S.me && S.me.can_sync && !isBranch()) t.push(['canp', ic('calc', 22), '총무']);   // 총무: 해피콜 · 시책·CANP
@@ -272,7 +272,7 @@ function renderShell(){
   $('menuTop').onclick = openMenu;
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
   document.body.classList.toggle('sec-wide', isSec() || isChongmu() || S.tab === 'sec' || S.tab === 'ws');
-  if (isSec()){   // 비서: 영업 탭(홈·도구·랭킹·우리 팀) 대신 비서 탭만
+  if (isSec()){   // 비서: 영업 탭(홈·업무·랭킹·우리 팀) 대신 비서 탭만
     if (S.tab === 'sec') return SEC.view();
     if (S.tab === 'sperf') return viewRank();   // 실적: 지점 랭킹(개인·팀·신입·3W·MVP 문구)
     if (S.tab === 'office') return viewHub();
@@ -319,7 +319,7 @@ function menuItems(){
   const out = [
     T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
     T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
-    T('tools', '도구', [['비서에게 요청', null, null, '#secReqBox'], ['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['보험사 자료실', null, null, '#insDocBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
+    T('tools', '업무', [['비서에게 요청', null, null, '#secReqBox'], ['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['보험사 자료실', null, null, '#insDocBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
     T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
   if (isChongmu()) return [T('ws', '총무 업무', WS_SECS.map(([k, l]) => [l, 'wsSec', k])), T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3')]), workT, T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null], ['설정 안내', null, null, '#setupCard']])];
@@ -1901,7 +1901,7 @@ async function hubRecruit(){
   const c = (st) => L.filter(x => RC_STAGES.findIndex(s => s[0] === x.stage) >= RC_STAGES.findIndex(s => s[0] === st) && x.stage !== 'dropped').length;
   h.innerHTML = `<div class="card"><div class="card-h"><h2>리쿠르팅 흐름</h2><span class="sub">진행 중 ${open.length}명</span></div>
       <div class="funnel">${[['lead', '후보'], ['meet', '면담'], ['seminar', '설명회'], ['offer', '제안'], ['appointed', '위촉']].map(([k, l]) => `<div><b>${c(k)}</b><span>${l}</span></div>`).join('<i>›</i>')}</div>
-      <div class="foot">FC들이 '내 정보 › 함께할 사람'에 등록한 후보도 여기 모여요. 체험 모드·소개 페이지·소득 시뮬레이터는 도구 › 리쿠르팅 도구에 있어요.</div>
+      <div class="foot">FC들이 '내 정보 › 함께할 사람'에 등록한 후보도 여기 모여요. 체험 모드·소개 페이지·소득 시뮬레이터는 업무 › 리쿠르팅 도구에 있어요.</div>
       <button class="btn block" id="rcAdd" style="margin-top:10px">+ 후보 추가</button></div>
     ${fresh.length ? `<div class="card" style="border-left:4px solid var(--gold,#F2C14E)"><div class="row-b"><b>새로 등록된 후보 ${fresh.length}명</b><span class="tag t-warn">NEW</span></div>${fresh.map(x => { const o = (S.people || []).find(p => p.id === x.owner_id); return `<div class="row-b" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer" data-rc="${x.id}"><span><b>${esc(x.name)}</b> <span class="muted" style="font-size:12px">${o ? esc(o.name) + ' 등록' : ''}${x.job ? ' · ' + esc(x.job) : ''}</span></span><span class="muted">›</span></div>`; }).join('')}</div>` : ''}
     ${(board || []).length > 1 ? `<div class="card"><div class="card-h"><h2>사람별</h2><span class="sub">이번 달 새 후보</span></div><div class="scroll"><table><thead><tr><th>이름</th><th class="num">후보</th><th class="num">면담</th><th class="num">설명회</th><th class="num">위촉</th><th class="num">이번 달</th></tr></thead><tbody>
@@ -2555,7 +2555,7 @@ function bjMzHtml(cu){
   const p = cu.mz, st = (S.bjMzSt || {})[p?.id] || {};
   const busy = p && !['fail', 'no_consent', 'gone'].includes(st.status);
   const until = cu.mzUntil ? `<div class="muted" style="font-size:12px;margin-top:6px">메리츠 동의 <b style="color:var(--text)">${esc(cu.mzUntil.replace(/-/g, '.'))}</b>까지 · ${esc(String(cu.mzAt || '').slice(5, 16).replace('T', ' ').replace('-', '.'))} 읽음</div>` : '';
-  const msg = !p ? '' : st.status === 'no_consent' ? '메리츠 동의가 없거나 끝났어요. 도구 탭 \'메리츠 동의서\'로 먼저 동의를 받아 주세요.'
+  const msg = !p ? '' : st.status === 'no_consent' ? '메리츠 동의가 없거나 끝났어요. 업무 탭 \'메리츠 동의서\'로 먼저 동의를 받아 주세요.'
     : st.status === 'fail' ? '못 읽었어요: ' + esc(st.msg || '알 수 없음') : st.status === 'gone' ? '시간이 지나 요청이 사라졌어요. 다시 눌러 주세요.'
     : st.status === 'working' ? '메리츠 보장분석을 읽는 중이에요 (보통 1~2분)' : `PC에 요청했어요${st.ahead ? ' · 앞에 ' + st.ahead + '건' : ''}. 이 화면을 열어 두면 자동으로 채워져요.`;
   return `<div style="background:var(--soft);border-radius:12px;padding:12px;margin-bottom:12px">
@@ -3664,7 +3664,7 @@ function pcovDraw(){
   } else {
     const st = P.req ? ((S.bjMzSt || {})[P.req.id] || {}) : {};
     const busy = P.req && !['fail', 'no_consent', 'gone'].includes(st.status);
-    const msg = !P.req ? '' : st.status === 'no_consent' ? '메리츠 동의가 없거나 끝났어요. 도구 탭 \'메리츠 동의서\'로 먼저 동의를 받아 주세요.'
+    const msg = !P.req ? '' : st.status === 'no_consent' ? '메리츠 동의가 없거나 끝났어요. 업무 탭 \'메리츠 동의서\'로 먼저 동의를 받아 주세요.'
       : st.status === 'fail' ? '못 읽었어요: ' + esc(st.msg || '알 수 없음') : st.status === 'gone' ? '시간이 지나 요청이 사라졌어요. 다시 눌러 주세요.'
       : st.status === 'working' ? '메리츠 보장분석을 읽는 중이에요 (보통 1~2분)' : `PC에 요청했어요${st.ahead ? ' · 앞에 ' + st.ahead + '건' : ''}. 이 화면을 열어 두면 바로 보여요.`;
     const who = r.insured_name && r.contractor_name && r.insured_name !== r.contractor_name;
@@ -4725,7 +4725,7 @@ function viewMore(){
     if (u && !CAR_RE.test(u)) return toast('에즈 다이렉트 주소(https://azm.kr/…)를 그대로 붙여넣어 주세요');
     const { error } = await sb.from('profiles').update({ car_link: u || null }).eq('id', S.me.id);
     if (error) return toast('저장 실패: ' + error.message);
-    toast(u ? '저장했어요. 도구 › 자동차보험 안내에서 보낼 수 있어요' : '주소를 지웠어요'); S.me.car_link = u || null; S.carDue = null; viewMore();
+    toast(u ? '저장했어요. 업무 › 자동차보험 안내에서 보낼 수 있어요' : '주소를 지웠어요'); S.me.car_link = u || null; S.carDue = null; viewMore();
   };
   $('chgPw').onclick = async () => { const p = $('np').value; if (p.length < 8) return toast('8자 이상 넣어 주세요'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : '비밀번호를 바꿨어요'); $('np').value = ''; };
   $('out').onclick = async () => { await sb.auth.signOut(); S.tab = 'home'; };
@@ -4743,10 +4743,10 @@ function screenLabel(){
   if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', req: '요청함', card: '카드납', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판', notice: '공지', collect: '취합', check: '확인 요청', ack: '확인 현황' }[S.secView || 'cal'] || '');
   if (t === 'ws') return '총무 업무 › ' + ((WS_SECS.find(([k]) => k === S.wsSec) || [])[1] || '오늘');
   if (t === 'office'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return '지점 현황' + (sec ? ' › ' + sec : ''); }
-  return ({ tools: '도구', rank: '랭킹', more: '내 정보', canp: '총무', sperf: '실적' })[t] || t;
+  return ({ tools: '업무', rank: '랭킹', more: '내 정보', canp: '총무', sperf: '실적' })[t] || t;
 }
 const fbTime = (d) => { const x = new Date(d); return `${x.getMonth() + 1}.${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
-const FB_SCREENS = ['홈 › 오늘', '홈 › 고객', '홈 › 실적', '홈 › 급여', '계약관리', '도구', '랭킹', '우리 팀', '총무 업무', '비서 업무', '내 정보', '알림', '설치·로그인', '기타'];
+const FB_SCREENS = ['홈 › 오늘', '홈 › 고객', '홈 › 실적', '홈 › 급여', '계약관리', '업무', '랭킹', '우리 팀', '총무 업무', '비서 업무', '내 정보', '알림', '설치·로그인', '기타'];
 function fbSheet(screen){
   document.getElementById('ldSheet')?.remove();
   const opts = [...new Set([screen, ...FB_SCREENS].filter(Boolean))];
