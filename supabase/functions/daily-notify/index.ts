@@ -9,6 +9,7 @@
 //  앱 호출 { action: 'preview', member_id? } (로그인 토큰) → 지금 계산하면 나갈 문구 미리보기
 //  동기화 PC { action: 'incentive_parse', doc_id } → 에즈 시책표 원본을 Claude로 읽어 시책 자동 등록 (ANTHROPIC_API_KEY 필요)
 //  동기화 PC { action: 'incentive_notify', files, items, titles } → 운영자·총무·지점장 폰 알림
+//  앱 { action: 'info_suggest', keyword?, issue?, topic? } (로그인 토큰) → 정보전달 헤드라인·관심 멘트·보낼 문구 3안 (ANTHROPIC_API_KEY 필요)
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -178,6 +179,34 @@ async function aiSummary(items: any[]) {
     const j = await r.json(); const t = (j.content || []).map((c: any) => c.text || "").join("");
     const m = t.match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : null;
   } catch (_) { return null; }
+}
+// ---- 월요일 정보전달: 이슈·키워드 → 마케팅 헤드라인 + 관심 멘트 + 보낼 문구 3안 (심의는 보내는 사람이 판단)
+const INFO_MODEL = Deno.env.get("INFO_MODEL") || "claude-sonnet-5-5";
+const INFO_SCHEMA = { type: "object", additionalProperties: false, required: ["ideas"], properties: { ideas: { type: "array", items: {
+  type: "object", additionalProperties: false, required: ["headline", "hook", "message"],
+  properties: { headline: { type: "string" }, hook: { type: "string" }, message: { type: "string" } } } } } };
+async function infoSuggest(body: any) {
+  if (!AI_KEY) return { error: "AI 키가 아직 연결되지 않았어요 (ANTHROPIC_API_KEY)" };
+  const kw = String(body.keyword || "").trim().slice(0, 80);
+  const is = body.issue && body.issue.title ? body.issue : null;
+  if (!kw && !is) return { error: "이슈를 고르거나 키워드를 적어 주세요" };
+  const m = kstNow().getUTCMonth() + 1;
+  const prompt = `너는 한국 보험 설계사(FC)의 카카오톡 마케팅 카피라이터야. FC가 기존 고객·가망고객에게 매주 월요일 보내는 정보전달 메시지를 만들어.\n` +
+    (is ? `이번 주 이슈: ${is.title}${is.point ? `\n내용: ${is.point}` : ""}${is.source ? ` (${is.source})` : ""}\n` : "") +
+    (kw ? `FC가 고른 키워드: ${kw}\n` : "") + `지금은 ${m}월이야.\n\n` +
+    `서로 다른 각도로 3안을 써. 각 안은:\n` +
+    `- headline: 카톡 첫 줄에 올릴 시선 끄는 헤드라인 (25자 이내, ※나 #해시태그 써도 됨)\n` +
+    `- hook: 고객이 "나도 해당되나?" 하고 답장하고 싶어지는 한두 문장 멘트\n` +
+    `- message: 바로 보낼 전체 문구. 첫 줄은 headline, 빈 줄 다음 "안녕하세요 {서명}입니다."로 시작하고, 이슈 설명 → 고객에게 왜 중요한지 → 무료 점검·상담 제안 순서로 8~14줄. 마지막은 부담 없이 연락 달라는 말.\n` +
+    `친근하고 짧은 문장, 줄바꿈 많이. 이모지 쓰지 마. 이슈에 없는 숫자·날짜·제도 내용을 지어내지 마 (모르면 일반적인 표현으로). {서명}은 그대로 둬.`;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST", headers: { "x-api-key": AI_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: INFO_MODEL, max_tokens: 3000, output_config: { format: { type: "json_schema", schema: INFO_SCHEMA } }, messages: [{ role: "user", content: prompt }] }),
+  });
+  const j = await r.json();
+  if (!r.ok) return { error: `AI ${r.status}: ${j?.error?.message || ""}`.slice(0, 200) };
+  const t = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
+  try { const o = JSON.parse(t); return { ideas: (o.ideas || []).slice(0, 3) }; } catch (_) { return { error: "추천을 읽지 못했어요. 다시 눌러 주세요" }; }
 }
 async function makeBrief(day: string, force = false) {
   if (!force) { const { data } = await sb.from("daily_briefs").select("*").eq("day", day).maybeSingle(); if (data && (data.items || []).length) return data; }
@@ -471,6 +500,15 @@ Deno.serve(async (req) => {
       const r1 = await sendTo(Object.keys(by), fcMsg);
       const r2 = await sendTo(Object.keys(smMsg).filter(id => !by[id]), id => smMsg[id]);
       return json({ fc: Object.keys(by).length, sm: Object.keys(smMsg).length, ok: r1.ok + r2.ok, fail: r1.fail + r2.fail });
+    }
+    if (body.action === "info_suggest") {   // 앱: 월요일 정보전달 AI 문구 추천 (로그인한 활성 사용자)
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await sb.auth.getUser(token);
+      if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
+      const { data: me } = await sb.from("profiles").select("active").eq("id", u.user.id).maybeSingle();
+      if (!me?.active) return json({ error: "승인된 사용자만 쓸 수 있어요" }, 403);
+      const r = await infoSuggest(body);
+      return json(r, r.error ? 400 : 200);
     }
     if (body.action === "preview") {   // 앱: 로그인한 사람이 볼 수 있는 사람의 문구 미리보기
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");

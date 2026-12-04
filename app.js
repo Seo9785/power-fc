@@ -226,6 +226,8 @@ const ICONS = {
   manage: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   more: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01"/><path d="M12 12h.01"/><path d="M15.5 12h.01"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   ext: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
@@ -239,6 +241,7 @@ const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 const isBranch = () => S.me && (S.me.is_owner || S.me.grade === 'BM');   // 지점 관리 탭 (운영자·지점장)
+const canMvp = () => isBranch() || (S.me && S.me.grade === '스태프');   // 랭킹 'MVP 문구' (카톡 공지용)
 function tabs(){
   const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
@@ -248,11 +251,11 @@ function tabs(){
   return t;
 }
 function renderShell(){
-  const tb = $('tabbar'); tb.classList.remove('hidden');
-  $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
+  const tb = $('tabbar'); tb.classList.remove('hidden'); document.body.classList.toggle('ui-w', uiW());
+  $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${uiW() ? '' : `<span class="i">${i}</span>`}${l}</button>`).join('');
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
-  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><button class="fb-top menu-top-btn" id="menuTop" type="button">메뉴</button><button class="fb-top" id="fbTop" type="button">의견</button></header><div id="view"></div>`;
+  $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${esc(S.me.name)} ${esc(S.me.grade)}</h1><div class="who">${esc(team)}${S.me.is_owner ? ' · 운영자' : ''}</div><div class="top-acts"><button class="ta-btn ta-fb" id="fbTop" type="button" aria-label="의견 보내기"><span class="ta-ic">${ic('chat', 19)}</span><span class="ta-l">의견</span></button><button class="ta-btn ta-menu" id="menuTop" type="button" aria-label="전체 메뉴 열기"><span class="ta-ic">${ic('menu', 20)}</span><span class="ta-l">메뉴</span></button></div></header><div id="view"></div>`;
   $('fbTop').onclick = () => fbSheet(screenLabel());
   $('menuTop').onclick = openMenu;
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
@@ -287,36 +290,109 @@ function menuItems(){
     T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
     T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
     T('tools', '도구', [['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
-    T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('ASM', 'asm'), rv('진급경쟁전', 'promo'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]),
+    T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
   const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
   if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
   out.push(T('more', '내 정보', [['내 정보', null, null]]));
   return out;
 }
-function openMenu(){
-  if ($('menuWrap')) return;
+/* 즐겨찾기 — 각자 고른 메뉴가 전체 메뉴 맨 위에. 이 폰에 사람별로 기억 (키: 탭|이름) */
+const favKey = () => 'pf_favs_' + (S.me?.id || '');
+function favGet(G){
+  const ok = new Set(G.flatMap(g => g.items.map(it => g.tab + '|' + it[0])));
+  let a; try { a = JSON.parse(lsGet(favKey()) || '[]'); } catch (_) { a = []; }
+  return (Array.isArray(a) ? a : []).filter(k => ok.has(k));
+}
+const favSet = (a) => lsSet(favKey(), JSON.stringify(a));
+function favFind(G, k){ const i = k.indexOf('|'), g = G.find(x => x.tab === k.slice(0, i)); const it = g && g.items.find(x => x[0] === k.slice(i + 1)); return it ? { g, it } : null; }
+const swipeOn = () => lsGet('pf_swipe_menu') !== '0';
+/* 새 홈 화면(위젯형) — 내 정보에서 각자 켜고 끔. 이 폰에만 기억 */
+const uiW = () => lsGet('pf_ui_widget') === '1';
+function menuGo(g, it){
+  if (it[1]) S[it[1]] = it[2];
+  if (g.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel();
+  S.tab = g.tab; renderShell(); scrollTo(0, 0);
+  if (it[3]){ const t0 = Date.now(); const seek = () => { const el = document.querySelector(it[3]);
+    if (el && (el.offsetHeight || el.tagName === 'INPUT')){ const c = el.closest('.card') || el; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); if (el.tagName === 'INPUT') setTimeout(() => el.focus({ preventScroll: true }), 300); }
+    else if (Date.now() - t0 < 5000) setTimeout(seek, 120); }; setTimeout(seek, 60); }
+}
+/* opt.drag: 손가락으로 밀어서 여는 중 — 패널 위치를 손가락이 정함 */
+function openMenu(opt = {}){
+  if ($('menuWrap')) return null;
   const G = menuItems();
+  let edit = !!opt.edit;
   const isOn = (g, it) => g.tab === S.tab && it[1] && !it[3] && S[it[1]] === it[2];
   const d = document.createElement('div'); d.id = 'menuWrap'; d.className = 'menu-wrap';
-  d.innerHTML = `<nav class="menu-panel" role="dialog" aria-label="전체 메뉴"><div class="menu-top"><b>전체 메뉴</b><button class="btn small ghost" id="menuX">닫기</button></div>
-    ${G.map(g => `<div class="menu-sec"><div class="menu-h">${esc(g.label)}</div>${g.items.map((it, i) => `<button class="menu-it${isOn(g, it) ? ' on' : ''}" data-mt="${g.tab}" data-mi="${i}">${esc(it[0])}</button>`).join('')}</div>`).join('')}
-    <div class="menu-copy">© 2026 서정원. All rights reserved.</div></nav>`;
+  d.innerHTML = '<nav class="menu-panel" role="dialog" aria-label="전체 메뉴"></nav>';
+  const P = d.firstChild;
+  const q = (id) => P.querySelector('#' + id);
+  const draw = () => {
+    const F = favGet(G), fs = new Set(F);
+    const favRows = F.map((k, n) => { const f = favFind(G, k); return edit
+      ? `<div class="menu-it fav-ed"><span>${esc(f.it[0])}<small>${esc(f.g.label)}</small></span><span class="fav-acts">${n ? `<button class="fav-b" data-up="${n}">위로</button>` : ''}<button class="fav-b out" data-rm="${esc(k)}">빼기</button></span></div>`
+      : `<button class="menu-it" data-fk="${esc(k)}">${esc(f.it[0])}<small>${esc(f.g.label)}</small></button>`; }).join('');
+    P.innerHTML = `<div class="menu-top"><b>전체 메뉴</b><button class="btn small ghost" id="menuX">닫기</button></div>
+      <div class="menu-sec menu-fav"><div class="menu-h row-b"><span>즐겨찾기</span><button class="fav-edit" id="favEd">${edit ? '완료' : '편집'}</button></div>
+        ${favRows || `<div class="fav-empty">${edit ? '아래 메뉴 옆 <b>담기</b>를 누르면 여기에 모여요.' : '자주 쓰는 메뉴를 골라 두면 여기 맨 위에 떠요.'}${edit ? '' : '<button class="btn small" id="favStart">즐겨찾기 고르기</button>'}</div>`}</div>
+      ${edit ? '<div class="fav-guide">담을 메뉴를 고르세요. 고른 순서대로 위에 쌓이고, 위로 버튼으로 순서를 바꿀 수 있어요.</div>' : ''}
+      ${G.map(g => `<div class="menu-sec"><div class="menu-h">${esc(g.label)}</div>${g.items.map((it, i) => { const k = g.tab + '|' + it[0];
+        return edit ? `<div class="menu-it fav-ed${fs.has(k) ? ' in' : ''}"><span>${esc(it[0])}</span><button class="fav-b${fs.has(k) ? ' done' : ''}" data-tg="${esc(k)}">${fs.has(k) ? '담김' : '담기'}</button></div>`
+          : `<button class="menu-it${isOn(g, it) ? ' on' : ''}" data-mt="${g.tab}" data-mi="${i}">${esc(it[0])}</button>`; }).join('')}</div>`).join('')}
+      <div class="menu-sw"><span>화면을 오른쪽으로 밀어서 메뉴 열기</span><button class="fav-b${swipeOn() ? ' done' : ''}" id="swTg">${swipeOn() ? '켜짐' : '꺼짐'}</button></div>
+      <div class="menu-copy">© 2026 서정원. All rights reserved.</div>`;
+    q('menuX').onclick = () => close();
+    q('favEd').onclick = () => { edit = !edit; draw(); };
+    if (q('favStart')) q('favStart').onclick = () => { edit = true; draw(); };
+    q('swTg').onclick = () => { lsSet('pf_swipe_menu', swipeOn() ? '0' : '1'); draw(); };
+    P.querySelectorAll('[data-tg]').forEach(b => b.onclick = () => { const F = favGet(G), k = b.dataset.tg; favSet(F.includes(k) ? F.filter(x => x !== k) : [...F, k]); draw(); });
+    P.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { favSet(favGet(G).filter(x => x !== b.dataset.rm)); draw(); });
+    P.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const F = favGet(G), n = +b.dataset.up; [F[n - 1], F[n]] = [F[n], F[n - 1]]; favSet(F); draw(); });
+    P.querySelectorAll('[data-fk]').forEach(b => b.onclick = () => { const f = favFind(G, b.dataset.fk); close(); if (f) menuGo(f.g, f.it); });
+    P.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { const g = G.find(x => x.tab === b.dataset.mt); close(); menuGo(g, g.items[+b.dataset.mi]); });
+  };
+  draw();
   document.body.appendChild(d); document.documentElement.style.overflow = 'hidden';
-  requestAnimationFrame(() => d.classList.add('open'));
-  const close = () => { d.classList.remove('open'); document.documentElement.style.overflow = ''; setTimeout(() => d.remove(), 200); };
+  const W = () => P.offsetWidth || 300;
+  const set = (x) => { const p = Math.max(0, Math.min(1, x / W())); P.style.transform = `translateX(${(p - 1) * 100}%)`; d.style.background = `rgba(10,18,40,${(.45 * p).toFixed(3)})`; };
+  const settle = (open) => { d.classList.remove('drag'); P.style.transform = ''; d.style.background = ''; d.classList.toggle('open', open); if (!open){ document.documentElement.style.overflow = ''; setTimeout(() => d.remove(), 200); } };
+  const close = () => settle(false);
+  if (opt.drag){ d.classList.add('drag'); set(0); } else requestAnimationFrame(() => d.classList.add('open'));
   d.onclick = (e) => { if (e.target === d) close(); };
-  $('menuX').onclick = close;
-  d.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => {
-    const g = G.find(x => x.tab === b.dataset.mt), it = g.items[+b.dataset.mi];
-    close(); if (it[1]) S[it[1]] = it[2];
-    if (g.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel();
-    S.tab = g.tab; renderShell(); scrollTo(0, 0);
-    if (it[3]){ const t0 = Date.now(); const seek = () => { const el = document.querySelector(it[3]);
-      if (el && (el.offsetHeight || el.tagName === 'INPUT')){ const c = el.closest('.card') || el; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); if (el.tagName === 'INPUT') setTimeout(() => el.focus({ preventScroll: true }), 300); }
-      else if (Date.now() - t0 < 5000) setTimeout(seek, 120); }; setTimeout(seek, 60); }
-  });
+  // 열린 메뉴를 왼쪽으로 밀어서 닫기
+  let cs = null;
+  d.addEventListener('touchstart', (e) => { const t = e.touches[0]; cs = e.touches.length === 1 && d.classList.contains('open') ? { x: t.clientX, y: t.clientY, t: Date.now(), go: false } : null; }, { passive: true });
+  d.addEventListener('touchmove', (e) => { if (!cs) return; const t = e.touches[0], dx = t.clientX - cs.x, dy = t.clientY - cs.y;
+    if (!cs.go){ if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)){ cs = null; return; } if (dx < -12 && -dx > Math.abs(dy) * 1.4){ cs.go = true; d.classList.add('drag'); } else return; }
+    e.preventDefault(); set(W() + dx + 12); }, { passive: false });
+  d.addEventListener('touchend', (e) => { if (!cs || !cs.go){ cs = null; return; } const dx = e.changedTouches[0].clientX - cs.x, v = dx / Math.max(1, Date.now() - cs.t); cs = null;
+    settle(!(dx < -W() * .3 || v < -.5)); });
+  return { set, end: (dx, v) => settle(dx > W() * .3 || v > .5), close };
 }
+/* 갤럭시 사이드바처럼 화면을 오른쪽으로 밀면 메뉴가 손을 따라 열림.
+   맨 왼쪽 끝에서 밀어도 열림 (2026-12-04 서정원 요청). 갤럭시 제스처 내비게이션이면 맨 끝 몇 mm는 폰이 '뒤로가기'로 먼저 가져가니, 살짝 안쪽부터 밀면 확실함.
+   본문은 touch-action:pan-y라 옆으로 미는 동작을 브라우저가 가로채지 않음(가로 스크롤 표는 그대로 넘어감).
+   서명 칸·입력칸·옆으로 넘기는 표·열린 창 위에서는 안 열림 */
+(function(){
+  const EDGE = 0, SLOP = 12;
+  let st = null, ctl = null;
+  const blocked = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement){
+    if (n.matches && n.matches('input,textarea,select,canvas,[contenteditable="true"],.no-swipe')) return true;
+    if (n.scrollWidth > n.clientWidth + 2){ const ox = getComputedStyle(n).overflowX; if (ox === 'auto' || ox === 'scroll') return true; } } return false; };
+  const overlay = () => document.querySelector('#menuWrap,.mzc-sheet,.nt-wrap,.pdf-ready,[role="dialog"]');
+  document.addEventListener('touchstart', (e) => { st = null; ctl = null;
+    const tb = $('tabbar'); if (e.touches.length !== 1 || !S.me || !swipeOn() || !tb || tb.classList.contains('hidden') || overlay()) return;
+    const t = e.touches[0]; if (t.clientX < EDGE || t.clientX > innerWidth * .7 || blocked(e.target)) return;
+    if ((getSelection()?.toString() || '').length) return;
+    st = { x: t.clientX, y: t.clientY, t: Date.now() }; }, { passive: true });
+  document.addEventListener('touchmove', (e) => { if (!st) return; const t = e.touches[0], dx = t.clientX - st.x, dy = t.clientY - st.y;
+    if (!ctl){ if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)){ st = null; return; } if (dx < -10){ st = null; return; }
+      if (dx > SLOP && dx > Math.abs(dy) * 1.6){ ctl = openMenu({ drag: true }); if (!ctl){ st = null; return; } } else return; }
+    e.preventDefault(); ctl.set(dx - SLOP); }, { passive: false });
+  const end = (e) => { if (!st) return; const c = ctl; st && c && c.end(e.changedTouches[0].clientX - st.x - SLOP, (e.changedTouches[0].clientX - st.x) / Math.max(1, Date.now() - st.t)); st = null; ctl = null; };
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', () => { if (ctl) ctl.close(); st = null; ctl = null; }, { passive: true });
+})();
 
 /* 긴 카드 접기·펼치기 — 제목이 있는 카드에 '접기' 버튼. 접은 상태는 이 폰에 기억 */
 const FOLD_KEY = 'pf_folds';
@@ -761,26 +837,44 @@ async function viewToday(){
   const dir = note?.data?.directions || [];
   const issues = brief?.summary?.issues || [];
   const hcFix = hcs.filter(x => /보완/.test(`${x.c_result}${x.i_result}`)).length;
-  box.innerHTML = `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="cmpToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
+  const W = uiW();
+  const taGoalBox = `<details style="margin-top:10px"><summary class="sub">하루 목표 바꾸기</summary><div style="display:flex;gap:6px;margin-top:8px"><input id="taGoal" inputmode="numeric" value="${goal.ta}" style="flex:1" /><button class="btn small" id="taGoalSave">저장</button></div>
+        <div class="foot">매일 기본 목표예요. SM도 리딩 화면에서 고칠 수 있어요.</div></details>`;
+  const wgFavs = () => { const G = menuItems(); let ks = favGet(G); if (!ks.length) ks = ['tools|보험금 청구서', 'tools|메리츠 동의서', 'tools|보장분석', 'tools|고지사항 분석'];
+    return ks.map(k => favFind(G, k)).filter(Boolean).slice(0, 6); };
+  const wgBox = (key, k, val, sub, cls = '') => `<button class="wg ${cls}" data-wg="${key}"><span class="k">${k}</span><b>${val}</b><span class="s">${sub}</span></button>`;
+  const widgets = !W ? '' : `<div class="wgs">
+      <div class="wg wide"><span class="k">오늘 통화 · ${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' (SM 설정)' : ''}</span>
+        <div class="wg-ta"><b>${d.ta_done || 0}<small> / ${G}</small></b><div class="wg-mid"><span>${(d.ta_done || 0) >= G ? '오늘 목표 달성' : `목표까지 ${G - (d.ta_done || 0)}통`}</span><div class="bar"><i style="width:${pct}%"></i></div></div>${edit ? '<button class="btn" data-ta="1">+1 통화</button>' : ''}</div>
+        ${edit ? `<div class="wg-ta2"><button class="btn small ghost" data-ta="5">+5</button><button class="btn small ghost" data-ta="-1">-1</button></div>${taGoalBox}` : ''}</div>
+      ${wgBox('tasks', '오늘 할 일', `${tasks.length - doneN}<small>개 남음</small>`, tasks.length ? `${doneN}/${tasks.length} 완료` : '할 일을 적어 보세요', 'hot')}
+      ${wgBox('month', '이번 달 실적', '<span id="wgMon">-</span>', '생보 CANP · 접수일 기준')}
+      ${wgBox('hc', '해피콜 미완료', `${hcs.length}<small>건</small>`, hcs.length ? `마감 ${kDeadline(hcs[0].deadline)}` : '모두 완료', hcs.length ? 'red' : '')}
+      ${wgBox('sil', '실손 5세대', '<span id="wgSil">-</span>', '이번 달 전환 대상')}
+      ${wgBox('unpaid', '미납·실효예정', '<span id="wgUnp">-</span>', '실효 전에 안내')}
+      ${wgBox('tmr', '내일 할 일', `${tTasks.length}<small>개</small>`, d.closed_at ? '오늘 마무리함' : '저녁에 마무리하기')}
+    </div>
+    <div class="wg-h"><b>바로 가기</b><button class="btn small ghost" id="wgFavEd">바꾸기</button></div>
+    <div class="wg-tiles">${wgFavs().map(({ g, it }, i) => `<button class="wg-tile" data-wf="${i}"><b>${esc(it[0])}</b><span>${esc(g.label)}</span></button>`).join('')}</div>`;
+  box.innerHTML = widgets + `<div id="pendToday"></div><div id="rcToday"></div><div id="rookieToday"></div><div id="leadToday"></div><div id="infoToday"></div><div id="cmpToday"></div><div id="silToday"></div><div id="carToday"></div>${hcs.length && !W ? `<div class="card" style="border-left:4px solid var(--bad)"><div class="row-b"><b style="color:var(--bad)">해피콜 미완료 ${hcs.length}건${hcFix ? ` · 보완요청 ${hcFix}` : ''}</b><span class="sub">마감 ${kDeadline(hcs[0].deadline)}</span></div>
       <div class="foot">${esc([...new Set(hcs.map(x => x.insurer))].join(', '))} · 고객 안내 후 '완료했어요'를 눌러 주세요</div><button class="btn small" id="goHc" style="margin-top:8px">해피콜 보기</button></div>` : ''}
-    <div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
+    ${W ? '' : `<div class="card"><div class="card-h"><h2>오늘 TA</h2><span class="sub">${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' <span class="tag t-sub">SM 설정</span>' : ''}</span></div>
       <div class="kpi"><div><b style="font-size:30px">${d.ta_done || 0}</b><span>한 통수</span></div><div><b>${Math.max(0, G - (d.ta_done || 0))}</b><span>남은 통수</span></div><div><b>${pct}%</b><span>달성</span></div></div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
       ${edit ? `<div style="display:flex;gap:6px;margin-top:12px"><button class="btn" style="flex:2" data-ta="1">+1 통화</button><button class="btn ghost" style="flex:1" data-ta="5">+5</button><button class="btn ghost" style="flex:1" data-ta="-1">-1</button></div>
-      <details style="margin-top:10px"><summary class="sub">하루 목표 바꾸기</summary><div style="display:flex;gap:6px;margin-top:8px"><input id="taGoal" inputmode="numeric" value="${goal.ta}" style="flex:1" /><button class="btn small" id="taGoalSave">저장</button></div>
-        <div class="foot">매일 기본 목표예요. SM도 리딩 화면에서 고칠 수 있어요.</div></details>` : ''}</div>
+      ${taGoalBox}` : ''}</div>`}
 
     <div class="card"><div class="card-h"><h2>오늘의 영업방향</h2><span class="sub">${note?.sent_at ? '아침 7시 알림' : '매일 아침 7시'}</span></div>
       ${dir.length ? `<div>${dir.map(x => `<div class="exp-item" style="display:block"><div class="t1">${esc(x.text)}</div></div>`).join('')}</div>`
         : `<div class="empty" style="padding:8px">${note ? lines(note.body) : '전날 밤에 실적·3W·미납·목표를 보고 만들어져요. 내일 아침 7시부터 알림으로 와요.'}</div>`}</div>
 
-    <div class="card"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
+    <div class="card" id="todayTasks"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
       ${tasks.length ? tasks.map((x, i) => `<label class="exp-item" style="justify-content:flex-start;cursor:pointer"><input type="checkbox" data-tk="${i}" ${x.d ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px;flex:none" />
         <span class="t1" style="flex:1;${x.d ? 'text-decoration:line-through;color:var(--sub)' : ''}">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-tdel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</label>`).join('')
         : '<div class="empty" style="padding:8px">어제 적어 둔 할 일이 없어요. 오늘 할 일을 적어 보세요.</div>'}
       ${edit ? `<div style="display:flex;gap:6px;margin-top:10px"><input id="tkNew" placeholder="예: 홍길동님 상담 전화" style="flex:1" /><button class="btn small" id="tkAdd">추가</button></div>` : ''}</div>
 
-    <div class="card"><div class="card-h"><h2>내일 할 일</h2><span class="sub">${tmr.slice(5).replace('-', '.')} 아침 알림에 같이 와요</span></div>
+    <div class="card" id="tmrTasks"><div class="card-h"><h2>내일 할 일</h2><span class="sub">${tmr.slice(5).replace('-', '.')} 아침 알림에 같이 와요</span></div>
       ${tTasks.length ? tTasks.map((x, i) => `<div class="exp-item"><span class="t1">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-ndel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</div>`).join('') : '<div class="empty" style="padding:8px">아직 없어요.</div>'}
       ${edit ? `<div style="display:flex;gap:6px;margin-top:10px"><input id="nkNew" placeholder="내일 할 일" style="flex:1" /><button class="btn small" id="nkAdd">추가</button></div>
       <label class="switch-row" style="margin-top:12px"><span>못 한 일 내일로 넘기기</span><input type="checkbox" id="carry" checked /><i></i></label>
@@ -794,6 +888,23 @@ async function viewToday(){
       <div class="foot">기사 제목·링크만 모아요. 고객에게 보낼 때는 내 말로 바꾸고, 상품 권유 문구는 회사 심의 기준을 따라 주세요.</div></div>`;
   if (edit){ renderPendToday($('pendToday')); renderRcToday($('rcToday')); renderRookieToday($('rookieToday')); renderLeadToday($('leadToday')); renderInfoToday($('infoToday')); if (typeof renderCmpToday === 'function') renderCmpToday($('cmpToday')); renderSilToday($('silToday')); renderCarDue($('carToday'), true); }
   if ($('goHc')) $('goHc').onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); };
+  if (W){
+    const goWork = (wv, extra) => { S.tab = 'work'; S.workView = wv; Object.assign(S, extra || {}); renderShell(); scrollTo(0, 0); };
+    const toCard = (id) => { const el = $(id); if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - 10, behavior: 'smooth' }); };
+    const act = { tasks: () => toCard('todayTasks'), tmr: () => toCard('tmrTasks'), month: () => { S.homeView = 'perf'; viewHome(); scrollTo(0, 0); },
+      hc: () => goWork('hc'), sil: () => goWork('silson', { silSub: 'soon' }), unpaid: () => goWork('unpaid') };
+    box.querySelectorAll('[data-wg]').forEach(b => b.onclick = () => act[b.dataset.wg]());
+    const fv = wgFavs(); box.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => { const f = fv[Number(b.dataset.wf)]; if (f) menuGo(f.g, f.it); });
+    $('wgFavEd').onclick = () => openMenu();
+    const ym0 = today.slice(0, 7);
+    perf(periodAt('month', 0)).then(r => { const x = r.find(y => y.member_id === me.id); const el = $('wgMon'); if (el) el.innerHTML = x ? `${Math.round(Number(x.canp) / 10000).toLocaleString()}<small>만</small>` : '0<small>만</small>'; }).catch(() => {});
+    loadMyPols(me.id).then(P => {
+      const sil = silsonRows(P).filter(r => !r.old && r.rejoin.slice(0, 7) === ym0).length;
+      const unp = P.filter(x => x.status === '정상' && (x.unpaid_count || 0) >= 1).length;
+      if ($('wgSil')) $('wgSil').innerHTML = `${sil}<small>명</small>`;
+      if ($('wgUnp')) $('wgUnp').innerHTML = `${unp}<small>명</small>`;
+    }).catch(() => {});
+  }
   if (!edit) return;
   const save = async () => { d.ta_goal = d.ta_goal || G; return saveDay(d); };
   box.querySelectorAll('[data-ta]').forEach(b => b.onclick = async () => { d.ta_done = Math.max(0, (d.ta_done || 0) + Number(b.dataset.ta)); if (await save()) viewToday(); });
@@ -1322,7 +1433,7 @@ async function loadMyPols(mid){
   mid = mid || S.me.id;
   if (S.polCache && S.polCache.mid === mid && S.polCache.at > Date.now() - 300000) return S.polCache.rows;
   const all = []; for (let i = 0; i < 20; i++){
-    const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,status,contractor_name,insured_name')
+    const r = await sb.from('policies').select('id,insurer,policy_no,kind,product,premium,contract_date,status,contractor_name,insured_name,unpaid_count')
       .or(`owner_id.eq.${mid},recruiter_id.eq.${mid}`).order('id').range(i * 1000, i * 1000 + 999);
     if (r.error) break; all.push(...r.data); if (r.data.length < 1000) break; }
   S.polCache = { mid, at: Date.now(), rows: all }; return all;
@@ -1452,7 +1563,7 @@ async function renderInfoToday(el){
   const done = await infoDone().catch(() => ({}));
   if (dow === 6){
     const k = weekKey(6) + ':sat';
-    el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>📮 토요일 청구 정보전달</b>${done[k] ? '<span class="tag t-ok">보냄 ✓</span>' : '<span class="tag t-warn">오늘 할 일</span>'}</div>
+    el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>토요일 청구 정보전달</b>${done[k] ? '<span class="tag t-ok">보냄</span>' : '<span class="tag t-warn">오늘 할 일</span>'}</div>
       <div class="foot" style="margin-top:4px">"영수증 모으지 말고 바로 청구" 안내예요. 내 서명·계절 인사가 들어간 문구로 고객들께 보내세요.</div>
       <button class="btn block" id="infoOpen" style="margin-top:8px">문구 열기</button></div>`;
     $('infoOpen').onclick = () => infoSheet('sat', () => renderInfoToday(el));
@@ -1460,10 +1571,21 @@ async function renderInfoToday(el){
   }
   const P = await loadMyPols().catch(() => []); const G = customerGaps(P);
   const mk = weekKey(1); const sent = INFO_TOPICS.filter(([t]) => done[`${mk}:${t}`]).length;
-  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>📮 ${dow === 0 ? '내일(월) 정보전달 준비됐어요' : '월요일 정보전달'}</b>${dow === 1 ? `<span class="tag ${sent ? 't-ok' : 't-warn'}">${sent}/${INFO_TOPICS.length} 보냄</span>` : ''}</div>
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>${dow === 0 ? '내일(월) 정보전달 준비됐어요' : '월요일 정보전달'}</b>${dow === 1 ? `<span class="tag ${sent ? 't-ok' : 't-warn'}">${sent}/${INFO_TOPICS.length} 보냄</span>` : ''}</div>
     <div class="foot" style="margin-top:4px">간병인 없는 고객 <b>${G.care.length}</b> · 치매·재가 없는 <b>${G.dementia.length}</b> · 종신 없는 <b>${G.whole.length}</b> · 3년+ 계약 <b>${G.old.length}</b> · 이번 주 이슈</div>
     <button class="btn block" id="infoOpen" style="margin-top:8px">대상·문구 보기</button></div>`;
   $('infoOpen').onclick = () => infoSheet('mon', () => renderInfoToday(el));
+}
+const INFO_AI_KW = ['실손 5세대', '간병인 증액', '연말 보험 점검', '어린이보험', '자동차보험 갱신', '독감·호흡기'];
+async function infoSuggest(payload){   // 서버(daily-notify)에서 Claude로 헤드라인·멘트·문구 3안
+  if (/[?&]demo=/.test(location.search)){ await new Promise(r => setTimeout(r, 700)); const k = payload.keyword || payload.issue?.title || '';
+    return { ideas: [
+      { headline: `※${k.slice(0, 14)}, 지금 확인하세요!`, hook: `요즘 ${k} 관련 문의가 정말 많아요. 지금 가입하신 보험으로 충분한지 5분이면 확인해 드릴 수 있어요.`, message: `※${k.slice(0, 14)}, 지금 확인하세요!\n\n안녕하세요 {서명}입니다.\n\n요즘 ${k} 관련해서 문의가 많이 들어오고 있어요.\n\n막상 일이 생기고 나서 보험을 열어 보면\n생각했던 것과 다른 경우가 많더라고요.\n\n지금 가지고 계신 보장으로 충분한지\n무료로 한번 점검해 드릴게요.\n\n편하실 때 부담 없이 연락 주세요!` },
+      { headline: `#${k.replace(/\s/g, '').slice(0, 10)} 나도 해당될까?`, hook: '주변에서 다들 챙긴다는데, 나는 괜찮은지 궁금하지 않으세요?', message: `#${k.replace(/\s/g, '').slice(0, 10)} 나도 해당될까?\n\n안녕하세요 {서명}입니다.\n\n이번 주 많이 들으신 소식 하나 전해 드려요.\n\n(체험 모드 예시 문구예요. 실제 앱에서는 AI가 이슈 내용에 맞춰 써 줘요.)\n\n궁금하신 점은 언제든 편하게 연락 주세요!` },
+      { headline: `${k.slice(0, 12)} 놓치면 손해!`, hook: '알고 있으면 도움 되는 정보라 고객님께 먼저 알려 드려요.', message: `${k.slice(0, 12)} 놓치면 손해!\n\n안녕하세요 {서명}입니다.\n\n(체험 모드 예시 문구예요.)\n\n편하실 때 연락 주세요!` }] }; }
+  const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return { error: '다시 로그인해 주세요' };
+  return fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'info_suggest', ...payload }) })
+    .then(r => r.json()).catch(e => ({ error: '연결 실패: ' + e.message }));
 }
 async function infoSheet(which, after){
   document.getElementById('ldSheet')?.remove();
@@ -1476,23 +1598,58 @@ async function infoSheet(which, after){
   const render = () => {
     const isSat = which === 'sat', topic = isSat ? 'sat' : S.infoTopic, dk = `${weekKey(isSat ? 6 : 1)}:${topic}`;
     const issueTxt = issues.slice(0, 3).map(it => `· ${it.title}`).join('\n');
-    const msg = fillInfo(infoText(T, topic), T, { issue: issueTxt || '· (이번 주 모인 소식이 없어요. 직접 적어 주세요)' });
+    const baseMsg = fillInfo(infoText(T, topic), T, { issue: issueTxt || '· (이번 주 모인 소식이 없어요. 직접 적어 주세요)' });
+    S.infoOverride = S.infoOverride || {}; const msg = S.infoOverride[topic] || baseMsg;
     const targets = isSat || topic === 'issue' ? null : G[topic];
     const sentNames = new Set((done[dk + ':names'] || []));
-    d.querySelector('.nt-card').innerHTML = `<div class="row-b"><h2 style="margin:0">${isSat ? '📮 토요일 청구 정보전달' : '📮 월요일 정보전달'}</h2><button class="icon-btn" id="ifX" aria-label="닫기">${ic('x')}</button></div>
-      ${isSat ? '' : `<div class="seg" style="margin-top:10px">${INFO_TOPICS.map(([k, l]) => `<button data-it="${k}" class="${topic === k ? 'on' : ''}">${l}${k !== 'issue' ? ` ${G[k].length}` : ''}${done[`${weekKey(1)}:${k}`] ? ' ✓' : ''}</button>`).join('')}</div>`}
-      <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 3년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
-      <label style="margin-top:10px">서명</label><input id="ifSign" value="${esc(infoSign(T))}" placeholder="예: 서정원 부지점장" />
-      <label>보낼 문구</label><textarea id="ifMsg" rows="12" style="font-size:13px;line-height:1.55">${esc(msg)}</textarea>
-      ${topic === 'issue' && issues.length > 3 ? `<details style="margin-top:6px"><summary class="sub">다른 소식 ${issues.length - 3}개 더 보기</summary>${issues.slice(3).map(it => `<div style="font-size:12px;padding:4px 0">· ${esc(it.title)}</div>`).join('')}</details>` : ''}
-      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="flex:2" id="ifSend">카톡·문자로 보내기</button><button class="btn ghost" style="flex:1" id="ifDone">${done[dk] ? '보냄 ✓' : '보냄 표시'}</button></div>
-      <div style="display:flex;gap:8px;margin-top:6px"><button class="btn ghost small" style="flex:1" id="ifSaveMine">내 문구로 저장</button>${S.me.is_owner ? '<button class="btn ghost small" style="flex:1" id="ifSaveBr">지점 기본 문구로 저장</button>' : ''}<button class="btn ghost small" style="flex:1" id="ifReset">기본 문구로</button></div>
-      ${targets ? `<div style="margin-top:14px"><div class="row-b"><b>대상 고객 ${targets.length}명</b><span class="sub">보냄 ${targets.filter(c => sentNames.has(c.name)).length}</span></div>
+    const listHtml = targets ? `<div style="margin-top:12px"><div class="row-b"><b>대상 고객 ${targets.length}명</b><span class="sub">보냄 ${targets.filter(c => sentNames.has(c.name)).length}</span></div>
         ${targets.sort((a, b) => b.pols.length - a.pols.length).slice(0, 150).map(c => `<div class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line)"><div style="min-width:0;flex:1"><b>${esc(c.name)}</b>${sentNames.has(c.name) ? ' <span class="tag t-ok">보냄</span>' : ''}<div class="muted" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">계약 ${c.pols.length}건 · ${esc(c.pols.map(x => x.insurer).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(', '))}${topic === 'old' ? ` · 가장 오래된 ${c.pols.map(x => x.contract_date).filter(Boolean).sort()[0]?.slice(0, 4)}년` : ''}</div></div>
           <div style="display:flex;gap:6px;flex-shrink:0;margin-left:6px"><button class="btn small" data-ifone="${esc(c.name)}">보내기</button><button class="btn small ghost" data-iflead="${esc(c.name)}">담기</button></div></div>`).join('')}
-        ${targets.length > 150 ? `<div class="muted" style="text-align:center;font-size:12px;margin-top:6px">계약이 많은 고객부터 150명까지 보여요</div>` : ''}</div>` : ''}`;
+        ${targets.length > 150 ? `<div class="muted" style="text-align:center;font-size:12px;margin-top:6px">계약이 많은 고객부터 150명까지 보여요</div>` : ''}</div>` : '';
+    const firstLine = msg.split('\n').map(x => x.trim()).filter(Boolean)[0] || '';
+    const editHtml = `<label style="margin-top:10px">서명</label><input id="ifSign" value="${esc(infoSign(T))}" placeholder="예: 서정원 부지점장" />
+      <label>보낼 문구</label><textarea id="ifMsg" rows="${targets ? 9 : 12}" style="font-size:13px;line-height:1.55">${esc(msg)}</textarea>
+      ${topic === 'issue' && issues.length > 3 ? `<details style="margin-top:6px"><summary class="sub">다른 소식 ${issues.length - 3}개 더 보기</summary>${issues.slice(3).map(it => `<div style="font-size:12px;padding:4px 0">· ${esc(it.title)}</div>`).join('')}</details>` : ''}
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost small" style="flex:1" id="ifSaveMine">내 문구로 저장</button>${S.me.is_owner ? '<button class="btn ghost small" style="flex:1" id="ifSaveBr">지점 기본 문구로 저장</button>' : ''}<button class="btn ghost small" style="flex:1" id="ifReset">기본 문구로</button></div>`;
+    const sendHtml = `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="flex:2" id="ifSend">${targets ? '여러 명에게 한 번에 보내기' : '카톡·문자로 보내기'}</button><button class="btn ghost" style="flex:1" id="ifDone">${done[dk] ? '보냄 완료' : '보냄 표시'}</button></div>`;
+    const A = S.infoAi || {}; const kwSeed = topic !== 'issue' ? INFO_TOPICS.find(t => t[0] === topic)[1] : '';
+    const aiOpen = topic === 'issue' || A.loading || (A.ideas || []).length || A.err;
+    const aiHtml = isSat ? '' : `<details id="aiBox" style="margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px"${aiOpen ? ' open' : ''}>
+      <summary style="cursor:pointer"><b>AI 문구 추천</b> <span class="sub">헤드라인 · 관심 멘트 · 보낼 문구</span></summary>
+      <div class="muted" style="font-size:12px;margin-top:2px">이번 주 이슈를 누르거나 키워드를 적으면 3가지 안을 만들어 줘요. 심의 여부는 보내는 분이 판단해 주세요.</div>
+      ${issues.length ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${issues.slice(0, 4).map((it, i) => `<button class="btn ghost small" style="text-align:left;justify-content:flex-start;white-space:normal;line-height:1.4" data-aiiss="${i}">이슈 · ${esc(it.title)}</button>`).join('')}</div>` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${[...new Set([kwSeed, ...INFO_AI_KW].filter(Boolean))].map(k => `<button class="btn ghost small" data-aikw="${esc(k)}">${esc(k)}</button>`).join('')}</div>
+      <div style="display:flex;gap:6px;margin-top:8px"><input id="aiKw" placeholder="키워드 직접 적기 (예: 독감 유행, 연말 보험 점검)" value="${esc(A.kw || '')}" style="flex:1;margin:0" /><button class="btn small" id="aiGo" style="flex-shrink:0">추천 받기</button></div>
+      ${A.loading ? `<div class="empty loading" style="margin-top:8px">${esc(A.label || '')} 문구 만드는 중… (10초쯤 걸려요)</div>` : ''}
+      ${A.err ? `<div style="color:var(--bad);font-size:12px;margin-top:8px">${esc(A.err)}</div>` : ''}
+      ${(A.ideas || []).map((x, i) => `<div style="margin-top:10px;padding:10px;border-radius:10px;background:var(--bg2, rgba(0,0,0,.03))">
+        <div class="sub">${i + 1}안 · ${esc(A.label || '')}</div><b style="display:block;margin-top:2px;line-height:1.4">${esc(x.headline)}</b>
+        <div style="font-size:13px;line-height:1.5;margin-top:4px">${esc(x.hook)}</div>
+        <div style="display:flex;gap:6px;margin-top:8px"><button class="btn small" style="flex:1" data-aiuse="${i}">이 문구로 쓰기</button><button class="btn small ghost" style="flex:1" data-aicopy="${i}">헤드라인·멘트 복사</button></div></div>`).join('')}
+    </details>`;
+    d.querySelector('.nt-card').innerHTML = `<div class="row-b"><h2 style="margin:0">${isSat ? '토요일 청구 정보전달' : '월요일 정보전달'}</h2><button class="icon-btn" id="ifX" aria-label="닫기">${ic('x')}</button></div>
+      ${isSat ? '' : `<div class="seg" style="margin-top:10px">${INFO_TOPICS.map(([k, l]) => `<button data-it="${k}" class="${topic === k ? 'on' : ''}">${l}${k !== 'issue' ? ` ${G[k].length}` : ''}${done[`${weekKey(1)}:${k}`] ? ' · 보냄' : ''}</button>`).join('')}</div>`}
+      <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 3년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
+      ${aiHtml}
+      ${targets ? `<details id="ifEdit" style="margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:8px 12px"${S.infoEditOpen ? ' open' : ''}><summary style="cursor:pointer"><b>보낼 문구</b> <span class="sub">눌러서 보기·고치기</span><div class="muted" style="font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(firstLine)}</div></summary>${editHtml}</details>${sendHtml}${listHtml}` : `${editHtml}${sendHtml}`}`;
+    if ($('ifEdit')) $('ifEdit').ontoggle = () => { S.infoEditOpen = $('ifEdit').open; };
+    const keepEdit = () => { const v = $('ifMsg')?.value; if (v != null && v !== msg) S.infoOverride[topic] = v; };
+    const ask = async (label, payload) => {
+      keepEdit(); S.infoAi = { ...S.infoAi, loading: true, err: '', ideas: [], label }; render();
+      const r = await infoSuggest(payload);
+      S.infoAi = { ...S.infoAi, loading: false, err: r.error || '', ideas: r.ideas || [], label }; if (d.isConnected) render();
+    };
+    d.querySelectorAll('[data-aiiss]').forEach(b => b.onclick = () => { const it = issues[+b.dataset.aiiss]; ask(it.title, { issue: { title: it.title, source: it.source || '' }, topic }); });
+    d.querySelectorAll('[data-aikw]').forEach(b => b.onclick = () => { S.infoAi = { ...S.infoAi, kw: b.dataset.aikw }; ask(b.dataset.aikw, { keyword: b.dataset.aikw, topic }); });
+    if ($('aiGo')) $('aiGo').onclick = () => { const k = $('aiKw').value.trim(); if (!k) return toast('키워드를 적어 주세요'); S.infoAi = { ...S.infoAi, kw: k }; ask(k, { keyword: k, topic }); };
+    if ($('aiKw')) $('aiKw').onkeydown = (e) => { if (e.key === 'Enter') $('aiGo').click(); };
+    d.querySelectorAll('[data-aiuse]').forEach(b => b.onclick = () => {
+      const x = S.infoAi.ideas[+b.dataset.aiuse]; S.infoOverride[topic] = fillInfo(x.message, T); S.infoEditOpen = true; render();
+      $('ifMsg')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('보낼 문구에 넣었어요. 읽어 보고 고쳐서 보내세요');
+    });
+    d.querySelectorAll('[data-aicopy]').forEach(b => b.onclick = () => { const x = S.infoAi.ideas[+b.dataset.aicopy]; copyText(`${x.headline}\n\n${x.hook}`, '헤드라인과 멘트를 복사했어요'); });
     $('ifX').onclick = close;
-    d.querySelectorAll('[data-it]').forEach(b => b.onclick = () => { S.infoTopic = b.dataset.it; render(); });
+    d.querySelectorAll('[data-it]').forEach(b => b.onclick = () => { S.infoTopic = b.dataset.it; S.infoEditOpen = false; render(); });
     const curMsg = () => $('ifMsg').value;
     const markDone = async (name) => {
       done[dk] = true; if (name){ const a = new Set(done[dk + ':names'] || []); a.add(name); done[dk + ':names'] = [...a]; }
@@ -1504,7 +1661,7 @@ async function infoSheet(which, after){
     const tplOf = () => curMsg().split(infoSign(T)).join('{서명}');
     $('ifSaveMine').onclick = async () => { T.mine[topic] = tplOf(); const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); toast(error ? '저장 실패: ' + error.message : '내 문구로 저장했어요'); };
     if ($('ifSaveBr')) $('ifSaveBr').onclick = async () => { T.branch[topic] = tplOf(); const { error } = await sb.from('branch_settings').upsert({ key: INFO_BRANCH, value: T.branch }); toast(error ? '저장 실패: ' + error.message : '지점 기본 문구로 저장했어요 (모든 FC에게 적용)'); };
-    $('ifReset').onclick = async () => { delete T.mine[topic]; await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); render(); };
+    $('ifReset').onclick = async () => { delete S.infoOverride[topic]; delete T.mine[topic]; await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); render(); };
     d.querySelectorAll('[data-ifone]').forEach(b => b.onclick = async () => {
       const name = b.dataset.ifone; const txt = curMsg().replace(/^안녕하세요/m, `안녕하세요, ${name} 고객님!`);
       if (await shareText(txt)){ await markDone(name); render(); }
@@ -1512,7 +1669,7 @@ async function infoSheet(which, after){
     d.querySelectorAll('[data-iflead]').forEach(b => b.onclick = async () => {
       const name = b.dataset.iflead; const c = targets.find(x => x.name === name);
       const ld = await leadUpsertRef(`info:${topic}:${nmKey(name)}`, { name, source: '정보전달', next_at: iso(new Date()), memo: `${INFO_TOPICS.find(t => t[0] === topic)[1]} 안내 대상 · 계약 ${c.pols.length}건` });
-      if (ld){ b.textContent = '담음 ✓'; b.disabled = true; toast(`${name} 고객을 가망고객에 담았어요`); }
+      if (ld){ b.textContent = '담음'; b.disabled = true; toast(`${name} 고객을 가망고객에 담았어요`); }
     });
   };
   render();
@@ -1520,7 +1677,7 @@ async function infoSheet(which, after){
 }
 function renderInfoTool(){
   const box = $('infoBox'); if (!box) return;
-  box.innerHTML = `<div class="card"><h2>📮 주간 정보전달</h2><div class="muted" style="font-size:12px">토요일은 청구 안내, 월요일은 이번 주 이슈와 보장이 빈 고객 안내. 요일과 상관없이 미리 볼 수 있어요.</div>
+  box.innerHTML = `<div class="card"><h2>주간 정보전달</h2><div class="muted" style="font-size:12px">토요일은 청구 안내, 월요일은 이번 주 이슈와 보장이 빈 고객 안내. 요일과 상관없이 미리 볼 수 있어요.</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" style="flex:1" id="infoSat">토요일 청구 안내</button><button class="btn ghost" style="flex:1" id="infoMon">월요일 정보전달</button></div></div>`;
   $('infoSat').onclick = () => infoSheet('sat'); $('infoMon').onclick = () => infoSheet('mon');
 }
@@ -1923,6 +2080,13 @@ async function renderCarHist(){
     ${data.map(x => `<div class="row-b" style="padding:6px 0;font-size:13px"><span>${esc(x.customer || '(이름 없이 보냄)')}</span><span class="muted">${new Date(x.sent_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span></div>`).join('')}</div>`;
 }
 
+/* 보험사 로고 — 홈페이지 아이콘을 받아 쓰고, 못 받거나 너무 작으면 회사 색 글자 배지 */
+function insLogo(name){
+  const L = (window.INS_LOGO || {})[name]; if (!L) return '<span class="ins-logo"></span>';
+  const [dom, txt, col] = L, badge = `<span class="ins-badge" style="background:${col}">${esc(txt)}</span>`;
+  if (!dom) return `<span class="ins-logo">${badge}</span>`;
+  return `<span class="ins-logo">${badge}<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&amp;sz=64" alt="" loading="lazy" referrerpolicy="no-referrer" onload="if(this.naturalWidth<32)this.remove();else this.parentNode.classList.add('img')" onerror="this.remove()"></span>`;
+}
 function viewTools(){
   if (!S.insOv){ loadInsOverrides().then(viewTools).catch(() => { S.insOv = {}; viewTools(); }); return; }
   const v = $('view'); S.insKind = S.insKind || 'all'; S.insQ = S.insQ || '';
@@ -1931,7 +2095,7 @@ function viewTools(){
   v.innerHTML = `<div id="infoBox"></div>${isManager() ? '<div id="rcToolBox"></div>' : ''}<div class="card"><div class="row-b"><div><b>💰 예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div><div id="carBox"></div><div class="card"><h2>보험사 전산 · 콜센터</h2>
       <input id="insQ" placeholder="보험사 검색 (예: 메리츠)" value="${esc(S.insQ)}" />
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line)"><a href="${esc(x[2])}" target="_blank" rel="noopener" style="font-weight:700;color:var(--text);text-decoration:none">${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
+      ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line);align-items:center;gap:8px"><a href="${esc(x[2])}" target="_blank" rel="noopener" class="ins-name" style="font-weight:700;color:var(--text);text-decoration:none">${insLogo(x[1])}<span>${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</span></a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none;white-space:nowrap">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>
     <div id="consentBox"></div>
     <div id="mzcBox"></div>
@@ -2409,7 +2573,7 @@ async function bjMzPoll(cu){
     if (bjCur() === cu) renderBojang(); return;
   }
   if (changed && still()) return renderBojang();
-  if (still()) S.bjMzT = setTimeout(() => bjMzPoll(cu), 4000);
+  if (still()) S.bjMzT = setTimeout(() => bjMzPoll(cu), 2000);
 }
 /* 체험 모드: 지어낸 계약 3건 */
 function bjMzDemo(cu){
@@ -2558,28 +2722,100 @@ async function bjDeliver(blob, filename){
   }
   const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
+/* 카톡으로 보내는 이미지: 폰 화면 폭(540)으로 세로 장을 나눠 만듦 → 2배로 찍어 1080px. 넓은 표 한 장은 카톡이 줄여서 글자가 깨짐 */
+function bjKakaoHead(cu, title, page, pages){
+  const U = BJ_UI;
+  return `<div style="background:linear-gradient(120deg,${U.navy} 0%,${U.navy2} 100%);padding:22px 24px 20px;color:#fff">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><img src="logo-white.png" alt="" style="height:38px;width:auto;opacity:.95" /><span style="font-size:13px;opacity:.7;font-weight:600">${page} / ${pages}</span></div>
+    <div style="font-size:13px;letter-spacing:.12em;opacity:.6;font-weight:700;margin-top:16px">INSURANCE REVIEW</div>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:4px"><div style="font-size:27px;font-weight:800;letter-spacing:-.02em">${esc(title)}</div><div style="font-size:22px;font-weight:800;white-space:nowrap">${esc(cu.name)}<span style="font-size:15px;font-weight:500;opacity:.75"> 님</span></div></div></div>`;
+}
+function bjKakaoFoot(){
+  return `<div style="padding:14px 24px 18px;font-size:13px;color:${BJ_UI.sub};display:flex;justify-content:space-between;gap:10px;border-top:1px solid ${BJ_UI.line}"><span>${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')}</span><span>에즈 파워지점</span></div>`;
+}
+function bjKakaoPill(x){
+  const U = BJ_UI, t = x.diff || (x.dir > 0 ? '보강' : x.dir < 0 ? '줄어듦' : x.dup ? '중복 확인' : '');
+  if (!t) return '';
+  const up = x.dir > 0, dn = x.dir < 0;
+  return `<span style="flex:none;font-size:15px;font-weight:800;border-radius:999px;padding:5px 12px;white-space:nowrap;color:${up ? U.up : dn ? U.dn : U.warn};background:${up ? U.upbg : dn ? U.dnbg : U.warnbg}">${esc(t)}</span>`;
+}
+function bjKakaoSummary(cu, r){   // 1장: 보험료 + 9가지 보장 (바꾸는 게 있으면 지금 → 바꾼 뒤)
+  const U = BJ_UI, change = r.added.length || r.dropped.length, pd = r.premDiff;
+  const lab = (it) => `<span style="display:inline-flex;align-items:center;gap:9px;font-size:18px;font-weight:700;color:${U.ink}"><span style="width:5px;height:19px;border-radius:3px;background:${U.grp[it.grp] || U.faint}"></span>${esc(it.short || it.label)}</span>`;
+  const prem = change ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div style="background:${U.soft};border-radius:14px;padding:14px 16px"><div style="font-size:14px;color:${U.sub};font-weight:600">지금 월 보험료</div><div style="font-size:24px;font-weight:800;margin-top:4px">${won(r.before.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></div></div>
+      <div style="background:${U.tint};border-radius:14px;padding:14px 16px"><div style="font-size:14px;color:${U.blue};font-weight:700">바꾼 뒤 월 보험료</div><div style="font-size:24px;font-weight:800;margin-top:4px;color:${U.navy}">${won(r.after.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></div></div></div>
+      <div style="margin-top:10px;border-radius:14px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:700;background:${pd > 0 ? U.dnbg : pd < 0 ? U.upbg : U.soft};color:${pd > 0 ? U.dn : pd < 0 ? U.up : U.ink}"><span>월 보험료 차이</span><span style="font-size:20px;font-weight:800">${pd ? esc(BOJANG.signed(pd)) + '원' : '같아요'}</span></div>`
+    : `<div style="background:${U.soft};border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:16px;color:${U.sub};font-weight:600">계약 ${r.before.cols.length}건 · 월 보험료</span><span style="font-size:24px;font-weight:800">${won(r.before.premTotal)}<span style="font-size:15px;color:${U.sub}">원</span></span></div>`;
+  const row = (x, last) => change
+    ? `<div style="padding:10px 0;border-bottom:${last ? 0 : 1}px solid ${U.line}"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px">${lab(x.item)}${bjKakaoPill(x)}</div>
+        <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:3px;padding-left:14px;font-size:17px"><span style="color:${U.sub}">${esc(x.before || '없음')}</span><span style="color:${U.faint}">→</span><b style="color:${x.before !== x.after ? U.blue : U.navy};font-size:19px">${esc(x.after || '없음')}</b></div></div>`
+    : `<div style="padding:14px 0;border-bottom:${last ? 0 : 1}px solid ${U.line};display:flex;align-items:center;justify-content:space-between;gap:12px">${lab(x.item)}<b style="font-size:19px;color:${x.before ? U.navy : U.faint};text-align:right">${esc(x.before || '없음')}</b></div>`;
+  return `<div style="padding:20px 24px 6px">${prem}
+    <div style="font-size:14px;color:${U.sub};font-weight:700;margin:20px 0 2px">${change ? '주요보장 · 지금 → 바꾼 뒤' : '주요보장 · 계약 합계'}</div>
+    ${r.cmp.map((x, i) => row(x, i === r.cmp.length - 1)).join('')}</div>`;
+}
+function bjKakaoCard(c, tag){   // 계약 1건
+  const U = BJ_UI, p = BOJANG.premOf(c);
+  const tags = { keep: [U.sub, '#e6ebf2', '유지'], drop: [U.dn, U.dnbg, '해지 예정'], add: ['#fff', U.blue, '신규'], now: null };
+  const tg = tags[tag];
+  const chips = BOJANG.ITEMS.map(it => (it.life && c.kind !== 'life') ? '' : [it, BOJANG.cellText(it, (c.cov || {})[it.k])]).filter(x => x && x[1])
+    .map(([it, v]) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;font-size:16px;border-top:1px solid ${U.line}"><span style="display:inline-flex;align-items:center;gap:8px;color:${U.sub};font-weight:600"><span style="width:4px;height:15px;border-radius:2px;background:${U.grp[it.grp] || U.faint}"></span>${esc(it.short || it.label)}</span><b style="color:${U.ink};text-align:right">${esc(v)}</b></div>`).join('');
+  return `<div class="bjk-card" style="border:1px solid ${U.line};border-radius:16px;padding:14px 16px 8px;margin-bottom:12px;background:#fff${tag === 'drop' ? ';opacity:.8' : ''}">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div style="min-width:0"><div style="font-size:18px;font-weight:800;color:${U.ink}">${esc(c.ins || '보험사 없음')}</div>${c.product ? `<div style="font-size:14px;color:${U.sub};margin-top:2px;line-height:1.4">${esc(c.product)}</div>` : ''}</div>
+      ${tg ? `<span style="flex:none;font-size:14px;font-weight:800;border-radius:999px;padding:4px 11px;color:${tg[0]};background:${tg[1]}">${tg[2]}</span>` : ''}</div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 6px;font-size:15px;color:${U.sub}"><span>${esc(c.term || '')}</span><span>${c.paidUp ? '<b style="color:' + U.sub + '">납입 끝남</b>' : `월 <b style="font-size:19px;color:${U.navy}">${p ? won(p) : '–'}</b>원`}</span></div>
+    ${chips || `<div style="font-size:15px;color:${U.faint};padding:7px 0;border-top:1px solid ${U.line}">9가지 주요보장에 해당하는 보장 없음</div>`}</div>`;
+}
 async function bjExportImage(cu){
   const b = $('bjImg'); b.disabled = true; b.textContent = '만드는 중…';
+  const nodes = [];
   try {
     if (!window.html2canvas) await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
     await bjFont();
-    const r = BOJANG.build(cu);
-    const node = document.createElement('div');
-    node.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.max(760, 150 + 100 * Math.max(r.before.cols.length, r.after.cols.length))}px;`+'padding:28px 26px 18px;background:#f2f4f8;font-family:'+BJ_UI.font+';color:#111';
-    node.innerHTML = `${bjCompareHtml(cu.name, r)}${bjTableHtml('보장분석 · 지금', cu.name, r.before)}${bjTableHtml('보장분석 · 바꾼 뒤', cu.name, r.after, true)}<div style="font-size:11px;color:#6b7280;text-align:right">${esc(iso(new Date()))} · 담당 ${esc(S.me?.name || '')} · 에즈 파워지점</div>`;
-    node.querySelectorAll('.scroll').forEach(s => s.style.overflow = 'visible');
-    document.body.appendChild(node);
+    const r = BOJANG.build(cu), change = r.added.length || r.dropped.length, W = 540, MAXH = 1000;
+    const shell = (inner) => { const n = document.createElement('div'); n.style.cssText = `position:fixed;left:-10000px;top:0;width:${W}px;background:#fff;font-family:${BJ_UI.font};color:${BJ_UI.ink};font-variant-numeric:tabular-nums;line-height:1.35`; n.innerHTML = inner; document.body.appendChild(n); nodes.push(n); return n; };
+    // 계약 카드: 지금 계약(유지·해지) → 신규
+    const cards = [];
+    const sec = (t) => `<div style="font-size:15px;font-weight:800;color:${BJ_UI.navy};margin:4px 2px 10px">${esc(t)}</div>`;
+    const olds = cu.contracts.filter(c => c.side === 'old');
+    if (olds.length) { cards.push({ sec: sec(change ? `지금 가입한 계약 ${olds.length}건` : `가입한 계약 ${olds.length}건`) }); olds.forEach(c => cards.push({ html: bjKakaoCard(c, !change ? 'now' : c.keep === false ? 'drop' : 'keep') })); }
+    if (r.added.length) { cards.push({ sec: sec(`새로 드리는 설계 ${r.added.length}건`) }); r.added.forEach(c => cards.push({ html: bjKakaoCard(c, 'add') })); }
+    // 카드 높이를 재서 장마다 MAXH 안으로 묶음 (머리·바닥 빼고)
+    const probe = shell(`<div style="padding:18px 24px">${cards.map(x => `<div>${x.sec || x.html}</div>`).join('')}</div>`);
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    await Promise.all([...node.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
-    const need = Math.max(...[...node.querySelectorAll('table')].map(t => t.scrollWidth)) + 60;   // 계약이 많아도 합계 칸까지 다 나오게
-    if (need > node.offsetWidth) node.style.width = need + 'px';
-    try {
-      const cv = await html2canvas(node, { scale: 2, backgroundColor: '#fff', logging: false });
+    const hs = [...probe.firstChild.children].map(e => e.offsetHeight + 12);
+    probe.remove(); nodes.pop();
+    const groups = []; let cur = [], h = 0;
+    cards.forEach((x, i) => {
+      const need = hs[i] + (x.sec ? (hs[i + 1] || 0) : 0);   // 제목만 장 끝에 남지 않게
+      if (cur.length && h + need > MAXH - 230) { groups.push(cur); cur = []; h = 0; }
+      cur.push(x); h += hs[i];
+    });
+    if (cur.length) groups.push(cur);
+    const pages = 1 + groups.length;
+    const htmls = [bjKakaoHead(cu, change ? '보장 전후 비교' : '보장 한눈에 보기', 1, pages) + bjKakaoSummary(cu, r) + bjKakaoFoot()]
+      .concat(groups.map((g, i) => bjKakaoHead(cu, '계약별 보장', i + 2, pages) + `<div style="padding:18px 24px 6px">${g.map(x => x.sec || x.html).join('')}</div>` + bjKakaoFoot()));
+    const files = [], day = iso(new Date());
+    for (let i = 0; i < htmls.length; i++){
+      const n = shell(htmls[i]);
+      await Promise.all([...n.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
+      const cv = await html2canvas(n, { scale: 2, backgroundColor: '#fff', logging: false });
       const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
-      await bjDeliver(blob, `보장분석_${cu.name}_${iso(new Date())}.png`);
-    } finally { node.remove(); }
+      files.push({ blob, name: `보장분석_${cu.name}_${day}_${i + 1}.png` });
+      n.remove();
+    }
+    await bjDeliverMany(files);
   } catch (e) { toast('이미지 만들기 실패: ' + e.message); }
+  finally { nodes.forEach(n => n.remove()); }
   b.disabled = false; b.textContent = '이미지로 저장·공유';
+}
+async function bjDeliverMany(list){   // 여러 장을 한 번에 공유(카톡 등), 안 되면 한 장씩 저장
+  const fs = (() => { try { return list.map(x => new File([x.blob], x.name, { type: x.blob.type })); } catch (_) { return null; } })();
+  if (fs && isMobile() && navigator.canShare && navigator.canShare({ files: fs })){
+    try { await navigator.share({ files: fs }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  for (const x of list){ await bjDeliver(x.blob, x.name); await new Promise(ok => setTimeout(ok, 350)); }
 }
 async function bjExportExcel(cu, b){   // 고객에게 바로 보낼 수 있는 엑셀 (전후 비교 · 지금 · 바꾼 뒤)
   b = b || $('bjXls'); const label = b.textContent; b.disabled = true; b.textContent = '만드는 중…';
@@ -3325,12 +3561,14 @@ async function toggleStep(pids, k){
 async function viewRank(){
   const v = $('view');
   const pkeys = [['week0', '이번 주'], ['week1', '지난 주'], ['month0', '이번 달'], ['month1', '지난 달'], ['q0', '이번 분기'], ['year0', '올해'], ['pick', '날짜 지정']];
-  const views = [['fc', '개인(FC·SM)'], ['sm', 'SM(팀)'], ['asm', 'ASM'], ['promo', '진급경쟁전'], ['rookie', '신입'], ['w3', '3W'], ['mvp', 'MVP 문구']];
+  /* ASM·진급경쟁전은 2026-12-04 서정원 요청으로 뺌. MVP 문구는 지점 관리(운영자·지점장)·총무만 */
+  const views = [['fc', '개인(FC·SM)'], ['sm', 'SM(팀)'], ['rookie', '신입'], ['w3', '3W'], ...(canMvp() ? [['mvp', 'MVP 문구']] : [])];
+  if (!views.some(([k]) => k === S.rankView)) S.rankView = 'fc';
   const rg = periodRange(S.period);
   v.innerHTML = `<div class="card">
-      <div class="seg">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${S.period === 'pick' ? pickHtml() : ''}
       <div class="seg">${views.map(([k, l]) => `<button data-v="${k}" class="${S.rankView === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="rk-period"><div class="rk-plabel">기간</div><div class="seg seg-sm">${pkeys.map(([k, l]) => `<button data-p="${k}" class="${S.period === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      ${S.period === 'pick' ? pickHtml() : ''}
       <div class="muted">${rg.label} · ${rg.from} ~ ${rg.to} · 생보 정상+미결 · 접수일 기준 <span id="snapTag"></span></div></div>
     <div class="card" id="rankBody"><div class="empty loading">불러오는 중…</div></div>`;
   v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; viewRank(); });
@@ -4235,12 +4473,15 @@ function viewMore(){
       <button class="btn block" id="chgPw">바꾸기</button></div>
     <div id="refBox"></div>
     <div id="pushCard"></div>
+    <div class="card"><div class="row-b"><div><h2 style="margin:0">새 홈 화면 (위젯형)</h2><div class="sub" style="margin-top:4px">홈 위쪽에 할 일·실적·해피콜 같은 숫자 카드와 바로 가기를 모아 보여 줘요. 마음에 안 들면 다시 끄면 돼요. 이 폰에만 적용돼요.</div></div>
+      <button class="btn small ${uiW() ? '' : 'ghost'}" id="uiWTg" style="flex:none">${uiW() ? '켜짐' : '꺼짐'}</button></div></div>
     ${seasonAdminHtml()}
     ${installHint()}
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" id="appVer" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
   appVerShow();
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
   mzHint($('mMz'), $('mMzHint'));
+  $('uiWTg').onclick = () => { const on = !uiW(); lsSet('pf_ui_widget', on ? '1' : '0'); toast(on ? '새 홈 화면을 켰어요. 홈 탭에서 보세요' : '예전 홈 화면으로 돌아왔어요'); renderShell(); };
   $('saveMe').onclick = async () => { const mz = $('mMz').value.replace(/\s/g, ''); if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return toast('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요');
     const { error } = await sb.from('profiles').update({ name: $('mName').value.trim(), phone: $('mPhone').value.trim() || null, ...('meritz_no' in S.me || mz ? { meritz_no: mz || null } : {}) }).eq('id', S.me.id); if (error) toast(error.message); else { toast('저장했어요'); await loadMe(); renderShell(); } };
   $('carSave').onclick = async () => {

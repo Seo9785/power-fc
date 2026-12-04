@@ -96,6 +96,7 @@ def fetch(name, birth):
         return "fail", "메리츠 로그인 끊김"
     with sync_playwright() as pw:
         url = f"http://127.0.0.1:{MATRIX_PORT}"
+        T = [("시작", time.time())]
         b = pw.chromium.connect_over_cdp(url)
         try:
             _close_sa(b)
@@ -117,21 +118,27 @@ def fetch(name, birth):
             box.fill(name)
             alerts = []
             p.on("dialog", lambda d: (alerts.append(d.message[:60]), d.accept()))
+            T.append(("창 열기", time.time()))
             p.locator("a[ng-click='srchSlzCusLstNm()']:visible").first.click()
-            time.sleep(3)
-            # 검색 뒤 화면이 다시 그려지는 중이면 읽기가 실패하므로 몇 번 다시 읽는다.
-            rows, err = None, ""
-            for _ in range(8):
+            time.sleep(1)
+            # 검색 결과에 그 이름이 보이면 바로 다음으로. 안 보이면 화면이 다시 그려지는 동안 최대 8초 더 본다
+            # (검색 전 목록이 잠깐 남아 있을 수 있어 이름이 맞을 때만 일찍 끝냄).
+            rows, err, last, t0 = None, "", None, time.time()
+            key = re.sub(r"\s", "", name)
+            while time.time() - t0 < 8:
                 try:
-                    rows = p.evaluate(SRCH_JS)
+                    v = p.evaluate(SRCH_JS)
                 except Exception as e:
-                    err = str(e).splitlines()[0][:80]
-                    rows = None
-                if isinstance(rows, list):
-                    break
-                if isinstance(rows, str):      # 화면 쪽 오류 문구 (고객 정보 없음)
-                    err, rows = rows[:80], None
-                time.sleep(2)
+                    err, v = str(e).splitlines()[0][:80], None
+                if isinstance(v, str):         # 화면 쪽 오류 문구 (고객 정보 없음)
+                    err, v = v[:80], None
+                if isinstance(v, list):
+                    last = v
+                    if any(re.sub(r"\s", "", r["n"] or "") == key for r in v):
+                        break
+                time.sleep(0.5)
+            rows = last
+            T.append(("고객 검색", time.time()))
             if rows is None:
                 why = f"고객 목록 못 읽음({err or '?'})"
                 if alerts:
@@ -148,13 +155,24 @@ def fetch(name, birth):
             p.locator("div.tr a.btn_circle.analysis").nth(i).click()
             if not _wait(lambda: not p.locator("div.tr a.link:visible").count(), 30, 1):
                 return "fail", "보장분석 진입 실패"
-            time.sleep(3)
-            p.locator("a[ng-click=\"subPageMove('02')\"]:visible").first.click()
-            raw = _wait(lambda: p.evaluate(RAW_JS), 40, 2)
+            sub = p.locator("a[ng-click=\"subPageMove('02')\"]:visible").first
+            sub.wait_for(timeout=15000)
+            time.sleep(0.5)
+            sub.click()
+            raw = _wait(lambda: p.evaluate(RAW_JS), 40, 0.5)
             if not raw:
                 return "fail", "가입현황 읽기 실패"
-            time.sleep(3)
-            raw = p.evaluate(RAW_JS) or raw   # 늦게 들어온 담보까지
+            # 늦게 들어오는 담보까지: 담보 수가 1초 간격으로 두 번 같으면 끝 (최대 4초)
+            size = lambda r: (len(r["ctr"]), len(r["famt"]), len(r["pmmi"]))
+            for _ in range(4):
+                time.sleep(1)
+                nxt = p.evaluate(RAW_JS) or raw
+                if size(nxt) == size(raw):
+                    raw = nxt
+                    break
+                raw = nxt
+            T.append(("가입현황 읽기", time.time()))
+            print("보장분석 시간: " + ", ".join(f"{k} {b - a:.1f}초" for (_, a), (k, b) in zip(T, T[1:])), flush=True)
             raw["cus"] = rows[i]
             return "done", raw
         finally:

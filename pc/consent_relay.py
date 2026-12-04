@@ -136,6 +136,24 @@ def keep_meritz(state):
     return st
 
 
+# 감시: 메리츠 창이나 인터넷이 멈춰 한 작업이 너무 오래 서 있으면 프로그램을 끝내고
+# 켜기 파일(11_…bat)이 다시 켠다. 처리 중이던 요청은 서버가 10분 뒤 다시 줄 세운다.
+STUCK_SEC = int(os.environ.get("RELAY_STUCK_SEC", "300"))
+_beat = [time.time()]
+
+
+def _watchdog():
+    import threading
+
+    def loop():
+        while True:
+            time.sleep(15)
+            if time.time() - _beat[0] > STUCK_SEC:
+                say(f"한 작업이 {STUCK_SEC // 60}분 넘게 멈춰 있어 처리 프로그램을 다시 켭니다")
+                os._exit(75)
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def run():
     import powerfc_sync as P
     key = SB.load_or_make_key(KEY)
@@ -144,12 +162,19 @@ def run():
     say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
     last_keep, mz_state = time.time(), "ok"
+    _watchdog()
     while True:
+        _beat[0] = time.time()
         try:
             if time.time() - last_keep > KEEP_EVERY:
                 mz_state, last_keep = keep_meritz(mz_state), time.time()
             if time.time() - last_tok > 1800:
                 tok, last_tok = P.login(), time.time()
+            if mz_state != "ok":
+                # 메리츠 로그인이 풀려 있으면 요청을 가져가지 않는다 (서버에 대기로 남아 로그인 뒤 처리됨)
+                time.sleep(20)
+                mz_state, last_keep = keep_meritz(mz_state), time.time()
+                continue
             rows = P.http("POST", "/rest/v1/rpc/consent_next", {}, tok) or []
             if not rows:
                 try:
@@ -162,7 +187,7 @@ def run():
                     else:
                         raise
                 idle += 1
-                time.sleep(3 if idle < 20 else 6)
+                time.sleep(1.5 if idle < 40 else 3)
                 continue
             idle = 0
             r = rows[0]
@@ -174,7 +199,16 @@ def run():
                     raise RuntimeError(why)
                 if r.get("requester_meritz_no") and str(req.get("fcCode")) != str(r["requester_meritz_no"]):
                     raise RuntimeError("취급자 코드 불일치")
-                pdf = make_pdf(req)
+                # 메리츠 화면이 잠깐 느려 시간초과가 나면 고객이 다시 서명하지 않도록 한 번 더 해 본다
+                for attempt in (1, 2):
+                    try:
+                        pdf = make_pdf(req)
+                        break
+                    except Exception as e1:
+                        if attempt == 2 or not ("Timeout" in type(e1).__name__ or "못 닫음" in str(e1) or "안 열림" in str(e1)):
+                            raise
+                        say(f"동의서 만들기 다시 시도 ({type(e1).__name__})")
+                        time.sleep(10)
                 P.http("POST", "/rest/v1/rpc/consent_set", {"p_id": r["id"], "p_status": "done", "p_payload": SB.seal(r["pubkey"], r["id"], pdf, INFO_OUT)}, tok)
                 say(f"동의서 1건 보냄 ({r.get('requester_name') or ''} FC, 남은 대기 {max(0, (r.get('waiting') or 1) - 1)}건)")
             except Exception as e:
