@@ -686,7 +686,7 @@ Deno.serve(async (req) => {
       const r = await sendTo(ids, () => ({ title: `보안 알림 · ${label[a.kind] || a.kind}`, body: String(a.detail || "").slice(0, 160), url: APP + "?tab=branch", tag: "sec-alert-" + a.id }));
       return json({ event: "security", ...r });
     }
-    if (kind === "ack_ring") {   // 평일 9~19시 10분마다: 확인 안 한 사람 폰을 다시 울림 (확인하면 멈춤, 서정원 2026-12-04)
+    if (kind === "ack_ring") {   // 10분마다(시간대 상관없음): 확인 안 한 사람 폰을 다시 울림 (확인하면 멈춤, 서정원 2026-12-04)
       const { data: pend } = await sb.rpc("ack_pending_all");
       const by: Record<string, any[]> = {}; ((pend || []) as any[]).forEach(x => (by[x.member_id] = by[x.member_id] || []).push(x));
       const lab: Record<string, string> = { notice: "공지", collect: "취합", check: "확인 요청", hc: "해피콜" };
