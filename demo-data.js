@@ -244,7 +244,7 @@
       case 'cred_get': return R(DB.insurer_logins.find(x => x.id === a.p_id)?.v || null);
       case 'cred_set': { const m = a.p_member || ME; let x = DB.insurer_logins.find(y => y.member_id === m && y.insurer === a.p_insurer);
         if (!x){ x = { id: 'demo-c' + Date.now(), member_id: m, insurer: a.p_insurer, v: { login: '', pw: '' }, pw_changed_at: null }; DB.insurer_logins.push(x); }
-        if (a.p_login) x.v.login = a.p_login; if (a.p_pw){ x.v.pw = a.p_pw; x.pw_changed_at = ds(new Date()); } x.updated_at = nowIso(); x.updated_by = ME; return R(x.id); }
+        if (a.p_login) x.v.login = a.p_login; if (a.p_extra) x.v.extra = a.p_extra; if (a.p_pw){ x.v.pw = a.p_pw; x.pw_changed_at = ds(new Date()); } x.updated_at = nowIso(); x.updated_by = ME; return R(x.id); }
       case 'cred_del': DB.insurer_logins = DB.insurer_logins.filter(x => x.id !== a.p_id); return R(null);
       case 'otp_send': { const id = 'demo-o' + Date.now(); DB.cred_otps.unshift({ id, member_id: ME, insurer: a.p_insurer, request_id: a.p_request || null, code: a.p_code, created_at: nowIso(), read_at: null }); return R(id); }
       case 'otp_list': return R(DB.cred_otps.filter(x => Date.now() - new Date(x.created_at) < 6e5).map(({ code, ...x }) => x));
