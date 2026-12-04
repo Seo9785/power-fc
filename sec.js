@@ -122,10 +122,11 @@ window.SEC = (function(){
     const segs = [['cal', '업무 캘린더'], ['req', '요청함'], ['card', '카드납'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판']];
     const act = S.secD.ap.filter(a => !['done', 'dropped'].includes(a.stage));
     v.innerHTML = `<div class="sec-head"><div><div class="sec-ttl">비서 업무</div><div class="sub">${new Date().getMonth() + 1}월 ${new Date().getDate()}일 ${dowK[new Date().getDay()]}요일 · 진행 중인 위촉 후보 ${act.length}명</div></div>
-      <div class="seg seg-pill" style="margin:0">${segs.map(([k, l]) => `<button data-sv="${k}" class="${S.secView === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="sec-acts"><div class="seg seg-pill" style="margin:0">${segs.map(([k, l]) => `<button data-sv="${k}" class="${S.secView === k ? 'on' : ''}">${l}</button>`).join('')}</div><button class="btn small ghost" id="secFb" type="button">오류·의견 보내기</button></div></div>
       ${S.secD.err ? `<div class="card warn">아직 서버에 비서 기능(DB 043)이 없어요. 적용 후 다시 열어 주세요. (${esc(S.secD.err.message)})</div>` : ''}
       <div id="secMain"></div>`;
     v.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => { S.secView = b.dataset.sv; view(); scrollTo(0, 0); });
+    $('secFb').onclick = () => fbSheet(screenLabel());
     ({ cal: drawCal, req: drawReq, card: drawCard, appt: drawAppt, exam: drawExam, photo: drawPhoto }[S.secView] || drawCal)();
   }
 

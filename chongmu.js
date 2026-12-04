@@ -95,9 +95,11 @@ function viewWs(){
     <aside class="ws-nav" aria-label="총무 메뉴">
       <div class="ws-who"><b>${esc(wsSign())}</b><span>총무 업무</span></div>
       ${WS_SECS.map(([k, l]) => `<button data-ws="${k}" class="${S.wsSec === k ? 'on' : ''}">${l}</button>`).join('')}
+      <button class="ws-fb" id="wsFb" type="button">오류·의견 보내기</button>
     </aside>
     <main class="ws-main" id="hub"></main></div>`;
   $('view').querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { S.wsSec = b.dataset.ws; viewWs(); scrollTo(0, 0); });
+  $('wsFb').onclick = () => fbSheet(screenLabel());
   const sec = S.wsSec;
   if (sec === 'today') return wsToday();
   if (sec === 'notice') return wsNotice();
