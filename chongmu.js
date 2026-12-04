@@ -9,9 +9,9 @@
    FC 쪽: 홈 › 오늘의 '총무 요청' 카드 (renderReqToday) · 도구의 '보험사 자료실' (renderInsDocs) */
 
 const isChongmu = () => !!(S.me && S.me.grade === '스태프' && S.me.can_sync && !S.me.is_secretary);
-const canStaff = () => !!(S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.can_sync));
+const canStaff = () => !!(S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.can_sync || S.me.is_secretary));
 
-const WS_SECS = [['today', '오늘'], ['notice', '공지 쓰기'], ['collect', '취합 (신청 받기)'], ['appt', '위촉·시험'], ['check', '확인 요청'], ['hc', '해피콜 미완료'], ['docs', '보험사 자료실'], ['canp', '시책·CANP']];
+const WS_SECS = [['today', '오늘'], ['notice', '공지 쓰기'], ['collect', '취합 (신청 받기)'], ['appt', '위촉·시험'], ['check', '확인 요청'], ['ack', '확인 현황'], ['hc', '해피콜 미완료'], ['docs', '보험사 자료실'], ['canp', '시책·CANP']];
 const REQ_CATS = {
   collect: ['생명시험', '생명위촉', '손보위촉', '연수원', 'W스킵', '서류 제출', '행사 참석', '기타'],
   check: ['이행보증 전자동의', '모바일위촉 인증', '비교설명확인서', '서류 미제출', '기타'],
@@ -67,7 +67,7 @@ const MONTHLY = [
 ];
 
 const wsLine = () => (S.me && S.me.staff_line) || '';
-const wsSign = () => `${wsLine() ? wsLine() + '총무' : '총무'} ${S.me.name}`;
+const wsSign = () => isSec() ? `지점비서 ${S.me.name}` : `${wsLine() ? wsLine() + '총무' : '총무'} ${S.me.name}`;
 const audLabel = (a) => a === 'all' ? '전원' : a === 'managers' ? 'SM·관리자' : ((S.teams.find(t => 'team:' + t.id === a) || {}).name || '팀');
 const teamOf = (id) => (S.teams.find(t => t.id === id) || {}).name || '';
 const teamNo = (name) => { const m = String(name || '').match(/(\d+)/); return m ? +m[1] : 99; };
@@ -105,6 +105,7 @@ function viewWs(){
   if (sec === 'notice') return wsNotice();
   if (sec === 'collect' || sec === 'check') return wsReqs(sec);
   if (sec === 'hc') return hubHC();
+  if (sec === 'ack') return hubAck();
   if (sec === 'appt' && window.SEC && SEC.apView){
     S.wsAp = S.wsAp || 'appt';
     $('hub').innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg seg-pill" style="display:inline-flex;margin:0">${[['appt', '위촉'], ['exam', '시험']].map(([k, l]) => `<button data-wap="${k}" class="${S.wsAp === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -162,21 +163,24 @@ async function wsToday(){
 const kakaoText = (title, body) => `**${title}**\n\n${body}\n\n- ${wsSign()}`;
 async function wsNotice(){
   const h = $('hub');
-  const { data } = await sb.from('notices').select('*').eq('kind', 'notice').order('created_at', { ascending: false }).limit(20);
+  const [{ data }, board] = await Promise.all([sb.from('notices').select('*').eq('kind', 'notice').order('created_at', { ascending: false }).limit(20), sb.rpc('ack_board').then(r => r.data || [])]);
   if (!$('hub') || S.wsSec !== 'notice') return;
   const list = data || [];
+  const ackOf = (id) => { const r = board.filter(x => x.type === 'notice' && x.id === id); return r.length ? `확인 ${r.filter(x => x.at).length}/${r.length}` : ''; };
   h.innerHTML = `<div class="ws-cols">
     <div class="card"><div class="card-h"><h2>공지 쓰기</h2><span class="sub">앱 공지 · 폰 알림 · 카톡 복사</span></div>
       <label>자주 쓰는 틀</label><div class="ws-tpl">${NOTICE_TPL.map((t, i) => `<button class="btn small ghost" data-tpl="${i}">${esc(t.k)}</button>`).join('')}</div>
       <label>제목</label><input id="wnTitle" placeholder="예: 총무 연차 공지" />
       <label>내용</label><textarea id="wnBody" rows="10" placeholder="카톡에 쓰던 그대로 적으면 돼요"></textarea>
       <label>보여 줄 사람</label><select id="wnAud"><option value="all">전원</option><option value="managers">SM·관리자만</option>${S.teams.map(t => `<option value="team:${t.id}">${esc(t.name)}만</option>`).join('')}</select>
-      <label class="switch-row" style="margin-top:10px"><span>폰 알림도 보내기</span><input type="checkbox" id="wnPush" checked /><i></i></label>
+      <label class="switch-row" style="margin-top:10px"><span>폰 알림도 보내기 <span class="sub">— 영업조직 전체, 팀 공지면 그 팀</span></span><input type="checkbox" id="wnPush" checked /><i></i></label>
+      <label class="switch-row"><span>확인 받기 <span class="sub">— '확인함'을 눌러야 해요. 안 누른 사람은 그 팀 SM에게 보여요</span></span><input type="checkbox" id="wnAck" checked /><i></i></label>
       <div class="row" style="gap:6px;margin-top:10px"><button class="btn" id="wnSave" style="flex:1">앱에 올리기</button><button class="btn ghost" id="wnKakao" style="flex:1">카톡 문구 복사</button></div>
       <div class="foot">앱에 올리면 지점원 폰에 알림이 가고 내 정보 › 공지·업데이트에 남아요. 카톡방에도 올릴 때는 '카톡 문구 복사'를 눌러 붙여넣으세요.</div></div>
     <div class="card"><div class="card-h"><h2>올린 공지</h2><span class="sub">최근 ${list.length}개</span></div>
-      ${list.map(n => `<div class="exp-item"><div><div class="t1">${esc(n.title)}</div><div class="t2">${esc(String(n.created_at).slice(5, 10).replace('-', '.'))} · ${esc(audLabel(n.audience))}${n.pushed_at ? ' · 알림 보냄' : ''}</div></div>
-        <div class="row" style="gap:4px"><button class="btn small ghost" data-cp="${n.id}">복사</button>${n.author_id === S.me.id || isBranch() ? `<button class="btn small ghost" data-del="${n.id}">지우기</button>` : ''}</div></div>`).join('') || '<div class="empty">아직 공지가 없어요.</div>'}</div></div>`;
+      ${list.map(n => `<div class="exp-item"><div><div class="t1">${esc(n.title)}</div><div class="t2">${esc(String(n.created_at).slice(5, 10).replace('-', '.'))} · ${esc(audLabel(n.audience))}${n.pushed_at ? ' · 알림 보냄' : ''}${n.need_ack && ackOf(n.id) ? ` · <b>${ackOf(n.id)}</b>` : ''}</div></div>
+        <div class="row" style="gap:4px">${n.need_ack && ackOf(n.id) ? `<button class="btn small ghost" data-ackgo="1">확인 현황</button>` : ''}<button class="btn small ghost" data-cp="${n.id}">복사</button>${n.author_id === S.me.id || isBranch() ? `<button class="btn small ghost" data-del="${n.id}">지우기</button>` : ''}</div></div>`).join('') || '<div class="empty">아직 공지가 없어요.</div>'}</div></div>`;
+  h.querySelectorAll('[data-ackgo]').forEach(b => b.onclick = () => { S.ackF = 'all'; if (isSec()) { S.secView = 'ack'; return SEC.view(); } wsGo('ack'); });
   h.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => { const t = NOTICE_TPL[+b.dataset.tpl]; $('wnTitle').value = t.title; $('wnBody').value = t.body(S.me.name); $('wnBody').focus(); });
   h.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => { const n = list.find(x => x.id === b.dataset.cp); copyText(kakaoText(n.title, n.body), '카톡 문구를 복사했어요'); });
   h.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('이 공지를 지울까요?')) return; const { error } = await sb.from('notices').delete().eq('id', b.dataset.del); if (error) return toast('삭제 실패: ' + error.message); toast('지웠어요'); wsNotice(); });
@@ -185,7 +189,7 @@ async function wsNotice(){
     const title = $('wnTitle').value.trim(), body = $('wnBody').value.trim();
     if (!title) return toast('제목을 적어 주세요'); if (piiBlock(title, body)) return; if (/○/.test(title + body) && !confirm('아직 ○ 표시(채울 칸)가 남아 있어요. 그대로 올릴까요?')) return;
     $('wnSave').disabled = true;
-    const { data: n, error } = await sb.from('notices').insert({ kind: 'notice', title, body, audience: $('wnAud').value, author_id: S.me.id }).select().single();
+    const { data: n, error } = await sb.from('notices').insert({ kind: 'notice', title, body, audience: $('wnAud').value, author_id: S.me.id, need_ack: $('wnAck').checked }).select().single();
     if (error){ $('wnSave').disabled = false; return toast('저장 실패: ' + error.message); }
     if ($('wnPush').checked){ const r = await wsCall('push_notice', { notice_id: n.id }); toast(r.error ? '올렸어요 (알림 실패: ' + r.error + ')' : `올리고 ${r.ok || 0}개 폰에 알림을 보냈어요`); }
     else toast('올렸어요');
@@ -327,7 +331,7 @@ async function renderReqToday(){
   const list = (rq || []).filter(q => q.kind === 'collect' || (M[q.id] && M[q.id].status === 'todo'));
   if (!list.length) return (box.innerHTML = '');
   const now = Date.now();
-  box.innerHTML = `<div class="card"><div class="card-h"><h2>총무 요청</h2><span class="sub">${list.length}개</span></div>
+  box.innerHTML = `<div class="card"><div class="card-h"><h2>총무·비서 요청</h2><span class="sub">${list.length}개</span></div>
     ${list.map(q => { const it = M[q.id], late = q.deadline && new Date(q.deadline) < now, applied = it && it.status === 'applied';
       return `<div class="ws-fc ${q.kind === 'check' ? 'chk' : ''}"><div class="row-b"><b>${esc(q.title)}</b><span class="tag ${q.kind === 'check' ? 't-warn' : (applied || (MC[q.id] || []).length) ? 't-ok' : 't-sub'}">${q.kind === 'check' ? '내가 할 일' : isCand(q) ? ((MC[q.id] || []).length ? `후보 ${(MC[q.id] || []).length}명 신청` : '후보 받는 중') : applied ? '신청함' : '신청 받는 중'}</span></div>
         <div class="muted" style="font-size:12px">${esc(q.category)}${q.deadline ? ` · <span style="${late ? 'color:var(--bad);font-weight:700' : ''}">마감 ${esc(kDeadline(q.deadline))}</span>` : ''}${it && it.note ? ' · ' + esc(it.note) : ''}</div>
@@ -422,4 +426,97 @@ async function renderInsDocs(box, admin){
     } else toast('올렸어요');
     re();
   };
+}
+
+/* ---------- 확인 받기 (db/048, 서정원 2026-12-04) ----------
+   공지(확인 받기)·취합·확인 요청·해피콜을 영업조직이 확인했는지. 누가 언제 확인했는지 남음
+   - FC·SM 홈 맨 위 '꼭 확인해 주세요' (접을 수 없음, 다 하면 사라짐)
+   - SM: 우리 팀 › 확인 현황 (자기 팀만) / 총무·비서·지점장: 전체, 다시 알림 */
+const ACK_LAB = { notice: '공지', collect: '취합', check: '확인 요청', hc: '해피콜' };
+const ACK_ORD = { check: 0, hc: 1, collect: 2, notice: 3 };
+const isSales = () => !!(S.me && ['FC', 'ASM', 'SM'].includes(S.me.grade) && !S.me.is_secretary);
+async function renderAckTop(){
+  const box = $('ackTop'); if (!box || !isSales()) return;
+  const [{ data, error }, board] = await Promise.all([
+    sb.rpc('my_acks'),
+    S.me.grade === 'SM' ? sb.rpc('ack_board').then(r => r.data || []) : [],
+  ]);
+  if (error || !$('ackTop')) return;
+  const L = (data || []).filter(x => !x.at).sort((a, b) => ACK_ORD[a.type] - ACK_ORD[b.type] || String(a.deadline || '9').localeCompare(String(b.deadline || '9')));
+  const teamLeft = [...new Set(board.filter(x => !x.at && x.member_id !== S.me.id).map(x => x.member_id))].length;
+  if (!L.length && !teamLeft) return (box.innerHTML = '');
+  // 확인 요청은 화면에 뜬 순간을 '봤어요'로 기록 (완료와는 따로)
+  L.filter(x => x.type === 'check').forEach(x => { if (!S.ackSeen?.[x.id]) { (S.ackSeen = S.ackSeen || {})[x.id] = 1; sb.rpc('staff_req_seen', { p_req: x.id }).then(() => {}); } });
+  const now = Date.now();
+  const row = (x) => { const late = x.deadline && new Date(x.deadline) < now;
+    const btns = x.type === 'notice' ? `<button class="btn small ghost" data-akv="${x.id}">내용 보기</button><button class="btn small" data-akn="${x.id}">확인함</button>`
+      : x.type === 'collect' ? `<button class="btn small ghost" data-akc="${x.id}">신청하러 가기</button><button class="btn small" data-aks="${x.id}">확인함 (신청 안 함)</button>`
+      : x.type === 'check' ? `<button class="btn small ghost" data-akc="${x.id}">안내 보기</button><button class="btn small" data-akd="${x.id}">완료했어요</button>`
+      : `<button class="btn small ghost" data-akh="1">해피콜 보기</button><button class="btn small" data-akhs="${esc(x.id.slice(3))}">확인함</button>`;
+    return `<div class="ack-row ${x.type === 'check' ? 'must' : ''}"><div class="ack-t"><span class="tag ${x.type === 'check' ? 't-bad' : x.type === 'hc' ? 't-warn' : 't-sub'}">${ACK_LAB[x.type]}</span> <b>${esc(x.title)}</b>
+      <div class="sub">${x.deadline ? `<span style="${late ? 'color:var(--bad);font-weight:700' : ''}">마감 ${esc(kDeadline(x.deadline))}${late ? ' · 지남' : ''}</span>` : esc(String(x.created_at || '').slice(5, 10).replace('-', '.') + ' 올림')}${x.type === 'check' ? ' · 끝낼 때까지 여기 남아요' : ''}</div></div>
+      <div class="ack-b">${btns}</div></div>`; };
+  box.innerHTML = `<div class="card ack-top" data-nofold><div class="card-h"><h2>꼭 확인해 주세요</h2><span class="sub">${L.length ? L.length + '건' : '내 것은 다 했어요'}</span></div>
+    ${L.map(row).join('')}
+    ${teamLeft ? `<div class="ack-row"><div class="ack-t"><span class="tag t-warn">우리 팀</span> <b>아직 확인 안 한 팀원 ${teamLeft}명</b><div class="sub">누가 무엇을 안 했는지 볼 수 있어요</div></div><div class="ack-b"><button class="btn small ghost" data-akteam="1">확인 현황</button></div></div>` : ''}</div>`;
+  const re = () => renderAckTop();
+  box.querySelectorAll('[data-akn]').forEach(b => b.onclick = async () => { b.disabled = true; const { error } = await sb.rpc('notice_ack', { p_id: b.dataset.akn }); if (error) { b.disabled = false; return toast(error.message); } toast('확인했어요'); re(); });
+  box.querySelectorAll('[data-akv]').forEach(b => b.onclick = async () => { const { data: n } = await sb.from('notices').select('*').eq('id', b.dataset.akv).maybeSingle(); if (n) showNotice(n); });
+  box.querySelectorAll('[data-aks]').forEach(b => b.onclick = async () => { b.disabled = true; const { error } = await sb.rpc('staff_req_seen', { p_req: b.dataset.aks }); if (error) { b.disabled = false; return toast(error.message); } toast('확인했어요'); re(); renderReqToday(); });
+  box.querySelectorAll('[data-akd]').forEach(b => b.onclick = async () => { if (!confirm('정말 끝냈나요? 총무·비서님께 완료로 보여요')) return; const { error } = await sb.rpc('staff_req_done', { p_req: b.dataset.akd, p_member: S.me.id, p_done: true }); if (error) return toast(error.message); toast('완료로 표시했어요'); re(); renderReqToday(); });
+  box.querySelectorAll('[data-akc]').forEach(b => b.onclick = () => { const go = () => { const el = $('reqToday'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    if ($('reqToday')) return go(); S.tab = 'home'; S.homeView = 'today'; renderShell(); setTimeout(go, 900); });
+  box.querySelectorAll('[data-akh]').forEach(b => b.onclick = () => { S.tab = 'work'; S.workView = 'hc'; renderShell(); });
+  box.querySelectorAll('[data-akhs]').forEach(b => b.onclick = async () => { b.disabled = true; const { error } = await sb.rpc('happycall_seen', { p_insurer: b.dataset.akhs }); if (error) { b.disabled = false; return toast(error.message); } toast('확인했어요. 고객 안내가 끝나면 완료했어요를 눌러 주세요'); re(); });
+  box.querySelectorAll('[data-akteam]').forEach(b => b.onclick = () => { S.tab = 'team'; S.hubSec = 'ack'; renderShell(); scrollTo(0, 0); });
+}
+// 공지 팝업의 '확인함' (확인 받는 공지, 영업조직만)
+async function noticeAckBtn(n){
+  const b = $('ntOk'); if (!b || !n.need_ack || n.kind !== 'notice' || !isSales()) return;
+  const { data } = await sb.from('notice_acks').select('acked_at').eq('notice_id', n.id).eq('member_id', S.me.id).maybeSingle();
+  if (!$('ntOk')) return;
+  if (data) { b.insertAdjacentHTML('beforebegin', `<div class="sub" style="text-align:center;margin-top:10px">${esc(fbTime(data.acked_at))}에 확인했어요</div>`); return; }
+  b.textContent = '확인함';
+  b.onclick = async () => { b.disabled = true; const { error } = await sb.rpc('notice_ack', { p_id: n.id }); if (error) { b.disabled = false; return toast(error.message); } $('ntModal')?.remove(); toast('확인했어요'); renderAckTop(); };
+}
+
+// 확인 현황판: 우리 팀(SM) · 총무·비서·지점장(전체)
+async function hubAck(){
+  const h = $('hub'); if (!h) return;
+  h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
+  const staff = canStaff() || isSec();
+  const [{ data, error }, ppl] = await Promise.all([
+    sb.rpc('ack_board', { p_team: staff && S.ackTeam ? S.ackTeam : null }),
+    (staff ? wsPeople() : loadPeople()).catch(() => []),
+  ]);
+  if (!$('hub')) return;
+  if (error) return (h.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+  const P = Object.fromEntries((ppl || []).map(p => [p.id, p])); P[S.me.id] = P[S.me.id] || S.me;
+  const G = {}; (data || []).forEach(x => { const k = x.type + '|' + x.id; (G[k] = G[k] || { ...x, rows: [] }).rows.push(x); });
+  const items = Object.values(G).sort((a, b) => ACK_ORD[a.type] - ACK_ORD[b.type] || String(b.created_at).localeCompare(String(a.created_at)));
+  S.ackF = S.ackF || 'left';
+  const leftItems = items.filter(g => g.rows.some(r => !r.at));
+  const show = S.ackF === 'left' ? leftItems : items;
+  const nm = (id) => (P[id] || {}).name || '?';
+  const tm = (id) => teamOf((P[id] || {}).team_id) || '팀 없음';
+  h.innerHTML = `<div class="card"><div class="card-h"><h2>확인 현황</h2><span class="sub">${staff ? '영업조직 전체' : '우리 팀'}</span></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><div class="seg seg-pill" style="margin:0">${[['left', `안 한 사람 있는 것 ${leftItems.length}`], ['all', `전체 ${items.length}`]].map(([k, l]) => `<button data-af="${k}" class="${S.ackF === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${staff ? `<select id="ackTeam" style="max-width:160px"><option value="">전체 팀</option>${S.teams.map(t => `<option value="${t.id}" ${S.ackTeam === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}</div>
+      <div class="foot">공지(확인 받기) 2주 · 마감 전 취합 · 미완료 확인 요청 · 미완료 해피콜이에요. ${staff ? "확인 안 한 사람과 그 팀 SM에게는 매일 아침 9시 10분에 다시 알림이 가요." : "팀원에게는 매일 아침 9시 10분에 다시 알림이 가요."}</div></div>
+    ${show.map(g => { const left = g.rows.filter(r => !r.at), done = g.rows.filter(r => r.at);
+      const byT = {}; left.forEach(r => (byT[tm(r.member_id)] = byT[tm(r.member_id)] || []).push(nm(r.member_id)));
+      return `<div class="card ack-g"><div class="row-b"><div><span class="tag ${g.type === 'check' ? 't-bad' : g.type === 'hc' ? 't-warn' : 't-sub'}">${ACK_LAB[g.type]}</span> <b>${esc(g.title)}</b>
+          <div class="sub">${g.deadline ? '마감 ' + esc(kDeadline(g.deadline)) : esc(String(g.created_at || '').slice(5, 10).replace('-', '.') + ' 올림')}</div></div>
+          <span class="tag ${left.length ? 't-warn' : 't-ok'}">${g.type === 'check' ? '완료' : '확인'} ${done.length}/${g.rows.length}</span></div>
+        <div class="ack-bar"><i style="width:${Math.round(done.length / Math.max(1, g.rows.length) * 100)}%"></i></div>
+        ${left.length ? `<div class="ack-left">${Object.keys(byT).sort((a, b) => teamNo(a) - teamNo(b)).map(t => `<div><span class="sub">${esc(t)}</span> ${byT[t].map(n => `<span class="ack-nm">${esc(n)}</span>`).join('')}</div>`).join('')}</div>` : '<div class="sub" style="margin-top:6px">모두 확인했어요</div>'}
+        ${done.length ? `<details style="margin-top:6px"><summary class="sub">${g.type === 'check' ? '완료한' : '확인한'} 사람 ${done.length}명 · 언제</summary><div class="ack-done">${done.sort((a, b) => String(a.at).localeCompare(String(b.at))).map(r => `<span>${esc(nm(r.member_id))} <em>${esc(fbTime(r.at))}</em></span>`).join('')}</div></details>` : ''}
+        ${left.length ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn small ghost" data-acp="${esc(g.type + '|' + g.id)}">안 한 사람 카톡 복사</button>${staff ? `<button class="btn small" data-acr="${esc(g.type + '|' + g.id)}">안 한 사람에게 다시 알림</button>` : ''}</div>` : ''}</div>`; }).join('') || '<div class="card"><div class="empty">확인할 것이 없어요.</div></div>'}`;
+  h.querySelectorAll('[data-af]').forEach(b => b.onclick = () => { S.ackF = b.dataset.af; hubAck(); });
+  if ($('ackTeam')) $('ackTeam').onchange = () => { S.ackTeam = $('ackTeam').value || null; hubAck(); };
+  h.querySelectorAll('[data-acp]').forEach(b => b.onclick = () => { const g = G[b.dataset.acp]; const left = g.rows.filter(r => !r.at);
+    copyText(`**${g.title}**\n아직 ${g.type === 'check' ? '완료' : '확인'} 안 한 분\n\n${left.map(r => `${tm(r.member_id)}/${nm(r.member_id)}`).sort().join('\n')}\n\n파워지점 앱 홈 맨 위 '꼭 확인해 주세요'에서 눌러 주세요.`, '명단을 복사했어요'); });
+  h.querySelectorAll('[data-acr]').forEach(b => b.onclick = async () => { const g = G[b.dataset.acr]; if (!confirm(`'${g.title}' 아직 안 한 사람에게 다시 알림을 보낼까요?`)) return;
+    const a = g.type === 'notice' ? await wsCall('push_notice', { notice_id: g.id, remind: true }) : g.type === 'hc' ? await wsCall('push_happycall', { insurer: g.id.slice(3) }) : await wsCall('push_staff_req', { request_id: g.id, remind: true });
+    toast(a.error ? '알림 실패: ' + a.error : `폰 ${a.ok || 0}개에 보냈어요`); });
 }

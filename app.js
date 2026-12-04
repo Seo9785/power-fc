@@ -543,7 +543,9 @@ async function viewHome(){
     const sw = $('expSw'); if (sw) sw.onchange = () => { S.withExp = sw.checked; SAL.useExpected(S.withExp); viewHome(); };
   };
   const sbar = await subjBar(viewHome);
-  const top0 = top; const topF = () => sbar + top0();
+  const own = !S.subj || S.subj.id === S.me.id;
+  const top0 = top; const topF = () => sbar + (own ? '<div id="ackTop"></div>' : '') + top0();
+  if (own) setTimeout(() => renderAckTop().catch(() => {}), 0);   // 꼭 확인해 주세요 (db/048)
   if (S.homeView === 'pay'){ $('view').innerHTML = topF() + '<div id="payView"></div>'; bindTop(); return viewSalary(); }
   if (S.homeView === 'cust'){ $('view').innerHTML = topF() + '<div id="leadView"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; bindTop(); return viewLeads(); }
   if (S.homeView === 'today'){ $('view').innerHTML = topF() + '<div id="todayView"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; bindTop(); return viewToday(); }
@@ -3747,6 +3749,7 @@ function showNotice(n){
   document.body.appendChild(d);
   const close = () => { if (n.kind === 'patch') lsSet(SEEN_KEY, n.id); d.remove(); };
   $('ntOk').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
+  noticeAckBtn(n).catch(() => {});
 }
 async function noticeBoot(openId){
   if (openId){ const { data } = await sb.from('notices').select('*').eq('id', openId).maybeSingle(); if (data) return showNotice(data); }
@@ -3768,6 +3771,7 @@ async function renderNoticeCard(){
       <label>보여 줄 사람</label><select id="ntAud"><option value="all">전원</option><option value="managers">SM·관리자만</option>${S.teams.map(t => `<option value="team:${t.id}">${esc(t.name)}만</option>`).join('')}</select>
       <label>링크 (선택)</label><input id="ntLink" placeholder="https://" />
       <label class="switch-row" style="margin-top:10px"><span>폰 알림도 보내기</span><input type="checkbox" id="ntPush" checked /><i></i></label>
+      <label class="switch-row"><span>확인 받기 <span class="sub">— 공지만. 안 누른 사람은 그 팀 SM에게 보여요</span></span><input type="checkbox" id="ntAck" checked /><i></i></label>
       <button class="btn block" id="ntSave" style="margin-top:10px">올리기</button></details>` : ''}</div>`;
   box.querySelectorAll('[data-nt]').forEach(el => el.onclick = (e) => { if (e.target.closest('[data-ntdel]')) return; const n = list.find(x => x.id === el.dataset.nt); if (n) showNotice(n); });
   if (!bm) return;
@@ -3776,7 +3780,7 @@ async function renderNoticeCard(){
     const title = $('ntTitle').value.trim(), body = $('ntBody').value.trim(), link = $('ntLink').value.trim();
     if (!title) return toast('제목을 적어 주세요'); if (link && !/^https?:\/\//.test(link)) return toast('링크는 https:// 로 시작해야 해요');
     const kind = $('ntKind').value;
-    const { data: n, error } = await sb.from('notices').insert({ kind, version: kind === 'patch' ? APP_VER : null, title, body, link: link || null, audience: $('ntAud').value, author_id: S.me.id }).select().single();
+    const { data: n, error } = await sb.from('notices').insert({ kind, version: kind === 'patch' ? APP_VER : null, title, body, link: link || null, audience: $('ntAud').value, author_id: S.me.id, need_ack: kind === 'notice' && $('ntAck').checked }).select().single();
     if (error) return toast('저장 실패: ' + error.message);
     if ($('ntPush').checked){
       const { data: ss } = await sb.auth.getSession();
@@ -3917,12 +3921,12 @@ async function hubHC(){
    지점장: 지점 현황 · 팀별 리딩 · 실효·미납 · 유지율 · 시책·CANP (인사는 운영자만)
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
-  if (isSec()) return [['status', '지점 현황'], ['lapse', '실효·미납'], ['hc', '해피콜'], ['ret', '유지율']];
+  if (isSec()) return [['status', '지점 현황'], ['ack', '확인 현황'], ['lapse', '실효·미납'], ['hc', '해피콜'], ['ret', '유지율']];
   if (isChongmu()) return [['status', '지점 현황'], ['lapse', '실효·미납'], ['ret', '유지율']];   // 총무: 영업조직 현황 보기
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['canp', '시책·CANP']];   // 총무
-  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
+  if (isBranch()) return [['status', '지점 현황'], ['ack', '확인 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사'], ['feedback', '의견'], ['ws', '총무 화면']] : [])];
-  return [['lead', '리딩'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['ack', '확인 현황'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
@@ -3938,6 +3942,7 @@ async function viewHub(){
   if (sec === 'canp') return viewCanp();
   if (sec === 'lapse') return hubLapse();
   if (sec === 'hc') return hubHC();
+  if (sec === 'ack') return hubAck();
   if (sec === 'ret') return hubRet();
   if (sec === 'funnel') return hubFunnel();
   if (sec === 'recruit') return hubRecruit();
@@ -4537,7 +4542,7 @@ function screenLabel(){
   if (t === 'home') return '홈 › ' + (HV_L[S.homeView || 'today'] || '오늘');
   if (t === 'work') return '계약관리 › ' + (WV_L[S.workView || 'todo'] || '');
   if (t === 'team' || t === 'branch'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return (t === 'team' ? '우리 팀' : '지점 관리') + (sec ? ' › ' + sec : ''); }
-  if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', req: '요청함', card: '카드납', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판' }[S.secView || 'cal'] || '');
+  if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', req: '요청함', card: '카드납', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판', notice: '공지', collect: '취합', check: '확인 요청', ack: '확인 현황' }[S.secView || 'cal'] || '');
   if (t === 'ws') return '총무 업무 › ' + ((WS_SECS.find(([k]) => k === S.wsSec) || [])[1] || '오늘');
   if (t === 'office'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return '지점 현황' + (sec ? ' › ' + sec : ''); }
   return ({ tools: '도구', rank: '랭킹', more: '내 정보', canp: '총무', sperf: '실적' })[t] || t;
