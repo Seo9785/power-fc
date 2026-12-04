@@ -128,6 +128,7 @@ async function route(){
 /* ---------------- 로그인 · 가입 ---------------- */
 function renderLogin(mode = 'login'){
   $('tabbar').classList.add('hidden');
+  if (S.leftMsg){ const m = S.leftMsg; S.leftMsg = null; setTimeout(() => { if ($('err')) $('err').textContent = m; }, 0); }
   const teamOpts = S.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   $('app').innerHTML = `
     <header class="top"><div class="brand">POWER BRANCH</div><h1>파워지점</h1><div class="who">에즈금융서비스 파워지점 전용</div></header>
@@ -166,7 +167,7 @@ async function doLogin(){
   $('go').disabled = true;
   const { error } = await sb.auth.signInWithPassword({ email: empToEmail(emp), password: pw });
   $('go').disabled = false;
-  if (error) $('err').textContent = '사원번호 또는 비밀번호가 맞지 않아요.';
+  if (error) $('err').textContent = /banned/i.test(error.message) ? '퇴사 처리된 계정이라 앱을 쓸 수 없어요. 지점에 문의해 주세요.' : '사원번호 또는 비밀번호가 맞지 않아요.';
 }
 async function doSignup(){
   const nm = $('nm').value.trim(), emp = $('emp').value.trim(), mz = ($('mz')?.value || '').replace(/\s/g, ''), rg = $('rg').value, noTeam = rg === 'BM' || rg === '스태프' || rg === '비서', team = noTeam ? null : $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
@@ -210,6 +211,7 @@ function renderPending(){
   $('tabbar').classList.add('hidden');
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   const rejected = !!S.me.left_at;
+  if (rejected){ S.leftMsg = '퇴사 또는 반려된 계정이라 앱을 쓸 수 없어요. 소속 SM이나 지점에 문의해 주세요.'; return sb.auth.signOut({ scope: 'local' }).catch(() => renderLogin()); }   // 퇴사·반려: 안내만 보여 주고 이 폰에서 로그아웃 (db/049, 서버는 로그인 자체를 막음)
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${rejected ? '사용할 수 없는 계정' : '승인 대기 중'}</h1><div class="who">${esc(S.me.name)}${team ? ' · ' + esc(team) : ''}</div></header>
     <div class="card">${rejected ? '<div class="muted">퇴사 또는 반려된 계정이에요. 소속 SM이나 지점에 문의하세요.</div>'
       : `<div>가입 신청이 접수됐어요. <b>${(S.me.requested_grade || 'FC') === 'FC' ? esc(team) + ' SM' : '운영자(서정원)'}</b>이 승인하면 바로 쓸 수 있어요.</div><div class="muted" style="margin-top:8px">승인되면 이 화면을 새로고침하세요.</div>
