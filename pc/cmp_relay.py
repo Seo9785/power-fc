@@ -3,6 +3,7 @@
 
   python cmp_relay.py            : 계속 돌기 — 평일 낮엔 2시간마다 미완료 목록을 앱에 올리고, 앱에서 FC가 누른 전송 요청을 한 건씩 처리
   python cmp_relay.py 목록        : 미완료 목록만 지금 한 번 올리기
+  python cmp_relay.py 읽기만      : 에즈 계약목록만 읽고 숫자만 보여 줌 (앱에 안 올림, 보내지 않음 — db/042 적용 전 시험용)
   python cmp_relay.py 살펴보기    : 에즈 확인서 전송 창의 칸 이름만 out/cmp_probe.json 에 적기 (고객 정보 없음, 아무것도 안 누름)
   python cmp_relay.py 연습 <증권번호> : 그 계약으로 전송 창을 채우기까지만 (연락처는 010-0000-0000, [확인서 전송] 안 누름)
   python cmp_relay.py --selftest : 잠그기/풀기·요청 검사만 (서버·에즈 접속 없음)
@@ -67,8 +68,7 @@ def with_ez(fn, wait_s=600):
         az.unlock()
 
 
-def push_list(P, tok):
-    """에즈 미완료 목록 → 앱(cmp_todo_upload). 계약목록을 다 못 읽었으면 '확인 끝' 처리는 하지 않음"""
+def read_raw():
     def work(ctx):
         p = ctx.new_page()
         try:
@@ -77,8 +77,35 @@ def push_list(P, tok):
             return head, rows, smart
         finally:
             p.close()
-    head, rows, smart = with_ez(work)
-    todo, st = E.build_todo(head, rows, smart, os.environ.get("AZ_BRANCH", "파워지점"))
+    return with_ez(work)
+
+
+def build(head, rows, smart):
+    return E.build_todo(head, rows, smart, os.environ.get("AZ_BRANCH", "파워지점"))
+
+
+def cmd_read_only():
+    """앱에 아무것도 안 올리고, 에즈에서 읽히는지만 확인. 고객 이름·번호는 화면에 안 띄움"""
+    head, rows, smart = read_raw()
+    say(f"계약목록 {len(rows)}줄 읽음. 머리글: {' | '.join(map(str, head))[:300]}")
+    try:
+        todo, st = build(head, rows, smart)
+    except Exception as e:
+        say(f"※ 목록을 정리하지 못했어요: {e} — 총무 아이디 화면에 '비교설명' 열이 없을 수 있어요. 이 결과를 알려 주세요.")
+        return
+    say("통계: " + ", ".join(f"{k} {v}" for k, v in st.items()))
+    say(f"미작성(앱에 뜰 건) {len(todo)}건 · 간편확인서 관리에서 이미 보낸 증권 {len(smart)}개")
+    by = {}
+    for t in todo:
+        by[t.get("fc_name") or "?"] = by.get(t.get("fc_name") or "?", 0) + 1
+    for k, v in sorted(by.items(), key=lambda x: -x[1]):
+        say(f"   {k}: {v}건")
+
+
+def push_list(P, tok):
+    """에즈 미완료 목록 → 앱(cmp_todo_upload). 계약목록을 다 못 읽었으면 '확인 끝' 처리는 하지 않음"""
+    head, rows, smart = read_raw()
+    todo, st = build(head, rows, smart)
     full = st["모름"] == 0 and len(rows) > 0
     res = P.http("POST", "/rest/v1/rpc/cmp_todo_upload", {"p_rows": todo, "p_full": full}, tok) or {}
     say(f"비교확인서 미완료 {len(todo)}건 올림 (새로 {res.get('new', 0)} · 계속 {res.get('kept', 0)} · 확인 끝 {res.get('cleared', 0)}) "
@@ -229,6 +256,8 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if "--selftest" in a:
         selftest()
+    elif a[:1] == ["읽기만"]:
+        cmd_read_only()
     elif a[:1] == ["목록"]:
         cmd_list()
     elif a[:1] == ["살펴보기"]:
