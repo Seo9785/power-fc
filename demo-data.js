@@ -25,6 +25,7 @@
   else if (MODE_OPS){ Object.assign(me, { name: '이총무', grade: '스태프', can_sync: true, staff_line: '생명', team_id: null, rookie: false }); mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) }, { id: 'demo-sm2', name: '조성재', grade: 'SM', team_id: T2, active: true, created_at: day(-900) }); }
   else if (!MODE_SM) mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) });
 
+  mates.forEach((m, i) => { if (m.name !== '이바다') m.phone = '0100000' + String(1000 + i * 111).slice(-4); });   // 가짜 번호 (전화 버튼 체험용)
   // ---- 계약 만들기
   const LIFE = [['라이나생명', '(무)라이나 치아보험', 300], ['동양생명', '(무)수호천사 간병인보험', 900], ['한화생명', '(무)한화 시그니처 종신보험', 1200], ['삼성생명', '(무)삼성 치매간병보험', 800], ['ABL생명', '(무)ABL 건강보험', 700]];
   const DMG = [['메리츠화재', '(무) 메리츠 실손의료비보험2107'], ['현대해상', '무배당 굿앤굿 어린이보험'], ['DB손해보험', '무배당 참좋은 운전자보험'], ['KB손해보험', 'KB 5.10.10 건강보험'], ['삼성화재', '무배당 삼성화재 가정종합보험']];

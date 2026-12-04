@@ -4,7 +4,7 @@
    · 동의서 서명은 이 폰 메모리에만 있다가 PDF에 들어가면 바로 지움 (청구서 서명과 같은 방식)
    · 알림은 비서가 버튼을 눌러야만 나감 (앱이 혼자 보내지 않음), 보낸 기록은 sec_sends */
 window.SEC = (function(){
-  const DEMO = () => /[?&]demo=/.test(location.search);
+  const DEMO = () => !!window.PF_DEMO || /[?&]demo=/.test(location.search);
   const today = () => iso(new Date());
   const md = (d) => d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '';
   const dowK = ['일', '월', '화', '수', '목', '금', '토'];
@@ -908,7 +908,18 @@ window.SEC = (function(){
     if (S.secView !== 'req' || !$('secMain')) return;
     if (error){ box.innerHTML = `<div class="card warn">요청함(DB 043)이 아직 서버에 없어요. (${esc(error.message)})</div>`; return; }
     await SECF.demoSeed();
-    const FM = await SECF.byRequest((R || []).filter(r => r.status !== 'cancel').map(r => r.id).slice(0, 300));   // 첨부 (053)
+    const [FM, { data: PH }] = await Promise.all([SECF.byRequest((R || []).filter(r => r.status !== 'cancel').map(r => r.id).slice(0, 300)),   // 첨부 (053)
+      sb.from('profiles').select('id,phone,asm_id').eq('active', true)]);   // 가입·내 정보의 휴대폰 번호 (급할 때 전화)
+    const phoneOf = (id) => String((PH || []).find(x => x.id === id)?.phone || '').replace(/[^\d+]/g, '');
+    // 요청한 FC의 영업조직: 본인 · 팀 SM · 담당 ASM (서정원 2026-12-05 "보완이면 해당 영업조직에 알림, 폰에선 전화")
+    const orgOf = (r) => { const fc = P.find(p => p.id === r.member_id) || { id: r.member_id, name: personName(r.member_id), grade: 'FC' }, out = [{ id: fc.id, name: fc.name, role: fc.grade || 'FC', self: true }];
+      const asmId = (PH || []).find(x => x.id === fc.id)?.asm_id; const asm = asmId && asmId !== fc.id ? P.find(p => p.id === asmId) : null; if (asm) out.push({ id: asm.id, name: asm.name, role: 'ASM' });
+      const sm = fc.grade !== 'SM' && fc.team_id ? smOf(fc.team_id) : null; if (sm && sm.id !== fc.id) out.push({ id: sm.id, name: sm.name, role: 'SM' });
+      return out; };
+    const onPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const callRow = (r) => { const L2 = orgOf(r).map(o => ({ ...o, ph: phoneOf(o.id) }));
+      return `<div class="rq-call"><span class="sub">급하면 전화</span>${L2.map(o => o.ph ? (onPhone ? `<a class="btn small ghost" href="tel:${esc(o.ph)}">${esc(o.name)} ${esc(o.role)} 전화</a>` : `<span class="rq-ph">${esc(o.name)} ${esc(o.role)} <b>${esc(fmtPhone(o.ph))}</b></span>`)
+        : `<span class="rq-ph none">${esc(o.name)} ${esc(o.role)} 번호 없음</span>`).join('')}</div>`; };
     const hasP = new Set((has.data || []).map(x => typeof x === 'string' ? x : x.sec_request_pii_has || x)), hasPii = (r) => hasP.has(r.id);
     const f = S.rqF = S.rqF || 'open';
     const L = (R || []).filter(r => f === 'open' ? ['new', 'doing', 'hold'].includes(r.status) : r.status === f);
@@ -932,7 +943,7 @@ window.SEC = (function(){
                 ${hasCred(r) ? `<div class="t2">아이디·비번 <span data-rcv="${r.id}">••••••</span> <button class="btn small ghost" data-rcg="${credOf(r).id}" data-rid="${r.id}">보기</button></div>`
                   : `<div class="t2">FC가 내 정보에 ${esc(r.insurer)} 로그인을 넣어야 여기에 떠요. <button class="btn small ghost" data-rcask="${r.id}">등록 요청 알림</button></div>`}
                 ${o ? `<div class="t2">인증번호 <span data-ov="r-${o.id}">••••••</span> · ${ago(o.created_at)} <button class="btn small" data-og="${o.id}" data-ot="r-${o.id}">번호 보기</button></div>` : ''}`; })() : ''}
-            <div data-rqf="${r.id}"></div><div data-rp="${r.id}"></div>
+            <div data-rqf="${r.id}"></div>${['new', 'doing', 'hold'].includes(r.status) ? callRow(r) : ''}<div data-rp="${r.id}"></div>
             <div class="sec-btns">${['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small ghost" data-rsf="${r.id}">결과 파일 보내기</button>` : ''}${hasP.has(r.id) ? `<button class="btn small ghost" data-rpi="${r.id}">고객 정보 보기</button>` : ''}${r.insurer && insUrl(r.insurer) ? `<a class="btn small" href="${esc(insUrl(r.insurer))}" target="_blank" rel="noopener">${esc(r.insurer)} 전산 열기</a>` : ''}${r.insurer && hasCred(r) ? `<button class="btn small ghost" data-rcid="${credOf(r).id}">아이디 복사</button>` : ''}${r.insurer ? `<button class="btn small ghost" data-rcr="${r.id}">로그인 관리</button>` : ''}<button class="btn small ghost" data-rql="${r.id}">기록</button>${r.insurer && ['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small${asking(r) || otpOf(r) ? ' ghost' : ''}" data-rotp="${r.id}">${r.otp_asked_at ? '인증번호 다시 요청' : '인증번호 요청'}</button>` : ''}
               ${['new', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="doing" data-id="${r.id}">진행 중으로</button>` : ''}${['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="done" data-id="${r.id}">완료</button><button class="btn small ghost" data-rs="hold" data-id="${r.id}">보완 요청</button>` : ''}</div><div data-rqlog="${r.id}"></div></div></div>`; }).join('') || '<div class="empty">없어요.</div>'}
         <button class="btn small ghost" id="rqMore" style="margin-top:8px">${S.rqDays > 60 ? `지금 ${S.rqDays}일치 · ` : ''}이전 기록 더 보기</button>
@@ -978,11 +989,21 @@ window.SEC = (function(){
       el.querySelector('[data-cp]').onclick = () => copyText(txt); el.querySelector('[data-hide]').onclick = () => { el.innerHTML = ''; }; setTimeout(() => { el.innerHTML = ''; }, 120000); });
     box.querySelectorAll('[data-rcr]').forEach(b => b.onclick = () => { const r = (R || []).find(x => x.id === b.dataset.rcr); S.crM = r.member_id; $('crM').value = r.member_id; credBox($('crBox'), { member: r.member_id, bare: true, add: true }); $('crBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     box.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { const r = (R || []).find(x => x.id === b.dataset.id), st = b.dataset.rs, el = box.querySelector(`[data-rp="${r.id}"]`);
-      el.innerHTML = `<label>FC에게 한마디 (선택)</label><input id="rr-${r.id}" maxlength="500" value="${esc(r.reply || (st === 'done' ? '처리했어요' : st === 'hold' ? '보완해 주세요: ' : ''))}" /><button class="btn small" id="rg-${r.id}">${RQ_TO[st]} 바꾸고 알림</button>`;
+      const org = st === 'hold' ? orgOf(r) : [];
+      el.innerHTML = `<label>${st === 'hold' ? '무엇을 보완해야 하나요' : 'FC에게 한마디 (선택)'}</label><input id="rr-${r.id}" maxlength="500" value="${esc(st === 'hold' ? (r.status === 'hold' && r.reply ? r.reply : '보완해 주세요: ') : r.reply || (st === 'done' ? '처리했어요' : ''))}" />
+        ${st === 'hold' ? `<div class="rq-to"><span class="sub">알림 받을 사람</span>${org.map(o => `<label class="rq-chk"><input type="checkbox" data-hto="${o.id}" checked /> ${esc(o.name)} <span class="sub">${esc(o.self ? '요청한 ' + o.role : o.role)}</span></label>`).join('')}</div>` : ''}
+        <button class="btn small" id="rg-${r.id}">${RQ_TO[st]} 바꾸고 알림</button>`;
       $('rg-' + r.id).onclick = async () => { const reply = $('rr-' + r.id).value.trim() || null;
+        const to = st === 'hold' ? [...el.querySelectorAll('[data-hto]')].filter(x => x.checked).map(x => x.dataset.hto) : [r.member_id];
+        if (st === 'hold' && !to.length) return toast('알림 받을 사람을 골라 주세요');
         const { error } = await sb.from('sec_requests').update({ status: st, reply, handled_by: S.me.id }).eq('id', r.id); if (error) return toast(error.message);
-        await push({ key: `rq:${r.id}:${st}`, kind: 'req', msgs: [{ ids: [r.member_id], title: `${kindL(r.kind)} ${RQ_ST[st][0]} · ${r.customer || ''}`.trim(), body: reply || `요청하신 ${kindL(r.kind)} 건이 ${RQ_ST[st][0]} 상태예요.`, url: '?tab=tools' }] });
-        toast(`${RQ_TO[st]} 바꿨어요`); drawReq(); }; });
+        const fcName = personName(r.member_id) || 'FC', head = `${kindL(r.kind)} ${RQ_ST[st][0]} · ${r.customer || ''}`.trim();
+        const msgs = [];
+        if (to.includes(r.member_id)) msgs.push({ ids: [r.member_id], title: head, body: reply || `요청하신 ${kindL(r.kind)} 건이 ${RQ_ST[st][0]} 상태예요.`, url: '?tab=tools' });
+        const lead = to.filter(id => id !== r.member_id);   // 팀 SM·ASM: 팀원 건이라고 따로
+        if (lead.length) msgs.push({ ids: lead, title: `팀원 ${kindL(r.kind)} 보완 · ${fcName}`, body: `${fcName} 님 ${r.customer || ''} ${kindL(r.kind)} 건 보완이 필요해요.${reply ? '\n' + reply : ''}\n급하면 ${fcName} 님께 한 번 챙겨 주세요.`, url: '?tab=team' });
+        const x = msgs.length ? await push({ key: `rq:${r.id}:${st}:${Date.now()}`, kind: 'req', msgs }) : {};
+        toast(x.error ? `${RQ_TO[st]} 바꿨는데 알림은 못 보냈어요: ${x.error}` : st === 'hold' ? `보완 요청 · ${to.length}명에게 알림` : `${RQ_TO[st]} 바꿨어요`); drawReq(); }; });
     $('crM').onchange = () => { S.crM = $('crM').value; if (S.crM) credBox($('crBox'), { member: S.crM, bare: true, add: true }); else $('crBox').innerHTML = ''; };
     if (S.crM) credBox($('crBox'), { member: S.crM, bare: true, add: true });
     sb.rpc('cred_list', { p_member: null }).then(({ data }) => { const el = $('crOld'); if (!el) return;
@@ -990,7 +1011,7 @@ window.SEC = (function(){
       el.innerHTML = old.map(x => `<div class="exp-item"><div><div class="t1">${esc(personName(x.member_id) || '-')} <span class="sub">${esc(x.insurer)}</span></div><div class="t2">바꾼 날 ${x.pw_changed_at ? md(x.pw_changed_at) : '모름'}</div></div><button class="btn small ghost" data-om="${x.member_id}">열기</button></div>`).join('') || '<div class="empty">없어요.</div>';
       el.querySelectorAll('[data-om]').forEach(b => b.onclick = () => { S.crM = b.dataset.om; $('crM').value = S.crM; credBox($('crBox'), { member: S.crM, bare: true, add: true }); }); });
     const waiting = (R || []).some(asking);   // 인증번호 기다리는 중이면 10초마다, 아니면 30초마다
-    clearTimeout(S.rqT); S.rqT = setTimeout(() => { if (S.tab === 'sec' && S.secView === 'req' && !box.querySelector('input:focus,[data-cf] input,.sf-drop') && !document.querySelector('.sf-ov')) drawReq(); }, waiting ? 10000 : 30000);
+    clearTimeout(S.rqT); S.rqT = setTimeout(() => { if (S.tab === 'sec' && S.secView === 'req' && !box.querySelector('input:focus,[data-cf] input,.sf-drop,[id^="rr-"]') && !document.querySelector('.sf-ov')) drawReq(); }, waiting ? 10000 : 30000);
   }
 
   return { view, apView, consentOpen, reqBox, credBox };
