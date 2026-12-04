@@ -457,9 +457,11 @@ async function renderAckTop(){
       <div class="sub">${x.deadline ? `<span style="${late ? 'color:var(--bad);font-weight:700' : ''}">마감 ${esc(kDeadline(x.deadline))}${late ? ' · 지남' : ''}</span>` : esc(String(x.created_at || '').slice(5, 10).replace('-', '.') + ' 올림')}${x.type === 'check' ? ' · 끝낼 때까지 여기 남아요' : ''} · 확인 전까지 평일 9~19시 10분마다 알림</div></div>
       <div class="ack-b">${btns}</div></div>`; };
   box.innerHTML = `<div class="card ack-top" data-nofold><div class="card-h"><h2>꼭 확인해 주세요</h2><span class="sub">${L.length ? L.length + '건' : '내 것은 다 했어요'}</span></div>
-    ${L.map(row).join('')}
+    ${L.slice(0, S.ackAll ? 99 : 3).map(row).join('')}
+    ${L.length > 3 ? `<button class="btn small ghost block" id="ackMore" style="margin-top:8px">${S.ackAll ? '접기' : `${L.length - 3}건 더 보기`}</button>` : ''}
     ${teamLeft ? `<div class="ack-row"><div class="ack-t"><span class="tag t-warn">우리 팀</span> <b>아직 확인 안 한 팀원 ${teamLeft}명</b><div class="sub">누가 무엇을 안 했는지 볼 수 있어요</div></div><div class="ack-b"><button class="btn small ghost" data-akteam="1">확인 현황</button></div></div>` : ''}</div>`;
   const re = () => renderAckTop();
+  if ($('ackMore')) $('ackMore').onclick = () => { S.ackAll = !S.ackAll; re(); };   // 처음엔 3건만 (오늘 화면이 길어지지 않게)
   box.querySelectorAll('[data-akn]').forEach(b => b.onclick = async () => { b.disabled = true; const { error } = await sb.rpc('notice_ack', { p_id: b.dataset.akn }); if (error) { b.disabled = false; return toast(error.message); } toast('확인했어요'); re(); });
   box.querySelectorAll('[data-akv]').forEach(b => b.onclick = async () => { const { data: n } = await sb.from('notices').select('*').eq('id', b.dataset.akv).maybeSingle(); if (n) showNotice(n); });
   box.querySelectorAll('[data-aks]').forEach(b => b.onclick = async () => { b.disabled = true; const { error } = await sb.rpc('staff_req_seen', { p_req: b.dataset.aks }); if (error) { b.disabled = false; return toast(error.message); } toast('확인했어요'); re(); renderReqToday(); });
