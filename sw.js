@@ -1,8 +1,8 @@
 // 파워지점 FC 서비스워커: 화면 파일만 저장(빠른 실행·오프라인용), 데이터(Supabase)는 절대 저장하지 않음
 // 배포할 때마다 VERSION을 올려야 폰에 새 화면이 들어감(새 VERSION을 받으면 화면 파일을 새로 받아 두고 앱이 한 번 새로고침됨)
-const VERSION = 'powerfc-v6.0t';
+const VERSION = 'powerfc-v6.0u';
 const CDN = 'powerfc-cdn-1';   // 버전이 고정된 외부 파일(글꼴·supabase 라이브러리)은 한 번 받으면 계속 씀
-const SHELL = ['./', 'index.html', 'app.js', 'insurers.js', 'forms.js', 'health.js', 'bojang.js', 'seal.js', 'mzc.js', 'sec.js', 'perfsheet.js', 'chongmu.js', 'cmp.js', 'salary.js', 'install.js', 'setup.js', 'logo-white.png', 'manifest.json', 'favicon.png', 'icon-192.png'];
+const SHELL = ['./', 'index.html', 'app.js', 'insurers.js', 'forms.js', 'health.js', 'bojang.js', 'claimest.js', 'seal.js', 'mzc.js', 'sec.js', 'perfsheet.js', 'chongmu.js', 'cmp.js', 'salary.js', 'install.js', 'setup.js', 'logo-white.png', 'manifest.json', 'favicon.png', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))).catch(() => {})).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== CDN).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 const SHELL_PATHS = new Set(SHELL.map(u => new URL(u, self.location).pathname));
