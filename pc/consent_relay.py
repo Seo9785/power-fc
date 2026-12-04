@@ -187,7 +187,7 @@ def keep_meritz(state):
         if state != "ok":
             say("메리츠 로그인 정상")
         return "ok"
-    if state == "ok":
+    if state in ("ok", "unknown"):   # 켤 때 로그아웃 상태여도 알림
         say("메리츠 로그인이 풀렸어요. 메리츠에 다시 로그인해 주세요.")
         mz_alert()
     return st
