@@ -691,7 +691,11 @@ window.SEC = (function(){
     if (error){ box.innerHTML = ''; return; }   // 서버에 아직 없음(043 적용 전)
     const R = L || [], mine = (O || []).filter(o => o.member_id === S.me.id);
     const open = R.filter(r => ['new', 'doing', 'hold'].includes(r.status)).length;
-    box.innerHTML = `<div class="card"><div class="card-h"><h2>비서에게 요청</h2><span class="sub">${open ? `진행 중 ${open}건` : '카톡 대신 앱으로'}</span></div>
+    // 비서가 내 아이디로 로그인하며 인증번호를 보냈는데 아직 내가 안 보낸 것 (10분 안)
+    const wait = R.filter(r => r.otp_asked_at && Date.now() - new Date(r.otp_asked_at) < 6e5 && ['new', 'doing'].includes(r.status) && !mine.some(o => o.request_id === r.id && o.created_at >= r.otp_asked_at));
+    box.innerHTML = `${wait.map(r => `<div class="card warn"><div class="card-h"><h2>비서가 인증번호를 기다려요</h2><span class="sub">${ago(r.otp_asked_at)}</span></div>
+        <div class="muted">${esc(r.insurer)} · ${esc(r.customer || '')} ${esc(kindL(r.kind))}. 방금 문자로 온 ${esc(r.insurer)} 인증번호를 보내 주세요.</div>
+        <button class="btn block" data-otw="${r.id}" style="margin-top:10px">인증번호 보내기</button></div>`).join('')}<div class="card"><div class="card-h"><h2>비서에게 요청</h2><span class="sub">${open ? `진행 중 ${open}건` : '카톡 대신 앱으로'}</span></div>
       <div class="sec-btns" style="margin-top:0"><button class="btn small" data-rq="new">새 요청</button><button class="btn small ghost" data-rq="otp">인증번호 보내기</button><button class="btn small ghost" data-rq="cred">내 보험사 전산 로그인</button></div>
       <div id="rqForm"></div>
       ${R.map(r => { const [l, c] = RQ_ST[r.status] || ['', '']; return `<div class="sec-item"><div style="flex:1;min-width:0">
@@ -704,14 +708,18 @@ window.SEC = (function(){
     box.querySelectorAll('[data-rqc]').forEach(b => b.onclick = async () => { if (!confirm('이 요청을 취소할까요?')) return;
       const { error } = await sb.from('sec_requests').update({ status: 'cancel' }).eq('id', b.dataset.rqc); if (error) return toast(error.message); toast('취소했어요'); reqBox(box); });
     box.querySelector('[data-rq="cred"]').onclick = () => { F.innerHTML = '<div id="credIn" style="margin-top:10px"></div>'; credBox($('credIn'), { inline: true }); };
-    box.querySelector('[data-rq="otp"]').onclick = () => {
-      F.innerHTML = `<div style="margin-top:10px"><label>보험사</label><select id="otI">${insOpts('')}</select><label>인증번호</label><input id="otC" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="문자로 받은 번호" />
+    const otpForm = (pre = {}) => {
+      F.innerHTML = `<div style="margin-top:10px"><label>보험사</label><select id="otI">${insOpts(pre.ins || '')}</select><label>인증번호</label><input id="otC" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="문자로 받은 번호" />
         <button class="btn block" id="otGo">비서에게 보내기</button><div class="sub" style="margin-top:6px">10분 뒤 자동으로 지워져요.</div></div>`;
       $('otC').focus();
+      F.scrollIntoView({ behavior: 'smooth', block: 'center' });
       $('otGo').onclick = async () => { const ins = $('otI').value, c = $('otC').value.trim(); if (!ins) return toast('보험사를 골라 주세요'); if (!c) return toast('인증번호를 넣어 주세요');
-        $('otGo').disabled = true; const { data: id, error } = await sb.rpc('otp_send', { p_insurer: ins, p_code: c });
+        $('otGo').disabled = true; const { data: id, error } = await sb.rpc('otp_send', { p_insurer: ins, p_code: c, p_request: pre.rq || null });
         if (error){ $('otGo').disabled = false; return toast(error.message); } notifySec('otp', id); toast('비서에게 보냈어요'); reqBox(box); };
     };
+    box.querySelector('[data-rq="otp"]').onclick = () => otpForm();
+    box.querySelectorAll('[data-otw]').forEach(b => b.onclick = () => { const r = R.find(x => x.id === b.dataset.otw); otpForm({ ins: r.insurer, rq: r.id }); });
+    if (S.otpAsk){ const a = S.otpAsk; S.otpAsk = null; otpForm({ ins: a.ins, rq: R.some(r => r.id === a.rq) ? a.rq : null }); }   // 알림을 눌러 들어온 경우
     box.querySelector('[data-rq="new"]').onclick = () => {
       F.innerHTML = `<div style="margin-top:10px"><label>무엇을</label><div class="seg" id="rqK">${RQ_KIND.map(([k, l], i) => `<button data-k="${k}" class="${i ? '' : 'on'}">${l}</button>`).join('')}</div>
         <label>보험사</label><select id="rqI">${insOpts('')}</select><label>고객 이름</label><input id="rqN" maxlength="40" />
@@ -776,12 +784,15 @@ window.SEC = (function(){
   /* 비서: 요청함 (인증번호 · 요청 · 보험사 로그인) */
   async function drawReq(){
     const box = $('secMain'); if (!box) return;
-    const [{ data: R, error }, { data: O }, has] = await Promise.all([
+    const [{ data: R, error }, { data: O }, has, { data: CL }] = await Promise.all([
       sb.from('sec_requests').select('*').gte('created_at', iso(addD(new Date(), -60))).order('created_at', { ascending: false }).limit(300),
-      sb.rpc('otp_list'), sb.rpc('sec_request_pii_has')]);
+      sb.rpc('otp_list'), sb.rpc('sec_request_pii_has'), sb.rpc('cred_list', { p_member: null })]);
+    const hasCred = (r) => (CL || []).some(x => x.member_id === r.member_id && x.insurer === r.insurer);
+    const otpOf = (r) => (O || []).find(o => o.request_id === r.id || (r.otp_asked_at && o.member_id === r.member_id && o.insurer === r.insurer && o.created_at >= r.otp_asked_at));
+    const asking = (r) => r.otp_asked_at && Date.now() - new Date(r.otp_asked_at) < 6e5 && !otpOf(r);
     if (S.secView !== 'req' || !$('secMain')) return;
     if (error){ box.innerHTML = `<div class="card warn">요청함(DB 043)이 아직 서버에 없어요. (${esc(error.message)})</div>`; return; }
-    const hasP = new Set((has.data || []).map(x => typeof x === 'string' ? x : x.sec_request_pii_has || x));
+    const hasP = new Set((has.data || []).map(x => typeof x === 'string' ? x : x.sec_request_pii_has || x)), hasPii = (r) => hasP.has(r.id);
     const f = S.rqF = S.rqF || 'open';
     const L = (R || []).filter(r => f === 'open' ? ['new', 'doing', 'hold'].includes(r.status) : r.status === f);
     const cnt = (st) => (R || []).filter(r => st.includes(r.status)).length;
@@ -798,8 +809,12 @@ window.SEC = (function(){
             <div class="t1">${esc(kindL(r.kind))} · ${esc(r.customer || '-')} <span class="sub">${esc(r.insurer || '')}</span> <span class="tag ${c}">${l}</span></div>
             <div class="t2">${esc(personName(r.member_id) || '-')} · ${ago(r.created_at)}${r.consent ? ' · 고객 동의 받음' : ''}</div>
             ${r.memo ? `<div class="t2" style="color:var(--ink)">${esc(r.memo)}</div>` : ''}${r.reply ? `<div class="t2">답: ${esc(r.reply)}</div>` : ''}
+            ${r.insurer && ['new', 'doing', 'hold'].includes(r.status) ? (() => { const o = otpOf(r);
+              return `<div class="rq-steps"><span class="${hasPii(r) ? 'ok' : ''}">1 고객 정보 ${hasPii(r) ? '받음' : '없음'}</span><span class="${hasCred(r) ? 'ok' : ''}">2 ${esc(r.insurer)} 로그인 ${hasCred(r) ? '보관됨' : '없음'}</span>
+                <span class="${o ? 'ok' : asking(r) ? 'on' : ''}">3 인증번호 ${o ? '도착' : asking(r) ? '기다리는 중' : '요청 전'}</span></div>
+                ${o ? `<div class="t2">인증번호 <span data-ov="r-${o.id}">••••••</span> · ${ago(o.created_at)} <button class="btn small" data-og="${o.id}" data-ot="r-${o.id}">번호 보기</button></div>` : ''}`; })() : ''}
             <div data-rp="${r.id}"></div>
-            <div class="sec-btns">${hasP.has(r.id) ? `<button class="btn small ghost" data-rpi="${r.id}">고객 정보 보기</button>` : ''}${r.insurer ? `<button class="btn small ghost" data-rcr="${r.id}">${esc(r.insurer)} 로그인</button>` : ''}
+            <div class="sec-btns">${hasP.has(r.id) ? `<button class="btn small ghost" data-rpi="${r.id}">고객 정보 보기</button>` : ''}${r.insurer ? `<button class="btn small ghost" data-rcr="${r.id}">${esc(r.insurer)} 로그인</button>` : ''}${r.insurer && ['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small${asking(r) || otpOf(r) ? ' ghost' : ''}" data-rotp="${r.id}">${r.otp_asked_at ? '인증번호 다시 요청' : '인증번호 요청'}</button>` : ''}
               ${['new', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="doing" data-id="${r.id}">진행 중으로</button>` : ''}${['new', 'doing', 'hold'].includes(r.status) ? `<button class="btn small" data-rs="done" data-id="${r.id}">완료</button><button class="btn small ghost" data-rs="hold" data-id="${r.id}">보완 요청</button>` : ''}</div></div></div>`; }).join('') || '<div class="empty">없어요.</div>'}
         <div class="foot">고객 정보는 완료·취소 7일 뒤 자동으로 지워져요. 열 때마다 기록이 남아요.</div></div>
     </div><div>
@@ -811,7 +826,14 @@ window.SEC = (function(){
     </div></div>`;
     box.querySelectorAll('[data-rf]').forEach(b => b.onclick = () => { S.rqF = b.dataset.rf; drawReq(); });
     $('rqRe').onclick = drawReq;
-    box.querySelectorAll('[data-og]').forEach(b => b.onclick = async () => { const { data: c, error } = await sb.rpc('otp_get', { p_id: b.dataset.og }); if (error) return toast(error.message); reveal(box.querySelector(`[data-ov="${b.dataset.og}"]`), c || '', 60); });
+    box.querySelectorAll('[data-og]').forEach(b => b.onclick = async () => { const { data: c, error } = await sb.rpc('otp_get', { p_id: b.dataset.og }); if (error) return toast(error.message); reveal(box.querySelector(`[data-ov="${b.dataset.ot || b.dataset.og}"]`), c || '', 60); });
+    // 고등: 비서가 FC 아이디로 로그인하며 인증번호를 보낸 뒤 → FC에게 '번호 보내 주세요' 알림
+    box.querySelectorAll('[data-rotp]').forEach(b => b.onclick = async () => { const r = (R || []).find(x => x.id === b.dataset.rotp);
+      b.disabled = true;
+      const { error } = await sb.from('sec_requests').update({ otp_asked_at: new Date().toISOString(), status: r.status === 'new' ? 'doing' : r.status, handled_by: S.me.id }).eq('id', r.id);
+      if (error){ b.disabled = false; return toast(error.message); }
+      const x = await push({ key: `otpask:${r.id}:${Date.now()}`, kind: 'otp', msgs: [{ ids: [r.member_id], title: `인증번호 보내 주세요 · ${r.insurer}`, body: `비서가 ${r.insurer} 전산에 로그인하고 있어요. 방금 문자로 온 인증번호를 앱에서 보내 주세요.`, url: `?tab=tools&otp=${encodeURIComponent(r.insurer)}&rq=${r.id}` }] });
+      toast(x.error ? '표시는 했는데 알림은 못 보냈어요: ' + x.error : `${personName(r.member_id)} 님 폰으로 알림 보냈어요`); drawReq(); });
     box.querySelectorAll('[data-rpi]').forEach(b => b.onclick = async () => { const { data: v, error } = await sb.rpc('sec_request_pii_get', { p_id: b.dataset.rpi }); if (error) return toast(error.message);
       const el = box.querySelector(`[data-rp="${b.dataset.rpi}"]`); const txt = RQ_PII.filter(([k]) => v?.[k]).map(([k, l]) => `${l}: ${v[k]}`).join('\n');
       el.innerHTML = `<div class="exp-note" style="white-space:pre-wrap;margin-top:6px">${esc(txt || '없어요')}</div><div class="sec-btns"><button class="btn small ghost" data-cp>복사</button><button class="btn small ghost" data-hide>가리기</button></div>`;
@@ -829,7 +851,8 @@ window.SEC = (function(){
       const old = (data || []).filter(x => !x.pw_changed_at || (Date.now() - new Date(x.pw_changed_at)) / 864e5 > PW_DAYS);
       el.innerHTML = old.map(x => `<div class="exp-item"><div><div class="t1">${esc(personName(x.member_id) || '-')} <span class="sub">${esc(x.insurer)}</span></div><div class="t2">바꾼 날 ${x.pw_changed_at ? md(x.pw_changed_at) : '모름'}</div></div><button class="btn small ghost" data-om="${x.member_id}">열기</button></div>`).join('') || '<div class="empty">없어요.</div>';
       el.querySelectorAll('[data-om]').forEach(b => b.onclick = () => { S.crM = b.dataset.om; $('crM').value = S.crM; credBox($('crBox'), { member: S.crM, bare: true, add: true }); }); });
-    clearTimeout(S.rqT); S.rqT = setTimeout(() => { if (S.tab === 'sec' && S.secView === 'req' && !box.querySelector('input:focus,[data-cf] input')) drawReq(); }, 30000);   // 30초마다 새 요청·인증번호
+    const waiting = (R || []).some(asking);   // 인증번호 기다리는 중이면 10초마다, 아니면 30초마다
+    clearTimeout(S.rqT); S.rqT = setTimeout(() => { if (S.tab === 'sec' && S.secView === 'req' && !box.querySelector('input:focus,[data-cf] input')) drawReq(); }, waiting ? 10000 : 30000);
   }
 
   return { view, apView, consentOpen, reqBox, credBox };
