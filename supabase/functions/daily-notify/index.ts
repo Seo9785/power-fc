@@ -472,7 +472,7 @@ Deno.serve(async (req) => {
         body: `${titles}\n시책·CANP › 시책에서 원본과 맞는지 확인해 주세요`, url: APP + "?tab=canp&f=canp", tag: "ez-sichaek" }));
       return json({ people: ids.length, ...r });
     }
-    if (body.action === "push_notice" || body.action === "push_happycall") {   // 앱: 공지·해피콜 알림 보내기 (권한 확인)
+    if (body.action === "push_notice" || body.action === "push_happycall" || body.action === "push_staff_req") {   // 앱: 공지·해피콜·총무 요청 알림 보내기 (권한 확인)
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);
       if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
@@ -481,9 +481,10 @@ Deno.serve(async (req) => {
       const { data: ppl } = await sb.from("profiles").select("id,name,grade,team_id,is_owner,can_sync").eq("active", true);
       const P = ppl || [];
       if (body.action === "push_notice") {
-        if (!isBm) return json({ error: "운영자·지점장만 보낼 수 있어요" }, 403);
+        if (!(isBm || canSync)) return json({ error: "운영자·지점장·총무만 보낼 수 있어요" }, 403);
         const { data: n } = await sb.from("notices").select("*").eq("id", body.notice_id).maybeSingle();
         if (!n) return json({ error: "공지를 찾지 못했어요" }, 404);
+        if (!isBm && n.kind !== "notice") return json({ error: "총무는 공지만 보낼 수 있어요" }, 403);
         const aud = String(n.audience || "all");
         const ids = P.filter((p: any) => aud === "all" || p.is_owner || p.grade === "BM" || (aud === "managers" && (p.grade === "SM" || p.grade === "스태프" || p.can_sync))
           || (aud.startsWith("team:") && p.team_id === aud.slice(5))).map((p: any) => p.id);
@@ -493,6 +494,29 @@ Deno.serve(async (req) => {
         return json({ people: ids.length, ...r });
       }
       if (!(isBm || canSync)) return json({ error: "총무·운영자·지점장만 보낼 수 있어요" }, 403);
+      if (body.action === "push_staff_req") {   // 총무 취합(신청 받기)·확인 요청. remind=true 면 아직 안 한 사람에게만
+        const { data: q } = await sb.from("staff_requests").select("*").eq("id", body.request_id).maybeSingle();
+        if (!q) return json({ error: "요청을 찾지 못했어요" }, 404);
+        const { data: its } = await sb.from("staff_request_items").select("member_id,status").eq("request_id", q.id);
+        const I = its || [];
+        const dl = q.deadline ? ` · 마감 ${kstLabel(q.deadline)}` : "";
+        const url = APP + "?tab=home&req=" + q.id;
+        let ids: string[];
+        if (q.kind === "collect") {
+          const aud = String(q.audience || "all");
+          const applied = new Set(I.filter((i: any) => i.status === "applied").map((i: any) => i.member_id));
+          ids = P.filter((p: any) => p.grade !== "스태프" && (aud === "all" || (aud === "managers" && p.grade === "SM") || (aud.startsWith("team:") && p.team_id === aud.slice(5))))
+            .map((p: any) => p.id).filter((id: string) => !body.remind || !applied.has(id));
+          const r = await sendTo(ids, () => ({ title: `${body.remind ? "마감 전 안내 · " : "신청 받아요 · "}${q.title}`, body: `${q.category}${dl}\n앱 홈 › 오늘 › 총무 요청에서 신청할 수 있어요`, url, tag: "req-" + q.id }));
+          return json({ people: ids.length, ...r });
+        }
+        ids = I.filter((i: any) => i.status === "todo" || (!body.remind && i.status !== "cancelled")).map((i: any) => i.member_id);
+        const r1 = await sendTo(ids, () => ({ title: `${body.remind ? "다시 안내 · " : "총무 요청 · "}${q.title}`, body: `${q.category}${dl}\n끝나면 앱 홈 › 오늘 › 총무 요청에서 '완료했어요'를 눌러 주세요`, url, tag: "req-" + q.id }));
+        const team: Record<string, number> = {}; ids.forEach(id => { const t = P.find((p: any) => p.id === id)?.team_id; if (t) team[t] = (team[t] || 0) + 1; });
+        const sms = P.filter((p: any) => p.grade === "SM" && team[p.team_id] && !ids.includes(p.id));
+        const r2 = await sendTo(sms.map((p: any) => p.id), id => { const t = P.find((p: any) => p.id === id)?.team_id; return { title: `우리 팀 ${team[t]}명 · ${q.title}`, body: `${q.category}${dl}\n팀원에게 한 번 더 알려 주세요`, url, tag: "req-sm-" + q.id }; });
+        return json({ people: ids.length, sm: sms.length, ok: r1.ok + r2.ok, fail: r1.fail + r2.fail });
+      }
       const { data: hcs } = await sb.from("happycalls").select("member_id,insurer,c_result,i_result,deadline").eq("status", "open").eq("insurer", body.insurer).not("member_id", "is", null);
       const by: Record<string, any[]> = {}; (hcs || []).forEach((h: any) => (by[h.member_id] = by[h.member_id] || []).push(h));
       const fcMsg = (id: string) => { const l = by[id]; if (!l) return null; const fix = l.filter((h: any) => /보완/.test(`${h.c_result}${h.i_result}`)).length; const dl = l.map((h: any) => h.deadline).filter(Boolean).sort()[0];
@@ -509,8 +533,8 @@ Deno.serve(async (req) => {
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);
       if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
-      const { data: me } = await sb.from("profiles").select("id,active,is_owner,grade,is_secretary").eq("id", u.user.id).maybeSingle();
-      if (!(me?.active && (me.is_secretary || me.is_owner || me.grade === "BM"))) return json({ error: "비서·운영자만 보낼 수 있어요" }, 403);
+      const { data: me } = await sb.from("profiles").select("id,active,is_owner,grade,is_secretary,can_sync").eq("id", u.user.id).maybeSingle();
+      if (!(me?.active && (me.is_secretary || me.is_owner || me.grade === "BM" || me.can_sync))) return json({ error: "비서·총무·운영자만 보낼 수 있어요" }, 403);
       const msgs = (Array.isArray(body.msgs) ? body.msgs : []).slice(0, 300);
       const { data: ppl } = await sb.from("profiles").select("id").eq("active", true);
       const ok = new Set((ppl || []).map((p: any) => p.id));
