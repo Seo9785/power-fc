@@ -14,9 +14,6 @@ window.SEC = (function(){
   /* ---------------- 반복 일정 (매월·매주) ---------------- */
   // day: 매월 n일 (주말이면 앞 금요일로) · dow: 매주 요일(0 일 ~ 6 토)
   const RULES = [
-    { k: 'lapse', day: 1, t: '실효 알림', s: '실효된 계약이 있는 FC와 그 팀 SM에게 부활 안내 알림', act: 'lapse' },
-    { k: 'unpaid', day: 10, t: '미납·실효예정 알림', s: '미납 계약이 있는 FC와 SM에게 알림 (매달 10일 미납 재계산 뒤)', act: 'unpaid' },
-    { k: 'card', day: 25, t: '카드납 알림', s: '카드 만료·한도 등으로 카드납이 빠질 계약 확인 후 담당 FC에게 알림', act: 'free' },
     { k: 'monthly', day: 20, t: '먼슬리 재확인', s: '반송·철회 반영한 지난달 먼슬리 순위 확정 (15일 아님, 20일)', act: 'go:mvp' },
     { k: 'trophy', day: 20, t: '본사 트로피 주문', s: '확정된 지난달 먼슬리 수상자 트로피를 본사에 주문', act: 'go:mvp' },
     { k: 'envelope', dow: 2, t: '위클리 시상 봉투', s: '지난주(화~월) 위클리 수상자 봉투 만들기', act: 'go:mvp' },
@@ -91,10 +88,16 @@ window.SEC = (function(){
       }
       if (a.exam_passed_at && !a.info_got_at) out.push({ k: 'apptReq', d: a.exam_passed_at, t: `위촉정보·서류 요청 · ${a.name}`, s: '합격 → 도입자·SM에게 위촉정보와 서류 요청', key: `req:${a.id}`, ap: a, act: 'req' });
     });
+    const CR = cardGet();
+    if (CR){ const days = [...new Set(CR.rows.map(r => r.day))];
+      days.forEach(dd => { const L = CR.rows.filter(r => r.day === dd), d = cardDate(y, m, dd); if (!d) return;
+        out.push({ k: 'card', d, t: `카드납 ${L.length}건`, s: `${dd === 'end' ? '말일' : dd + '일'} 이체 · ${[...new Set(L.map(r => r.fc))].join(', ')}`, key: `card:${d}`, act: 'cardDay', day: dd }); });
+      const soon = CR.rows.filter(r => cardSoon(r)).length;
+      if (soon) out.push({ k: 'card', d: ruleDay(y, m, 1), t: `카드 만료 임박 ${soon}건`, s: '두 달 안에 유효기간이 끝나는 카드 — 담당 FC에게 새 카드 받기 알림', key: `cardexp:${y}-${m + 1}`, act: 'cardExp' }); }
     D.ev.forEach(e => out.push({ k: 'ev', d: e.day, t: (e.kind === 'ops' ? '총무 · ' : '') + e.title, s: e.memo || (e.kind === 'ops' ? '총무 일정' : '직접 넣은 일정'), key: `ev:${e.id}`, ev: e }));
     return out.filter(x => x.d >= iso(new Date(y, m, 1)) && x.d <= iso(new Date(y, m + 1, 0))).sort((a, b) => a.d.localeCompare(b.d));
   }
-  const isDone = (it) => S.secD.done.has(it.key) || (it.ap && it.k === 'fee' && it.ap.exam_fee_paid) || (it.k === 'apptReq' && it.ap.info_got_at);
+  const isDone = (it) => (it.act === 'cardDay' ? (cardGet()?.rows || []).filter(r => r.day === it.day).every(r => S.secD.done.has(`cardrow:${it.d.slice(0, 7)}:${cardKey(r)}`)) : false) || S.secD.done.has(it.key) || (it.ap && it.k === 'fee' && it.ap.exam_fee_paid) || (it.k === 'apptReq' && it.ap.info_got_at);
 
   /* ---------------- 화면 ---------------- */
   // 총무 화면에서 위촉 목록만 빌려 쓸 때(apView)는 그 칸만 다시 그림
@@ -116,14 +119,14 @@ window.SEC = (function(){
     if (!S.teams?.length) await loadTeams();
     await loadAll();
     if (S.tab !== 'sec') return;
-    const segs = [['cal', '업무 캘린더'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판']];
+    const segs = [['cal', '업무 캘린더'], ['card', '카드납'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판']];
     const act = S.secD.ap.filter(a => !['done', 'dropped'].includes(a.stage));
     v.innerHTML = `<div class="sec-head"><div><div class="sec-ttl">비서 업무</div><div class="sub">${new Date().getMonth() + 1}월 ${new Date().getDate()}일 ${dowK[new Date().getDay()]}요일 · 진행 중인 위촉 후보 ${act.length}명</div></div>
       <div class="seg seg-pill" style="margin:0">${segs.map(([k, l]) => `<button data-sv="${k}" class="${S.secView === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${S.secD.err ? `<div class="card warn">아직 서버에 비서 기능(DB 043)이 없어요. 적용 후 다시 열어 주세요. (${esc(S.secD.err.message)})</div>` : ''}
       <div id="secMain"></div>`;
     v.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => { S.secView = b.dataset.sv; view(); scrollTo(0, 0); });
-    ({ cal: drawCal, appt: drawAppt, exam: drawExam, photo: drawPhoto }[S.secView] || drawCal)();
+    ({ cal: drawCal, card: drawCard, appt: drawAppt, exam: drawExam, photo: drawPhoto }[S.secView] || drawCal)();
   }
 
   /* ---- 업무 캘린더 ---- */
@@ -132,6 +135,8 @@ window.SEC = (function(){
     const btns = [];
     if (it.act === 'unpaid' || it.act === 'lapse' || it.act === 'w3' || it.act === 'free') btns.push(`<button class="btn small" data-ia="${it.act}" data-key="${esc(it.key)}">알림 보내기</button>`);
     if (it.act === 'examN' || it.act === 'fee' || it.act === 'req') btns.push(`<button class="btn small" data-ia="${it.act}" data-ap="${it.ap.id}" data-key="${esc(it.key)}">알림 보내기</button>`);
+    if (it.act === 'cardDay') btns.push(`<button class="btn small ghost" data-ia="cardDay" data-day="${it.day}">카드납 목록</button>`);
+    if (it.act === 'cardExp') btns.push(`<button class="btn small" data-ia="cardExp" data-key="${esc(it.key)}">알림 보내기</button>`);
     if (it.act === 'go:mvp') btns.push(`<button class="btn small ghost" data-ia="mvp">MVP 문구 보기</button>`);
     if (it.ap) btns.push(`<button class="btn small ghost" data-ia="open" data-ap="${it.ap.id}">후보 보기</button>`);
     if (it.k === 'ev') btns.push(`<button class="btn small ghost" data-ia="del" data-ev="${it.ev.id}">지우기</button>`);
@@ -156,7 +161,7 @@ window.SEC = (function(){
     box.innerHTML = `<div class="sec-grid">
       <div class="card"><div class="cal-top"><button class="btn small ghost" data-mon="-1">이전 달</button><b>${y}년 ${m + 1}월</b><button class="btn small ghost" data-mon="1">다음 달</button></div>
         <div class="cal">${dowK.map((k, i) => `<div class="cal-h${i === 0 || i === 6 ? ' we' : ''}">${k}</div>`).join('')}${cells}</div>
-        <div class="foot">매월 1일 실효 · 10일 미납 · 20일 먼슬리 재확인·트로피 주문 · 25일 카드납 · 매주 월 3W · 화 위클리 봉투 (주말이면 앞 금요일)</div></div>
+        <div class="foot">매월 20일 먼슬리 재확인·트로피 주문 · 매주 월 3W · 화 위클리 봉투 (주말이면 앞 금요일) · 카드납은 올린 카드납 파일의 이체일대로</div></div>
       <div>
         <div class="card"><div class="card-h"><h2>${md(sel)} ${dowK[new Date(sel + 'T00:00').getDay()]}요일</h2><button class="btn small ghost" id="evAdd">일정 넣기</button></div>
           ${selL.map(x => itemHtml(x)).join('') || '<div class="empty">이날 일정이 없어요.</div>'}
@@ -188,6 +193,8 @@ window.SEC = (function(){
       if (a === 'unpaid' || a === 'lapse') return polNotify(a, key);
       if (a === 'w3') return w3Notify(key);
       if (a === 'free') return freeNotify(key);
+      if (a === 'cardDay'){ S.secView = 'card'; S.cardDay = b.dataset.day; view(); return; }
+      if (a === 'cardExp') return cardExpNotify(key);
       if (a === 'examN' || a === 'fee' || a === 'req') return apNotify(a, ap, key);
     });
   }
@@ -490,6 +497,86 @@ window.SEC = (function(){
       pg.drawImage(png, { x: CONSENT.sign[0] - w / 2, y: H - CONSENT.sign[1] - 5 + (h - hh) / 2, width: w, height: hh }); } }
     const bytes = await doc.save();
     return deliverPdf(bytes, `시험응시_신용정보조회동의서_${C.name.trim() || '후보'}_${today()}.pdf`);
+  }
+
+  /* ---------------- 카드납 (지점 전체) ----------------
+     · 비서가 갖고 있는 카드납 엑셀(FC·이체일·보험사·성명·주민번호·카드번호·카드날짜·건수·비고·확인)을 이 기기에서만 읽음
+     · 주민번호·카드번호는 읽자마자 버림. 서버에도, 이 기기 저장소에도 남기지 않음 (비고 속 긴 숫자도 가림)
+     · 이 기기에는 FC·이체일·보험사·고객 이름·카드 만료월·건수·비고(가림)만 저장 → 캘린더 이체일 일정 */
+  const CARD_KEY = 'pf_card_rows';
+  const cardGet = () => { try { return JSON.parse(lsGet(CARD_KEY) || 'null'); } catch (_) { return null; } };
+  const cardDate = (y, m, dd) => dd === 'end' ? ruleDay(y, m, 31) : /^\d+$/.test(dd) ? ruleDay(y, m, Number(dd)) : null;
+  const mask = (t) => String(t || '').replace(/\d[\d\s-]{6,}\d/g, '(번호 가림)').replace(/\d{6}-?[1-4]\d{6}/g, '(번호 가림)').trim();
+  const hash = (t) => { let h = 5381; for (const c of t) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return h.toString(36); };
+  const cardKey = (r) => hash([r.fc, r.ins, r.cust, r.day].join('|'));
+  function cardSoon(r){ if (!r.exp) return false; const [yy, mm] = r.exp.split('-').map(Number); const n = new Date(); const months = (yy - n.getFullYear()) * 12 + (mm - (n.getMonth() + 1)); return months <= 2; }
+  async function cardParse(file){
+    if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const rows = [];
+    for (const name of wb.SheetNames){
+      const A = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' });
+      const hi = A.findIndex(r => r.some(c => /^\s*FC\s*$/i.test(c)) && r.some(c => /이체일/.test(c))); if (hi < 0) continue;
+      const H = A[hi].map(c => String(c).trim()); const col = (re) => H.findIndex(c => re.test(c));
+      const cFc = col(/^FC$/i), cDay = col(/이체일/), cIns = col(/보험사/), cName = col(/성명|고객/), cExp = col(/카드날짜|유효/), cNote = col(/비고/), cChk = col(/확인/);
+      const cCnt = H.findIndex((c, i) => !c && i > cExp && i < (cNote < 0 ? 99 : cNote));
+      for (const r of A.slice(hi + 1)){
+        const fc = String(r[cFc] || '').trim(), cust = String(r[cName] || '').trim(); if (!fc || !cust) continue;
+        const dRaw = String(r[cDay] || '').trim(), day = /말/.test(dRaw) ? 'end' : (dRaw.match(/\d+/) || [''])[0];
+        const em = String(r[cExp] || '').match(/(20\d\d)\D+(\d{1,2})/);
+        rows.push({ fc, day, ins: String(r[cIns] || '').trim(), cust, exp: em ? `${em[1]}-${em[2].padStart(2, '0')}` : '',
+          cnt: cCnt >= 0 ? String(r[cCnt] || '').trim() : '', note: cNote >= 0 ? mask(r[cNote]).slice(0, 80) : '', last: cChk >= 0 ? mask(r[cChk]).slice(0, 20) : '' });
+      }
+    }
+    return rows;   // 주민번호·카드번호 칸은 아예 읽어 담지 않음
+  }
+  function drawCard(){
+    const box = $('secMain'); if (!box) return;
+    const CR = cardGet(), ym = `${S.secY}-${String(S.secM + 1).padStart(2, '0')}`;
+    const fcId = (n) => P.find(p => p.name === n)?.id;
+    const order = (d) => d === 'end' ? 99 : Number(d) || 98;
+    const days = CR ? [...new Set(CR.rows.map(r => r.day))].sort((a, b) => order(a) - order(b)) : [];
+    const doneK = (r) => `cardrow:${ym}:${cardKey(r)}`;
+    const soon = CR ? CR.rows.filter(cardSoon) : [];
+    const miss = CR ? [...new Set(CR.rows.map(r => r.fc).filter(n => !fcId(n)))] : [];
+    box.innerHTML = `<div class="sec-grid"><div>
+      <div class="card"><div class="card-h"><h2>카드납 파일</h2><label class="btn small">파일 올리기<input type="file" id="cardFile" accept=".xlsx,.xls" hidden /></label></div>
+        ${CR ? `<div class="muted">${esc(CR.file)} · ${CR.rows.length}건 · ${md(CR.at.slice(0, 10))} 올림</div>` : '<div class="empty">지점 카드납 엑셀을 올려 주세요.</div>'}
+        <div class="foot">파일은 이 기기 안에서만 읽어요. 주민번호·카드번호는 읽자마자 버리고 어디에도 저장하지 않아요. 카드번호가 필요하면 원본 파일을 보세요.</div>
+        ${miss.length ? `<div class="exp-note" style="margin-top:8px">앱에 없는 FC 이름: ${esc(miss.join(', '))} — 이분들은 알림이 안 가요.</div>` : ''}</div>
+      ${days.map(d => { const L = CR.rows.filter(r => r.day === d), dt = cardDate(S.secY, S.secM, d), nDone = L.filter(r => S.secD.done.has(doneK(r))).length;
+        return `<div class="card${S.cardDay === d ? ' warn' : ''}" id="cd-${d}"><div class="card-h"><h2>${d === 'end' ? '말일' : d + '일'} 이체 <span class="sub">${dt ? md(dt) + ' ' + dowK[new Date(dt + 'T00:00').getDay()] : ''}</span></h2><span class="sub">${nDone}/${L.length} 처리</span></div>
+          ${L.map(r => { const k = doneK(r), on = S.secD.done.has(k);
+            return `<div class="sec-item${on ? ' done' : ''}"><button class="sec-chk${on ? ' on' : ''}" data-cdone="${k}" aria-label="처리 표시">${on ? ic('check', 14) : ''}</button><div style="flex:1;min-width:0">
+              <div class="t1">${esc(r.cust)} <span class="sub">${esc(r.ins)}${r.cnt ? ' · ' + esc(r.cnt) : ''}</span>${cardSoon(r) ? ' <span class="tag t-bad">카드 만료 임박</span>' : ''}</div>
+              <div class="t2">FC ${esc(r.fc)}${r.exp ? ` · 카드 ${esc(r.exp.replace('-', '.'))}` : ''}${r.note ? ' · ' + esc(r.note) : ''}${r.last ? ' · 지난 확인 ' + esc(r.last) : ''}</div>
+              ${fcId(r.fc) ? `<div class="sec-btns"><button class="btn small ghost" data-cfc="${esc(cardKey(r))}">FC에게 알림</button></div>` : ''}</div></div>`; }).join('')}</div>`; }).join('')}
+    </div><div>
+      <div class="card"><div class="cal-top"><button class="btn small ghost" data-mon="-1">이전 달</button><b>${S.secY}년 ${S.secM + 1}월 처리</b><button class="btn small ghost" data-mon="1">다음 달</button></div>
+        <div class="muted">체크는 달마다 따로 남아요. 이체일 일정은 업무 캘린더에도 떠요 (주말이면 앞 금요일).</div></div>
+      <div class="card"><div class="card-h"><h2>카드 만료 임박</h2><span class="sub">두 달 안 · ${soon.length}건</span></div>
+        ${soon.map(r => `<div class="exp-item"><div><div class="t1">${esc(r.cust)} <span class="sub">${esc(r.ins)}</span></div><div class="t2">FC ${esc(r.fc)} · 카드 ${esc(r.exp.replace('-', '.'))}</div></div></div>`).join('') || '<div class="empty">없어요.</div>'}
+        ${soon.length ? `<button class="btn block" id="cardExpGo" style="margin-top:10px">담당 FC에게 새 카드 받기 알림</button>` : ''}</div>
+    </div></div>`;
+    $('cardFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return;
+      try { const rows = await cardParse(f); if (!rows.length) return toast('표 머리(FC·이체일·보험사·성명)를 찾지 못했어요');
+        lsSet(CARD_KEY, JSON.stringify({ file: f.name, at: new Date().toISOString(), rows })); toast(`${rows.length}건 읽었어요 (주민번호·카드번호는 버림)`); drawCard(); }
+      catch (err) { toast('읽기 실패: ' + err.message); } finally { e.target.value = ''; } };
+    box.querySelectorAll('[data-mon]').forEach(b => b.onclick = () => { const d = new Date(S.secY, S.secM + Number(b.dataset.mon), 1); S.secY = d.getFullYear(); S.secM = d.getMonth(); view(); });
+    box.querySelectorAll('[data-cdone]').forEach(b => b.onclick = async () => { const key = b.dataset.cdone, on = S.secD.done.has(key);
+      const { error } = on ? await sb.from('sec_done').delete().eq('key', key) : await sb.from('sec_done').insert({ key });
+      if (error) return toast(error.message); on ? S.secD.done.delete(key) : S.secD.done.add(key); drawCard(); });
+    box.querySelectorAll('[data-cfc]').forEach(b => b.onclick = () => { const r = CR.rows.find(x => cardKey(x) === b.dataset.cfc); if (!r) return;
+      sendSheet({ title: '카드납 알림', intro: '문구를 고쳐서 보내세요. 주민번호·카드번호는 넣지 마세요.', edit: true, key: `cardfc:${ym}:${cardKey(r)}`, kind: 'card',
+        msgs: [{ ids: [fcId(r.fc)], title: `카드납 확인 · ${r.cust} 고객`, body: `${r.cust} 고객 ${r.ins} 카드납(${r.day === 'end' ? '말일' : r.day + '일'} 이체)이 ${r.note && /한도/.test(r.note) ? '한도초과로 ' : ''}승인되지 않았어요. 고객님께 확인 부탁드려요.`, url: '?tab=home' }] }); });
+    if ($('cardExpGo')) $('cardExpGo').onclick = () => cardExpNotify(`cardexp:${S.secY}-${S.secM + 1}`);
+    if (S.cardDay){ const el = $('cd-' + S.cardDay); S.cardDay = null; if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }
+  }
+  function cardExpNotify(key){
+    const CR = cardGet(); if (!CR) return toast('카드납 파일을 먼저 올려 주세요');
+    const by = {}; CR.rows.filter(cardSoon).forEach(r => { const id = P.find(p => p.name === r.fc)?.id; if (id) (by[id] = by[id] || []).push(r); });
+    sendSheet({ title: '카드 만료 임박 알림', intro: '두 달 안에 카드 유효기간이 끝나는 고객이 있는 FC에게 가요.', key, kind: 'card',
+      msgs: Object.entries(by).map(([id, L]) => ({ ids: [id], title: `카드 만료 임박 ${L.length}건`, body: `${L.map(r => `${r.cust}(${r.ins}, ${r.exp.replace('-', '.')})`).join(', ')}\n새 카드 정보를 받아 비서에게 전해 주세요.`, url: '?tab=home' })) });
   }
 
   /* ---------------- 1등 사진판 (먼슬리 FC·SM 건수·CANP 1등) ---------------- */

@@ -303,7 +303,7 @@ function renderShell(){
 function menuItems(){
   const T = (tab, label, items) => ({ tab, label, items });
   const hv = (l, v, a) => [l, 'homeView', v, a], wv = (l, v, a) => [l, 'workView', v, a], rv = (l, v) => [l, 'rankView', v];
-  const secT = T('sec', '비서 업무', [['업무 캘린더', 'secView', 'cal'], ['위촉', 'secView', 'appt'], ['시험·동의서', 'secView', 'exam'], ['1등 사진판', 'secView', 'photo']]);
+  const secT = T('sec', '비서 업무', [['업무 캘린더', 'secView', 'cal'], ['카드납', 'secView', 'card'], ['위촉', 'secView', 'appt'], ['시험·동의서', 'secView', 'exam'], ['1등 사진판', 'secView', 'photo']]);
   const workT = T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]);
   if (isSec()) return [secT, T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]), workT,
     T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null]])];
@@ -4527,7 +4527,7 @@ function screenLabel(){
   if (t === 'home') return '홈 › ' + (HV_L[S.homeView || 'today'] || '오늘');
   if (t === 'work') return '계약관리 › ' + (WV_L[S.workView || 'todo'] || '');
   if (t === 'team' || t === 'branch'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return (t === 'team' ? '우리 팀' : '지점 관리') + (sec ? ' › ' + sec : ''); }
-  if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판' }[S.secView || 'cal'] || '');
+  if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', card: '카드납', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판' }[S.secView || 'cal'] || '');
   if (t === 'office'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return '지점 현황' + (sec ? ' › ' + sec : ''); }
   return ({ tools: '도구', rank: '랭킹', more: '내 정보', canp: '총무', sperf: '실적' })[t] || t;
 }
