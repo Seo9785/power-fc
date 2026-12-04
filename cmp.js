@@ -206,7 +206,7 @@ async function hubCmp(){
     const groups = {}; show.forEach(x => { const k = x.member_id ? (P[x.member_id]?.name || x.fc_name || '?') : '배정 안 됨'; (groups[k] = groups[k] || []).push(x); });
     const keys = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
     const asg = canAssign ? people.filter(p => p.active !== false) : [];
-    h.innerHTML = `<div class="card"><div class="card-h"><h2>비교확인서</h2><span class="sub">에즈 계약목록 · 올해 계약${sync ? ' · ' + mzcTime(sync) + ' 읽음' : ''}</span></div>
+    h.innerHTML = `<div class="card"><div class="card-h"><h2>비교확인서</h2><span class="sub">에즈 계약목록 · 지난달·이번달 계약${sync ? ' · ' + mzcTime(sync) + ' 읽음' : ''}</span></div>
         <div class="kpi"><div><b style="color:${open.length ? 'var(--bad)' : 'inherit'}">${open.length}</b><span>미작성</span></div><div><b>${req.length + sent.length}</b><span>보냄·보내는 중</span></div><div><b>${clr.length}</b><span>작성 끝 (2주)</span></div></div>
         <div class="seg" style="margin-top:10px">${[['open', `미작성 ${open.length}`], ['req', `보내는 중 ${req.length}`], ['sent', `보냄 ${sent.length}`], ['done', `작성 끝 ${clr.length}`], ...(un.length && canAssign ? [['un', `배정 안 됨 ${un.length}`]] : [])].map(([k, l]) => `<button data-cf="${k}" class="${S.cmpFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         <div class="foot">전용 PC가 평일 2시간마다 에즈 계약목록에서 비교설명이 'N'인 계약을 읽어 담당 FC에게 보여 줘요. FC가 고객 번호를 넣으면 PC가 에즈에서 보내요. 고객이 작성하면 다음 목록에서 빠져요.</div></div>

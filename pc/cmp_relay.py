@@ -37,7 +37,12 @@ INFO_IN, INFO_OUT = "powerfc-cmp-v1", "powerfc-cmp-url-v1"
 KEY = HERE / "out" / "pc_key.pem"          # 동의서 처리(consent_relay)와 같은 키 파일. 서버엔 이름 'ez' 로 올림
 SEND_ON = HERE / "out" / "cmp_send_on.txt"
 LIST_EVERY = int(os.environ.get("CMP_LIST_EVERY", "120")) * 60
-START = os.environ.get("CMP_FROM") or f"{datetime.date.today().year}-01-01"   # 서정원 결정: 올해 계약
+def _two_months():   # 서정원 결정(2026-12-04): 지난달 1일부터 오늘까지 (12월이면 11·12월)
+    t = datetime.date.today().replace(day=1)
+    return (t - datetime.timedelta(days=1)).replace(day=1).isoformat()
+
+
+START = os.environ.get("CMP_FROM") or _two_months()
 say = E.say
 
 
