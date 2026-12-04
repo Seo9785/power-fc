@@ -593,6 +593,8 @@ Deno.serve(async (req) => {
       if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
       const { data: me } = await sb.from("profiles").select("active").eq("id", u.user.id).maybeSingle();
       if (!me?.active) return json({ error: "승인된 사용자만 쓸 수 있어요" }, 403);
+      const { data: quota, error: qe } = await sb.rpc("ai_quota_hit", { p_member: u.user.id, p_max: 30 });
+      if (!qe && quota === false) return json({ error: "AI 문구 추천은 하루 30번까지예요. 내일 다시 써 주세요" }, 429);
       const r = await infoSuggest(body);
       return json(r, r.error ? 400 : 200);
     }
@@ -619,6 +621,15 @@ Deno.serve(async (req) => {
       const ids = (owners || []).map((x: any) => x.id).filter((id: string) => id !== fb.member_id);
       const r = await sendTo(ids, () => ({ title: `의견 · ${who?.name || ""} ${who?.grade || ""}${fb.screen ? ` (${fb.screen})` : ""}`, body: String(fb.body).slice(0, 140), url: APP + "?tab=branch&f=feedback", tag: "fb-" + fb.id }));
       return json({ event: "feedback", ...r });
+    }
+    if (kind === "event" && body.event === "security") {   // 보안 알림(050): 많이 열람·권한 변경·이름/메리츠 사번 변경 → 운영자 폰으로
+      const { data: a } = await sb.from("security_alerts").select("id,kind,detail").eq("id", body.id).maybeSingle();
+      if (!a) return json({ skip: true });
+      const { data: owners } = await sb.from("profiles").select("id").eq("is_owner", true).eq("active", true);
+      const ids = (owners || []).map((x: any) => x.id);
+      const label: Record<string, string> = { bulk_read: "민감정보 많이 열람", role_change: "권한 변경", name_change: "이름 변경", meritz_change: "메리츠 사번 변경" };
+      const r = await sendTo(ids, () => ({ title: `보안 알림 · ${label[a.kind] || a.kind}`, body: String(a.detail || "").slice(0, 160), url: APP + "?tab=branch", tag: "sec-alert-" + a.id }));
+      return json({ event: "security", ...r });
     }
     if (kind === "ack_ring") {   // 평일 9~19시 10분마다: 확인 안 한 사람 폰을 다시 울림 (확인하면 멈춤, 서정원 2026-12-04)
       const { data: pend } = await sb.rpc("ack_pending_all");
