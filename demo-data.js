@@ -245,6 +245,10 @@
     switch (name){
       case 'perf': case 'perf_asm': return R(perfRows(a.p_from, a.p_to));
       case 'perf_team': { const rows = perfRows(a.p_from, a.p_to); return R(['체험1팀', '체험2팀'].map((t, i) => { const l = rows.filter(x => x.team === t); return { team_id: i ? T2 : T1, team: t, sm_name: i && MODE_SEC ? '조성재' : '김체험', members: l.length, ...['cnt', 'cmip', 'canp'].reduce((o, k) => (o[k] = l.reduce((s, x) => s + x[k], 0), o), {}) }; })); }
+      case 'perf_by_insurer': { const G = ['라이나', '동양생명', '한화', '삼성', 'ABL', '미래에셋', 'KB', '흥국']; const out = [];   // 체험: 사람마다 보험사 1~2곳에 나눔
+        perfRows(a.p_from, a.p_to).forEach((r, i) => { const n = 1 + (i % 2), gs = [G[i % G.length], G[(i + 3) % G.length]].slice(0, n);
+          gs.forEach((g, j) => { const f = n === 1 ? 1 : j ? 0.4 : 0.6; out.push({ member_id: r.member_id, name: r.name, team: r.team, group_name: g, cnt: Math.max(j ? 0 : 1, Math.round(r.cnt * f)), cmip: Math.round(r.cmip * f), canp: Math.round(r.canp * f) }); }); });
+        return R(out.filter(x => x.cnt > 0)); }
       case 'three_w': return R([{ streak: 2, best: 4, this_week: 1 }]);
       case 'three_w_board': return R([me, ...mates].filter(p => p.grade !== '스태프').map((p, i) => ({ member_id: p.id, name: p.name, team: '체험1팀', streak: (MODE_SEC ? [25, 51, 3, 1, 0, 2, 75] : [2, 5, 3, 1, 0, 2])[i] || 0, best: 5, this_week: i % 3 })).sort((x, y) => y.streak - x.streak));
       case 'retention': return R([{ policies: 24, raised: 18000000, kept: 16740000, rate: 93 }]);

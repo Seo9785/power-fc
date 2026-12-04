@@ -72,6 +72,14 @@ def read_meritz(q):
     return bojang_meritz.read(q)
 
 
+def _where(e):
+    """고객 정보 없이 오류 종류와 위치(파일:줄)만 — 앱 화면과 PC 창에 같이 보임"""
+    import traceback
+    tb = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith(".py")]
+    at = f"{os.path.basename(tb[-1].filename)}:{tb[-1].lineno}" if tb else "?"
+    return f"({type(e).__name__} @ {at})"
+
+
 def one_bojang(P, key, tok):
     """보장분석 불러오기 요청 1건 처리. 처리했으면 True"""
     rows = P.http("POST", "/rest/v1/rpc/bojang_next", {}, tok) or []
@@ -92,7 +100,7 @@ def one_bojang(P, key, tok):
             P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": st, "p_msg": str(res)[:120]}, tok)
             say(f"보장분석 {st}: {res}")
     except Exception as e:
-        why = str(e)[:120] if isinstance(e, RuntimeError) else "읽기 실패"
+        why = str(e)[:120] if isinstance(e, RuntimeError) else "읽기 실패 " + _where(e)
         if "InvalidTag" in type(e).__name__:
             why = "PC 키가 바뀌었어요. 다시 눌러 주세요"
         P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": "fail", "p_msg": why}, tok)
@@ -172,10 +180,12 @@ def check_idle_popup():
     try:
         import consent_meritz
         if consent_meritz.idle_popup():
-            say("메리츠 자동로그아웃 안내가 떠 있어요. 공용 PC에서 '연장'을 눌러 주세요")
+            say("메리츠 자동로그아웃 안내가 떠 있어요. 공용 PC에서 '연장'을 눌러 주세요 (그동안 요청은 대기)")
             mz_alert("mz_idle", gap=900)
+            return True
     except Exception as e:
         say(f"자동로그아웃 안내 확인 실패: {type(e).__name__}")
+    return False
 
 
 # 감시: 메리츠 창이나 인터넷이 멈춰 한 작업이 너무 오래 서 있으면 프로그램을 끝내고
@@ -204,7 +214,7 @@ def run():
     say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
     last_keep, mz_state = time.time(), "ok"
-    last_idle = time.time()
+    last_idle, idle_up = time.time(), False
     _watchdog()
     while True:
         _beat[0] = time.time()
@@ -213,7 +223,7 @@ def run():
                 mz_state, last_keep = keep_meritz(mz_state), time.time()
             if mz_state == "ok" and time.time() - last_idle > IDLE_EVERY:
                 check_idle_popup()
-                last_idle = time.time()
+                last_idle, idle_up = time.time(), False
             if time.time() - last_tok > 1800:
                 tok, last_tok = P.login(), time.time()
             if mz_state != "ok":

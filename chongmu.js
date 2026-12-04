@@ -29,7 +29,7 @@ const NOTICE_TPL = [
   { k: '연차', title: '총무 연차 공지', body: (n) => `${n} 총무 ○/○(○) 연차입니다.\n\n대직: ○○ 총무님\n※ 접수 외 다른 업무 불가 ※` },
   { k: '수수료', title: '수수료 오픈 공지', body: () => { const d = new Date(); return `${d.getFullYear()}년 ${d.getMonth() + 1}월 지급수수료가 오픈되었습니다.\n\nAZ Portal 명세서 "수수료상세내역"을 꼭 확인한 뒤, 문의할 증권번호나 내용을 정리해서 항목별 담당자에게 문의해 주세요. 명세 확인 없이 하는 문의는 응대가 어렵습니다.\n\n명세서 확인 경로\n1. AZ Portal → 수수료관리 → 수수료지급내역조회 → "FP수수료명세서조회" → 조회 → 오른쪽 위 "수수료상세내역" (엑셀 전환 가능)\n2. 엑셀을 받아 탭별 상세내역 확인\n3. 문의할 증권번호·내용 확인 후 담당자에게 전화\n\n수수료 송금일: ○/○(○)`; } },
   { k: '정착지원비', title: '정착지원비 일정 안내', body: () => `${new Date().getMonth() + 1}월 정착지원비 일정 안내\n\n실적 기준: 생명보험(보장성·종신) 2건 이상 + 20만원 이상 (저축·실손·연금 제외)\n\n○차 위촉자 업적 마감: ○/○\n○차 위촉자 업적 마감: ○/○` },
-  { k: '보험사', title: '[보험사] 공지', body: () => `[○○생명] \n\n변경 내용: \n적용일: ○/○\n\n자세한 자료는 앱 도구 › 보험사 자료실에서 볼 수 있어요.` },
+  { k: '보험사', title: '[보험사] 공지', body: () => `[○○생명] \n\n변경 내용: \n적용일: ○/○\n\n자세한 자료는 앱 업무 › 보험사 자료실에서 볼 수 있어요.` },
   { k: '마감', title: 'SM 위임서류·소속변경·계좌변경 마감', body: () => `SM 위임서류 / 소속변경 / 수수료계좌변경 신청서\n서류 접수 마감: ○/○(○) 오전 중\n\n기한이 지나면 다음 달로 넘어갑니다.` },
   { k: '사무실', title: '사무실 공지', body: () => '' },
 ];
@@ -421,7 +421,7 @@ async function renderInsDocs(box, admin){
     const { error } = await sb.from('insurer_docs').insert(row);
     if (error){ $('idSave').disabled = false; return toast('저장 실패: ' + error.message); }
     if ($('idPush').checked){
-      const { data: n } = await sb.from('notices').insert({ kind: 'notice', title: `[${insurer}] ${title}`, body: `${row.body}\n\n자료는 도구 › 보험사 자료실에 있어요.`, audience: 'all', author_id: S.me.id }).select().single();
+      const { data: n } = await sb.from('notices').insert({ kind: 'notice', title: `[${insurer}] ${title}`, body: `${row.body}\n\n자료는 업무 › 보험사 자료실에 있어요.`, audience: 'all', author_id: S.me.id }).select().single();
       if (n){ const r = await wsCall('push_notice', { notice_id: n.id }); toast(r.error ? '올렸어요 (알림 실패)' : `올리고 폰 ${r.ok || 0}개에 알렸어요`); }
     } else toast('올렸어요');
     re();

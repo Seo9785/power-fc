@@ -196,19 +196,48 @@ def silbi_gen(start):
     return "5세대"
 
 
+def num(v):
+    """메리츠 금액 칸 → 정수. '1,000' · '12.5' · None · '' 모두 받음 (2026-12-04: 모양이 다른 값 하나로 전체가 실패하던 것 막기)"""
+    t = re.sub(r"[^\d.\-]", "", str(v if v is not None else ""))
+    try:
+        return int(float(t)) if t not in ("", ".", "-") else 0
+    except ValueError:
+        return 0
+
+
+def _s(v):
+    return "" if v is None else str(v)
+
+
+def _paid_up(start, years, today):
+    """납입 끝났는지. 2월 29일 가입 같은 날짜도 안전하게"""
+    d = re.sub(r"\D", "", start or "")
+    if not years or len(d) < 8:
+        return False
+    y, m, dd = int(d[:4]) + years, int(d[4:6]) or 1, int(d[6:8]) or 1
+    for back in range(4):
+        try:
+            return today >= datetime.date(y, m, dd - back)
+        except ValueError:
+            continue
+    return False
+
+
 def _ok(x):
     return (x.get("kcisFamtCovStatNm") or x.get("covStatNm") or "").startswith("정상")
 
 
 def classify(raw, today):
-    covs = [x for x in raw["famt"] + raw["pmmi"] if _ok(x)]
+    covs = [dict(x, sbcAmt=num(x.get("sbcAmt")), covNm=_s(x.get("covNm")), gurtDivCd=_s(x.get("gurtDivCd")), polNo=_s(x.get("polNo")),
+                 insBgnDt=_s(x.get("insBgnDt"))) for x in (raw.get("famt") or []) + (raw.get("pmmi") or []) if _ok(x)]
     out = []
-    for c in raw["ctr"]:
+    for c in raw.get("ctr") or []:
         if c.get("maCtrStatNm") != "정상":
             continue
+        c = dict(c, otsdInscoCd=_s(c.get("otsdInscoCd")), polNo=_s(c.get("polNo")), insBgnDt=_s(c.get("insBgnDt")), pdNm=_s(c.get("pdNm")))
         life = c["otsdInscoCd"].startswith("L")
         mine = [x for x in covs if x["polNo"] == c["polNo"] and x["insBgnDt"] == c["insBgnDt"]]
-        amt = lambda code: sum(int(x["sbcAmt"] or 0) for x in mine if x["gurtDivCd"] == code)
+        amt = lambda code: sum(x["sbcAmt"] for x in mine if x["gurtDivCd"] == code)
         note, cov = [], {}
         if life:   # 일반사망·수술·입원은 생보만, 질병/재해 중 작은 값
             dis, acc = amt("A09"), amt("A03")
@@ -226,8 +255,8 @@ def classify(raw, today):
         cov["cancer"] = man(amt("B01"))   # 생활자금 담보(B01)도 포함
         if any(x["gurtDivCd"] == "B01" and ("생활자금" in x["covNm"] or "생활비" in x["covNm"]) for x in mine):
             note.append("생활자금 포함")
-        cov["cancerSurg"] = {"a": man(amt("C01")), "b": man(sum(int(x["sbcAmt"] or 0) for x in mine if x["gurtDivCd"] == "B17" and "표적" in x["covNm"]))}
-        pick = lambda w: max([int(x["sbcAmt"] or 0) for x in mine if not x["gurtDivCd"] and "암" in x["covNm"] and w in x["covNm"]
+        cov["cancerSurg"] = {"a": man(amt("C01")), "b": man(sum(x["sbcAmt"] for x in mine if x["gurtDivCd"] == "B17" and "표적" in x["covNm"]))}
+        pick = lambda w: max([x["sbcAmt"] for x in mine if not x["gurtDivCd"] and "암" in x["covNm"] and w in x["covNm"]
                               and "요양병원암" not in x["covNm"] and not any(k in x["covNm"] for k in ("상급종합", "대형병원"))] or [0])
         ch, co = pick("입원"), pick("통원")
         cov["cancerHosp"] = {"a": man(ch), "b": man(co)}
@@ -235,7 +264,7 @@ def classify(raw, today):
             note.append("암입원은 4일 이상 일당이 섞일 수 있음(메리츠 기준)")
         for x in mine:   # 미분류 진단 담보
             if x.get("nwFamtCovDivCd") == "A9999" and "진단" in x["covNm"]:
-                note.append(f"{x['covNm']} {int(x['sbcAmt'] or 0) // 10:,}만 별도(지급 방식 확인 필요)")
+                note.append(f"{x['covNm']} {x['sbcAmt'] // 10:,}만 별도(지급 방식 확인 필요)")
         cov["brain"], cov["heart"] = man(amt("B07")), man(amt("B09"))
         if any(x["gurtDivCd"] in ("F01", "F02", "F03", "F04") for x in mine):
             cov["silbi"] = {"a": silbi_gen(c["insBgnDt"])}
@@ -243,17 +272,25 @@ def classify(raw, today):
         if drv:
             cov["driver"] = {"a": " · ".join(f"{n} {man(amt(k))}만" for k, n in drv)}
         cov = {k: v for k, v in cov.items() if v and v != {"a": "", "b": ""}}
-        if not int(c.get("pyPrem") or 0):
+        if not num(c.get("pyPrem")):
             note.append("보험료 0원으로 조회됨(다른 계약에 포함됐을 수 있음)")
-        paid, start = int(c.get("pyPrd") or 0), c["insBgnDt"]
+        paid, start = num(c.get("pyPrd")), c["insBgnDt"]
         out.append({
             "ins": c.get("otsdInscoNm") or c["otsdInscoCd"], "kind": "life" if life else "damage",
             "product": next((v for k, v in PRODUCT if k in c["pdNm"]), "기타"), "full": c["pdNm"],
-            "start": _dt(start), "end": "" if c.get("insEdDt") == "99991231" else _dt(c.get("insEdDt")),
+            "start": _dt(start), "end": "" if _s(c.get("insEdDt")).startswith("9999") else _dt(_s(c.get("insEdDt"))),
             "renew": "갱신" in c["pdNm"] or sum("갱신" in x["covNm"] for x in mine) > len(mine) / 2,
-            "paidUp": bool(paid) and today >= datetime.date(int(start[:4]) + paid, int(start[4:6]), int(start[6:8])),
-            "premium": int(c.get("pyPrem") or 0), "term": f"{paid}년납" if paid else "", "cov": cov, "note": " / ".join(note)})
+            "paidUp": _paid_up(start, paid, today),
+            "premium": num(c.get("pyPrem")), "term": f"{paid}년납" if paid else "", "cov": cov, "note": " / ".join(note)})
     return out
+
+
+def _where(e):
+    """고객 정보 없이 오류 종류와 우리 코드 위치만"""
+    import traceback
+    here = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith(("bojang_meritz.py", "mz_common.py", "mz_consent.py"))]
+    at = f"{os.path.basename(here[-1].filename)}:{here[-1].lineno}" if here else "?"
+    return f"({type(e).__name__} @ {at})"
 
 
 def read(q, today=None):
@@ -263,19 +300,18 @@ def read(q, today=None):
     except Exception as e:
         if isinstance(e, RuntimeError):
             return "fail", str(e)[:60]
-        # 고객 정보 없이 오류 종류와 우리 코드 위치만 남긴다.
-        import traceback
-        here = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith(("bojang_meritz.py", "mz_common.py", "mz_consent.py"))]
-        at = f"{os.path.basename(here[-1].filename)}:{here[-1].lineno}" if here else "?"
-        return "fail", f"메리츠 화면 오류({type(e).__name__} @ {at})"
+        return "fail", "메리츠 화면 오류" + _where(e)
     if st != "done":
         return st, raw
-    cus = raw["cus"]
-    end = re.sub(r"\D", "", cus.get("e") or "")
-    return "done", {
-        "고객": {"name": cus["n"], "birth": _dt(cus["b"]), "gender": {"1": "남", "2": "여"}.get(str(cus.get("g")), "")},
-        "계약": classify(raw, today),
-        "동의만료": f"{end[:4]}-{end[4:6]}-{end[6:8]}" if len(end) == 8 else ""}
+    try:
+        cus = raw["cus"]
+        end = re.sub(r"\D", "", _s(cus.get("e")))
+        return "done", {
+            "고객": {"name": _s(cus.get("n")), "birth": _dt(_s(cus.get("b"))), "gender": {"1": "남", "2": "여"}.get(str(cus.get("g")), "")},
+            "계약": classify(raw, today),
+            "동의만료": f"{end[:4]}-{end[4:6]}-{end[6:8]}" if len(end) == 8 else ""}
+    except Exception as e:   # 분류 중 오류도 고객 정보 없이 종류·위치만
+        return "fail", "분류 오류" + _where(e)
 
 
 def selftest():
@@ -294,6 +330,11 @@ def selftest():
     assert "암진단금2 600만 별도" in a["note"] and a["cov"]["brain"] == "100"
     assert b["cov"]["silbi"]["a"] == "3세대" and "보험료 0원" in b["note"] and b["kind"] == "damage"
     assert silbi_gen("20260506") == "5세대" and silbi_gen("20260505") == "4세대"
+    # 모양이 다른 값: 쉼표·소수 금액, 빈 상품명, 2월 29일 가입
+    raw2 = {"ctr": [{"polNo": "X", "otsdInscoCd": None, "pdNm": None, "insBgnDt": "20200229", "insEdDt": None, "maCtrStatNm": "정상", "pyPrem": "50,000", "pyPrd": "5"}],
+            "famt": [cov("X", "B01", "1,000", None, insBgnDt="20200229"), cov("X", "B07", "12.5", "뇌혈관", insBgnDt="20200229")], "pmmi": []}
+    x = classify(raw2, datetime.date(2026, 12, 3))[0]
+    assert x["cov"]["cancer"] == "100" and x["premium"] == 50000 and x["paidUp"] is True and x["product"] == "기타"
     print("보장분석 분류 OK")
 
 
