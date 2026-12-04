@@ -91,13 +91,24 @@ window.SEC = (function(){
       }
       if (a.exam_passed_at && !a.info_got_at) out.push({ k: 'apptReq', d: a.exam_passed_at, t: `위촉정보·서류 요청 · ${a.name}`, s: '합격 → 도입자·SM에게 위촉정보와 서류 요청', key: `req:${a.id}`, ap: a, act: 'req' });
     });
-    D.ev.forEach(e => out.push({ k: 'ev', d: e.day, t: e.title, s: e.memo || '직접 넣은 일정', key: `ev:${e.id}`, ev: e }));
+    D.ev.forEach(e => out.push({ k: 'ev', d: e.day, t: (e.kind === 'ops' ? '총무 · ' : '') + e.title, s: e.memo || (e.kind === 'ops' ? '총무 일정' : '직접 넣은 일정'), key: `ev:${e.id}`, ev: e }));
     return out.filter(x => x.d >= iso(new Date(y, m, 1)) && x.d <= iso(new Date(y, m + 1, 0))).sort((a, b) => a.d.localeCompare(b.d));
   }
   const isDone = (it) => S.secD.done.has(it.key) || (it.ap && it.k === 'fee' && it.ap.exam_fee_paid) || (it.k === 'apptReq' && it.ap.info_got_at);
 
   /* ---------------- 화면 ---------------- */
+  // 총무 화면에서 위촉 목록만 빌려 쓸 때(apView)는 그 칸만 다시 그림
+  const refresh = () => S.secBox && document.body.contains(S.secBox) ? apView(S.secBox, S.secOpts) : view();
+  async function apView(box, opts = {}){
+    S.secBox = box; S.secOpts = opts;
+    if (S.secY == null){ const n = new Date(); S.secY = n.getFullYear(); S.secM = n.getMonth(); S.secDay = today(); }
+    if (!box.querySelector('.sec-grid')) box.innerHTML = `<div class="card"><div class="empty loading">불러오는 중…</div></div>`;
+    if (!S.teams?.length) await loadTeams();
+    await loadAll();
+    drawApList(opts.mode || 'appt');
+  }
   async function view(){
+    S.secBox = null; S.secOpts = null;
     S.secView = S.secView || 'cal';
     if (S.secY == null){ const n = new Date(); S.secY = n.getFullYear(); S.secM = n.getMonth(); S.secDay = today(); }
     const v = $('view');
@@ -204,7 +215,7 @@ window.SEC = (function(){
       $('ssGo').disabled = true; $('ssGo').textContent = '보내는 중…';
       const r = await push({ key, kind, msgs: pick });
       if (r.error){ $('ssGo').disabled = false; $('ssGo').textContent = '다시 보내기'; return toast('보내지 못했어요: ' + r.error); }
-      close(); toast(`보냈어요 · ${r.people ?? ''}명에게 (폰 ${r.ok || 0}대 받음)`); view();
+      close(); toast(`보냈어요 · ${r.people ?? ''}명에게 (폰 ${r.ok || 0}대 받음)`); refresh();
     };
   }
   async function push(payload){
@@ -276,7 +287,7 @@ window.SEC = (function(){
     const team = spaced(teamName(a.team_id)), intro = personName(a.introducer_id), sm = smOf(a.team_id)?.name;
     const stTag = { exam: 't-sub', edu: 't-warn', docs: 't-warn', done: 't-ok', dropped: 't-bad' }[a.stage];
     const dateIn = (k, l) => `<div><label>${l}</label><input type="date" data-af="${k}" value="${a[k] || ''}" /></div>`;
-    const head = `<div class="row-b" data-aopen="${a.id}" style="cursor:pointer"><div><b>${esc(a.name)}</b> <span class="tag ${stTag}">${(STAGES.find(s => s[0] === a.stage) || [])[1]}</span>${S.secD.pii.has(a.id) ? ' <span class="tag t-sub">개인정보 있음</span>' : ''}
+    const head = `<div class="row-b" data-aopen="${a.id}" style="cursor:pointer"><div><b>${esc(a.name)}</b> <span class="tag ${stTag}">${(STAGES.find(s => s[0] === a.stage) || [])[1]}</span>${S.secD.pii.has(a.id) ? ' <span class="tag t-sub">개인정보 있음</span>' : ''}${a.round_id ? ' <span class="tag t-sub">취합 연결</span>' : ''}${a.ops_checked_at ? ' <span class="tag t-ok">총무 검토</span>' : ''}${a.hq_sent_at ? ' <span class="tag t-ok">본사 제출</span>' : ''}
         <div class="t2">${esc(team || '팀 없음')} · 도입자 ${esc(intro || '-')}${a.region ? ' · ' + esc(a.region) : ''}</div></div>
       <div class="sub" style="text-align:right">${mode === 'exam' ? (a.exam_date ? `시험 ${md(a.exam_date)}` : '시험일 미정') : `서류 ${nDocs}/${DOCS.length}`}<br>${a.exam_fee_paid ? '시험비 입금' : mode === 'exam' ? '<span style="color:var(--bad)">시험비 미입금</span>' : ''}</div></div>`;
     if (!open) return `<div class="card sec-ap">${head}</div>`;
@@ -303,7 +314,9 @@ window.SEC = (function(){
         <button class="btn small ghost" data-cp="exam">시험정보 양식 복사</button>
         <button class="btn small ghost" data-cp="docs">필요서류 안내 복사</button>
         <button class="btn small ghost" data-sign="1">시험 동의서 서명 받기</button>
-        <button class="btn small" data-an="${a.stage === 'exam' ? 'toOpsExam' : 'toOpsAppt'}">${a.stage === 'exam' ? '시험 서류 총무께 전달' : '위촉 서류 총무께 전달'}</button>
+        ${S.secOpts?.ops ? `<button class="btn small${a.ops_checked_at ? ' ghost' : ''}" data-ops="ops_checked_at">${a.ops_checked_at ? `총무 검토 끝 ${md(a.ops_checked_at)} (취소)` : '총무 검토 끝'}</button>
+          <button class="btn small${a.hq_sent_at ? ' ghost' : ''}" data-ops="hq_sent_at">${a.hq_sent_at ? `본사 제출 ${md(a.hq_sent_at)} (취소)` : '본사 제출'}</button>`
+          : `<button class="btn small" data-an="${a.stage === 'exam' ? 'toOpsExam' : 'toOpsAppt'}">${a.stage === 'exam' ? '시험 서류 총무께 전달' : '위촉 서류 총무께 전달'}</button>`}
       </div>
       <div class="row-b" style="margin-top:12px"><span class="sub">도입자 ${esc(intro || '-')} · SM ${esc(sm || '-')}</span><button class="btn small danger" data-adel="1">후보 지우기</button></div>
     </div>`;
@@ -321,7 +334,8 @@ window.SEC = (function(){
   function drawAppt(){ drawApList('appt'); }
   function drawExam(){ drawApList('exam'); }
   function drawApList(mode){
-    const box = $('secMain'); if (!box) return;
+    const box = S.secBox || $('secMain'); if (!box) return;
+    const OPS = !!S.secOpts?.ops;
     const L = apList(mode), all = S.secD.ap;
     const cnt = (f) => f === 'active' ? all.filter(a => !['done', 'dropped'].includes(a.stage)).length : all.filter(a => a.stage === f).length;
     const side = mode === 'exam'
@@ -338,7 +352,7 @@ window.SEC = (function(){
         ${L.map(a => apCard(a, mode)).join('')}
       </div>
       <div>${side}</div></div>`;
-    box.querySelectorAll('[data-af2]').forEach(b => b.onclick = () => { S.secApF = b.dataset.af2; drawAppt(); });
+    box.querySelectorAll('[data-af2]').forEach(b => b.onclick = () => { S.secApF = b.dataset.af2; drawApList(mode); });
     $('cpExamBlank') && ($('cpExamBlank').onclick = () => copyText(examForm(), '시험정보 양식을 복사했어요'));
     $('cpApptBlank') && ($('cpApptBlank').onclick = () => copyText(apptForm(), '위촉정보 양식을 복사했어요'));
     $('cpDocsBlank') && ($('cpDocsBlank').onclick = () => copyText(DOCS_TXT, '필요서류 안내를 복사했어요'));
@@ -351,7 +365,7 @@ window.SEC = (function(){
       $('anT').onchange = fillI; $('anN').focus();
       $('anSave').onclick = async () => { const n = $('anN').value.trim(); if (!n) return toast('이름을 넣어 주세요');
         const { data, error } = await sb.from('appointees').insert({ name: n, team_id: $('anT').value || null, introducer_id: $('anI').value || null, exam_date: $('anE').value || null, stage: 'exam' }).select().single();
-        if (error) return toast(error.message); S.secOpen = data?.id; toast('넣었어요'); view(); }; };
+        if (error) return toast(error.message); S.secOpen = data?.id; toast('넣었어요'); refresh(); }; };
     box.querySelectorAll('[data-aopen]').forEach(h => h.onclick = () => { S.secOpen = S.secOpen === h.dataset.aopen ? null : h.dataset.aopen; S.secPii = null; drawApList(mode); });
     const card = box.querySelector('.sec-ap.open'); if (!card) return;
     const a = S.secD.ap.find(x => x.id === card.dataset.aid);
@@ -365,8 +379,10 @@ window.SEC = (function(){
       const v = S.secPii?.id === a.id ? S.secPii.v : (S.secD.pii.has(a.id) && confirm('저장된 개인정보까지 넣어 복사할까요? (열람 기록이 남아요)') ? await piiGet(a.id) : null);
       copyText(k === 'appt' ? apptForm(a, v) : examForm(a, v), k === 'appt' ? '위촉정보를 복사했어요' : '시험정보를 복사했어요'); });
     card.querySelector('[data-sign]').onclick = () => consentOpen(a);
+    card.querySelectorAll('[data-ops]').forEach(b => b.onclick = async () => { const k = b.dataset.ops, val = a[k] ? null : today();
+      if (await apUpdate(a.id, { [k]: val }, val ? '표시했어요' : '취소했어요')){ a[k] = val; drawApList(mode); } });
     card.querySelector('[data-adel]').onclick = async () => { if (!confirm(`${a.name} 후보를 지울까요? 저장된 개인정보도 같이 지워져요.`)) return;
-      const { error } = await sb.from('appointees').delete().eq('id', a.id); if (error) return toast(error.message); S.secOpen = null; view(); };
+      const { error } = await sb.from('appointees').delete().eq('id', a.id); if (error) return toast(error.message); S.secOpen = null; refresh(); };
     card.querySelectorAll('[data-pii]').forEach(b => b.onclick = async () => {
       const k = b.dataset.pii;
       if (k === 'open'){ const v = S.secD.pii.has(a.id) ? await piiGet(a.id) : {}; if (v == null) return; S.secPii = { id: a.id, v }; return drawApList(mode); }
@@ -375,7 +391,7 @@ window.SEC = (function(){
         if (v.rrn && !/^\d{6}-?\d{7}$/.test(v.rrn)) return toast('주민번호는 13자리 숫자로 넣어 주세요');
         if (v.rrn && v.rrn.length === 13) v.rrn = v.rrn.slice(0, 6) + '-' + v.rrn.slice(6);
         const r = DEMO() ? ((window.__DB.appointee_pii = (window.__DB.appointee_pii || []).filter(x => x.appointee_id !== a.id).concat([{ appointee_id: a.id, v }])), { error: null }) : await sb.rpc('appointee_pii_set', { p_id: a.id, p: v });
-        if (r.error) return toast(r.error.message); S.secPii = null; toast('암호화해서 저장했어요'); view(); }
+        if (r.error) return toast(r.error.message); S.secPii = null; toast('암호화해서 저장했어요'); refresh(); }
     });
   }
   async function piiGet(id){
@@ -454,7 +470,7 @@ window.SEC = (function(){
           if (C.a) await apUpdate(C.a.id, { consent_at: today() });
           cnClose(true);
           toast(how === 'button' ? 'PDF 준비 완료 — 아래 "저장·공유"를 눌러 주세요' : '서명 들어간 동의서를 만들었어요 — 서명은 지웠어요');
-          if (S.tab === 'sec') view();
+          if (S.tab === 'sec' || S.secBox) refresh();
         } catch (e) { next.disabled = false; next.textContent = '동의서 PDF 만들기'; toast('PDF 만들기 실패: ' + e.message); }
       };
     }
@@ -537,5 +553,5 @@ window.SEC = (function(){
     return Uint8Array.from(atob(c.toDataURL('image/jpeg', 0.88).split(',')[1]), ch => ch.charCodeAt(0));
   }
 
-  return { view, consentOpen };
+  return { view, apView, consentOpen };
 })();
