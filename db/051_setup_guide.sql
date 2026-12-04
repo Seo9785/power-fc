@@ -40,13 +40,13 @@ language sql stable security definer set search_path = public as $$
                     coalesce((select na from public.setup_status where member_id = p.id), '{}') na),
   sales as (select (p.grade in ('FC', 'ASM', 'SM', 'BM') and not coalesce(p.is_secretary, false)) v),
   items as (
-    select 'install' k, 1 o where 'install' = any((select dev from s))
+    select 'install' k, 1 o where (select dev from s) @> array['install']
     union all select 'meritz', 2 where (select v from sales) and coalesce(p.meritz_no, '') = ''
     union all select 'cred', 3 where (select v from sales) and not exists (select 1 from public.insurer_logins l where l.member_id = p.id)
     union all select 'car', 4 where (select v from sales) and coalesce(p.car_link, '') = ''
     union all select 'lines', 5 where coalesce(p.is_owner, false) and exists (select 1 from public.profiles c where c.active and c.grade = '스태프' and coalesce(c.can_sync, false) and not coalesce(c.is_secretary, false) and c.staff_line is null)
-    union all select 'fav', 6 where 'fav' = any((select dev from s)))
-  select coalesce(array(select k from items where not (k = any((select na from s))) order by o), '{}')
+    union all select 'fav', 6 where (select dev from s) @> array['fav'])
+  select coalesce(array(select k from items where not ((select na from s) @> array[k]) order by o), '{}')
 $$;
 
 -- 아침 알림용 (daily-notify setup_remind, service_role)
