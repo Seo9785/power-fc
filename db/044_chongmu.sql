@@ -194,3 +194,60 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.staff_people() from public, anon;
 grant execute on function public.staff_people() to authenticated;
+
+-- ===================================================================== 총무 = 지점 전체 보기 (서정원 2026-12-04 역할 기준)
+--  총무 2명: 본사·원수사와 지점 소통·공지, 계약관리·변경·유지, 신입 시험 신청·관리, 위촉 업무
+--  → 비서처럼 can_see로 지점 전체 계약을 봄. 가망고객·하루기록 등은 043의 can_see_core 그대로(못 봄)
+create or replace function app.is_ops() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and active and grade = '스태프' and can_sync and not coalesce(is_secretary, false))
+$$;
+grant execute on function app.is_ops() to authenticated;
+create or replace function app.can_see(member uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select app.can_see_core(member) or app.is_secretary() or app.is_ops()
+$$;
+
+-- 위촉·시험: 비서가 서류를 받아 확인 → 총무가 검토·본사 제출. 총무도 보고 고침
+--  (개인정보 appointee_pii_get 열람 범위는 043 그대로: 비서·운영자·그 팀 SM. 총무 추가는 서정원 결정 대기)
+alter table public.appointees add column if not exists round_id uuid references public.staff_requests(id) on delete set null;   -- 어느 취합(차수)에서 왔는지
+alter table public.appointees add column if not exists ops_checked_at date;   -- 총무 검토 끝
+alter table public.appointees add column if not exists hq_sent_at date;       -- 본사 제출
+create or replace function app.can_see_appointee(p_team uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select app.is_secretary() or app.is_owner() or app.is_ops() or exists (
+    select 1 from public.profiles me where me.id = auth.uid() and me.active and me.grade = 'SM'
+      and me.team_id is not null and me.team_id = p_team)
+$$;
+-- 개인정보 열람은 043 범위 그대로 (총무 제외) — 서정원 결정 전까지
+create or replace function app.can_read_pii(p_team uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select app.is_secretary() or app.is_owner() or exists (
+    select 1 from public.profiles me where me.id = auth.uid() and me.active and me.grade = 'SM'
+      and me.team_id is not null and me.team_id = p_team)
+$$;
+grant execute on function app.can_read_pii(uuid) to authenticated;
+create or replace function public.appointee_pii_get(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a record; e bytea;
+begin
+  select * into a from public.appointees where id = p_id;
+  if not found or not app.can_read_pii(a.team_id) then raise exception '볼 수 있는 권한이 없어요'; end if;
+  select enc into e from public.appointee_pii where appointee_id = p_id;
+  if e is null then return '{}'::jsonb; end if;
+  insert into public.audit_log (actor_id, actor_name, tbl, row_id, action)
+  values (auth.uid(), (select name from public.profiles where id = auth.uid()), 'appointee_pii', p_id, 'read');
+  return extensions.pgp_sym_decrypt(e, (select k from app.pii_key))::jsonb;
+end $$;
+drop policy if exists ap_write on public.appointees;
+create policy ap_write on public.appointees for all to authenticated
+  using (app.is_secretary() or app.is_owner() or app.is_ops()) with check (app.is_secretary() or app.is_owner() or app.is_ops());
+
+-- 업무 캘린더 같이 쓰기: kind 'sec'(비서) / 'ops'(총무)
+alter table public.sec_events add column if not exists kind text not null default 'sec' check (kind in ('sec', 'ops'));
+drop policy if exists se_all on public.sec_events;
+create policy se_all on public.sec_events for all to authenticated
+  using (app.is_secretary() or app.is_owner() or app.is_ops()) with check (app.is_secretary() or app.is_owner() or app.is_ops());
+drop policy if exists sd_all on public.sec_done;
+create policy sd_all on public.sec_done for all to authenticated
+  using (app.is_secretary() or app.is_owner() or app.is_ops()) with check (app.is_secretary() or app.is_owner() or app.is_ops());

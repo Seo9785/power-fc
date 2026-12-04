@@ -242,10 +242,10 @@ const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
 const isBranch = () => S.me && (S.me.is_owner || S.me.grade === 'BM');   // 지점 관리 탭 (운영자·지점장)
 const isSec = () => !!(S.me && S.me.is_secretary && S.me.active);   // 비서: 영업 화면 대신 비서 업무 화면
-const wide = () => isBranch() || isSec();   // 지점 전체를 보는 사람 (운영자·지점장·비서)
+const wide = () => isBranch() || isSec() || isChongmu();   // 지점 전체를 보는 사람 (운영자·지점장·비서)
 const canMvp = () => isBranch() || (S.me && S.me.grade === '스태프');   // 랭킹 'MVP 문구' (카톡 공지용)
 function tabs(){
-  if (isChongmu()) return [['ws', ic('work', 22), '총무 업무'], ['more', ic('more', 22), '내 정보']];   // 총무 워크스테이션 (chongmu.js)
+  if (isChongmu()) return [['ws', ic('work', 22), '총무 업무'], ['work', ic('doc', 22), '계약관리'], ['more', ic('more', 22), '내 정보']];   // 총무 워크스테이션 (chongmu.js)
   if (isSec()) return [['sec', ic('work', 22), '비서 업무'], ['sperf', ic('rank', 22), '실적'], ['work', ic('doc', 22), '계약관리'], ['office', ic('manage', 22), '지점 현황'], ['more', ic('more', 22), '내 정보']];
   const t = [['home', ic('home', 22), '홈'], ['work', ic('work', 22), '계약관리'], ['tools', ic('tools', 22), '도구'], ['rank', ic('rank', 22), '랭킹']];
   if (isBranch()) t.push(['branch', ic('manage', 22), '지점 관리']);
@@ -270,7 +270,7 @@ function renderShell(){
     if (S.tab === 'sperf') return viewRank();   // 실적: 지점 랭킹(개인·팀·신입·3W·MVP 문구)
     if (S.tab === 'office') return viewHub();
   } else if (S.tab === 'sec' && S.me.is_owner) return SEC.view();   // 운영자: 메뉴에서 비서 화면 미리보기
-  if (isChongmu() && S.tab !== 'more'){   // 총무: 예전 주소(?tab=canp · ?tab=manage&f=hc)와 뒤로가기(홈)도 워크스테이션으로
+  if (isChongmu() && !['more', 'work'].includes(S.tab)){   // 총무: 예전 주소(?tab=canp · ?tab=manage&f=hc)와 뒤로가기(홈)도 워크스테이션으로
     if (S.tab === 'canp') S.wsSec = 'canp'; else if (S.hubSec === 'hc' || S.workView === 'hc') S.wsSec = 'hc';
     S.hubSec = null; S.tab = 'ws'; $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === 'ws'));
   }
@@ -313,7 +313,7 @@ function menuItems(){
     T('tools', '도구', [['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['보험사 자료실', null, null, '#insDocBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
     T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
-  if (isChongmu()) return [T('ws', '총무 업무', WS_SECS.map(([k, l]) => [l, 'wsSec', k])), T('more', '내 정보', [['내 정보', null, null]])];
+  if (isChongmu()) return [T('ws', '총무 업무', WS_SECS.map(([k, l]) => [l, 'wsSec', k])), out[1], T('more', '내 정보', [['내 정보', null, null]])];
   const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
   if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
   if (S.me.is_owner) out.push(secT);   // 운영자: 비서 화면 미리보기

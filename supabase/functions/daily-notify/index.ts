@@ -533,8 +533,8 @@ Deno.serve(async (req) => {
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);
       if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
-      const { data: me } = await sb.from("profiles").select("id,active,is_owner,grade,is_secretary").eq("id", u.user.id).maybeSingle();
-      if (!(me?.active && (me.is_secretary || me.is_owner || me.grade === "BM"))) return json({ error: "비서·운영자만 보낼 수 있어요" }, 403);
+      const { data: me } = await sb.from("profiles").select("id,active,is_owner,grade,is_secretary,can_sync").eq("id", u.user.id).maybeSingle();
+      if (!(me?.active && (me.is_secretary || me.is_owner || me.grade === "BM" || me.can_sync))) return json({ error: "비서·총무·운영자만 보낼 수 있어요" }, 403);
       const msgs = (Array.isArray(body.msgs) ? body.msgs : []).slice(0, 300);
       const { data: ppl } = await sb.from("profiles").select("id").eq("active", true);
       const ok = new Set((ppl || []).map((p: any) => p.id));

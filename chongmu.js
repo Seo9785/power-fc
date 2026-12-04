@@ -10,7 +10,7 @@
 const isChongmu = () => !!(S.me && S.me.grade === '스태프' && S.me.can_sync && !S.me.is_secretary);
 const canStaff = () => !!(S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.can_sync));
 
-const WS_SECS = [['today', '오늘'], ['notice', '공지 쓰기'], ['collect', '취합 (신청 받기)'], ['check', '확인 요청'], ['hc', '해피콜 미완료'], ['docs', '보험사 자료실'], ['canp', '시책·CANP']];
+const WS_SECS = [['today', '오늘'], ['notice', '공지 쓰기'], ['collect', '취합 (신청 받기)'], ['appt', '위촉·시험'], ['check', '확인 요청'], ['hc', '해피콜 미완료'], ['docs', '보험사 자료실'], ['canp', '시책·CANP']];
 const REQ_CATS = {
   collect: ['생명시험', '생명위촉', '손보위촉', '연수원', 'W스킵', '서류 제출', '행사 참석', '기타'],
   check: ['이행보증 전자동의', '모바일위촉 인증', '비교설명확인서', '서류 미제출', '기타'],
@@ -97,6 +97,7 @@ function viewWs(){
   if (sec === 'notice') return wsNotice();
   if (sec === 'collect' || sec === 'check') return wsReqs(sec);
   if (sec === 'hc') return hubHC();
+  if (sec === 'appt') return (window.SEC && SEC.apView) ? SEC.apView($('hub'), { ops: true }) : ($('hub').innerHTML = '<div class="card"><div class="card-h"><h2>위촉·시험</h2></div><div class="empty">지점비서가 받은 위촉·시험 서류를 여기서 검토하고 본사에 넘겨요. 비서 화면과 연결 중이에요.</div></div>');
   if (sec === 'docs') return renderInsDocs($('hub'), true);
   if (sec === 'canp') return viewCanp();
 }
