@@ -176,6 +176,7 @@ async function doSignup(){
   const err = (m) => ($('err').textContent = m);
   if (!nm || !emp || (!noTeam && !team)) return err(noTeam ? '이름, 사원번호를 넣어 주세요.' : '이름, 사원번호, 소속 팀을 넣어 주세요.');
   if (!/^[0-9A-Za-z]{4,20}$/.test(emp)) return err('사원번호는 숫자·영문 4~20자로 넣어 주세요.');
+  if (!/^01\d[- ]?\d{3,4}[- ]?\d{4}$/.test(ph)) return err('휴대폰 번호를 넣어 주세요. 비서·SM이 급할 때 연락해요.');
   if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return err('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요.');
   if (pw.length < 8) return err('비밀번호는 8자 이상이어야 해요.');
   if (pw !== pw2) return err('비밀번호 확인이 달라요.');
