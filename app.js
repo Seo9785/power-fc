@@ -2646,7 +2646,7 @@ function renderBjToday(box){
   $('bjHomeMzc').onclick = () => { menuGo({ tab: 'tools' }, ['메리츠 동의서', null, null, '#mzcBox']); setTimeout(() => window.mzcOpen?.(), 400); };
 }
 /* 보장 진단 권장 기준 — FC마다 따로 (내 계정에 저장해서 폰을 바꿔도 그대로. 서버 칸이 아직 없으면 이 폰에만)
-   고객 정보가 아니라 FC의 상담 기준이라 서버에 둬도 됨 (db/051) */
+   고객 정보가 아니라 FC의 상담 기준이라 서버에 둬도 됨 (db/052) */
 const BJ_BENCH_LS = () => 'pf_bj_bench_' + (S.me?.id || '');
 function bjBench(){
   if (S.me && S.me.bojang_bench && typeof S.me.bojang_bench === 'object') return S.me.bojang_bench;
