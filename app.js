@@ -4536,11 +4536,12 @@ function screenLabel(){
   if (t === 'work') return '계약관리 › ' + (WV_L[S.workView || 'todo'] || '');
   if (t === 'team' || t === 'branch'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return (t === 'team' ? '우리 팀' : '지점 관리') + (sec ? ' › ' + sec : ''); }
   if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', req: '요청함', card: '카드납', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판' }[S.secView || 'cal'] || '');
+  if (t === 'ws') return '총무 업무 › ' + ((WS_SECS.find(([k]) => k === S.wsSec) || [])[1] || '오늘');
   if (t === 'office'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return '지점 현황' + (sec ? ' › ' + sec : ''); }
   return ({ tools: '도구', rank: '랭킹', more: '내 정보', canp: '총무', sperf: '실적' })[t] || t;
 }
 const fbTime = (d) => { const x = new Date(d); return `${x.getMonth() + 1}.${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
-const FB_SCREENS = ['홈 › 오늘', '홈 › 고객', '홈 › 실적', '홈 › 급여', '계약관리', '도구', '랭킹', '우리 팀', '내 정보', '알림', '설치·로그인', '기타'];
+const FB_SCREENS = ['홈 › 오늘', '홈 › 고객', '홈 › 실적', '홈 › 급여', '계약관리', '도구', '랭킹', '우리 팀', '총무 업무', '비서 업무', '내 정보', '알림', '설치·로그인', '기타'];
 function fbSheet(screen){
   document.getElementById('ldSheet')?.remove();
   const opts = [...new Set([screen, ...FB_SCREENS].filter(Boolean))];
