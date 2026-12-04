@@ -121,8 +121,10 @@ async function route(){
     if (qs.get('month')){ S.period = 'pick'; S.pick = { unit: 'month', date: qs.get('month') + '-01', from: qs.get('month') + '-01', to: qs.get('month') + '-01' }; S.rankView = 'fc'; }
     history.replaceState(null, '', location.pathname); }
   const nid = qs.get('notice'); if (nid && !qs.get('tab')) history.replaceState(null, '', location.pathname);
+  const su = qs.get('setup'); if (su && !qs.get('tab')) history.replaceState(null, '', location.pathname);   // 아침 '설정이 남았어요' 알림
   renderShell();
   noticeBoot(nid).catch(() => {});
+  if (typeof SETUP !== 'undefined') SETUP.boot({ force: !!su, deep: !!(qs.get('tab') || nid) }).catch(() => {});   // 설정 안내 (setup.js)
 }
 
 /* ---------------- 로그인 · 가입 ---------------- */
@@ -313,18 +315,18 @@ function menuItems(){
   const secT = T('sec', '비서 업무', [['업무 캘린더', 'secView', 'cal'], ['요청함', 'secView', 'req'], ['카드납', 'secView', 'card'], ['위촉', 'secView', 'appt'], ['시험·동의서', 'secView', 'exam'], ['1등 사진판', 'secView', 'photo']]);
   const workT = T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]);
   if (isSec()) return [secT, T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]), workT,
-    T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null]])];
+    T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null], ['설정 안내', null, null, '#setupCard']])];
   const out = [
     T('home', '홈', [hv('오늘', 'today'), hv('고객', 'cust'), hv('실적', 'perf'), hv('그달 계약 현황', 'perf', '#monthPols'), hv('급여', 'pay')]),
     T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]),
     T('tools', '도구', [['비서에게 요청', null, null, '#secReqBox'], ['주간 정보전달', null, null, '#infoBox'], ...(isManager() ? [['리쿠르팅 도구', null, null, '#rcToolBox']] : []), ['자동차 다이렉트', null, null, '#carBox'], ['보험사 전산', null, null, '#insQ'], ['메리츠 동의서', null, null, '#mzcBox'], ['보장분석', null, null, '#bojangBox'], ['보험사 자료실', null, null, '#insDocBox'], ['고지사항 분석', null, null, '#healthBox'], ['보험금 청구서', null, null, '#claimBox']]),
     T('rank', '랭킹', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), ...(canMvp() ? [rv('MVP 문구', 'mvp')] : [])]),
   ];
-  if (isChongmu()) return [T('ws', '총무 업무', WS_SECS.map(([k, l]) => [l, 'wsSec', k])), T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3')]), workT, T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null]])];
+  if (isChongmu()) return [T('ws', '총무 업무', WS_SECS.map(([k, l]) => [l, 'wsSec', k])), T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3')]), workT, T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null], ['설정 안내', null, null, '#setupCard']])];
   const hubTab = isBranch() ? 'branch' : S.me.grade === 'SM' ? 'team' : (S.me.can_sync ? 'canp' : null);
   if (hubTab) out.push(T(hubTab, { branch: '지점 관리', team: '우리 팀', canp: '총무' }[hubTab], hubSecs().map(([k, l]) => [l, 'hubSec', k])));
   if (S.me.is_owner) out.push(secT);   // 운영자: 비서 화면 미리보기
-  out.push(T('more', '내 정보', [['내 정보', null, null]]));
+  out.push(T('more', '내 정보', [['내 정보', null, null], ['설정 안내', null, null, '#setupCard']]));
   return out;
 }
 /* 즐겨찾기 — 각자 고른 메뉴가 전체 메뉴 맨 위에. 이 폰에 사람별로 기억 (키: 탭|이름) */
@@ -4659,6 +4661,7 @@ async function renderPushCard(stuck){
 
 async function pushPrompt(){ // 알림 안 켠 사람에게 한 번 안내 (닫으면 다시 안 뜸)
   try { if (!mine() || localStorage.getItem('pf_push_nag')) return; } catch (_) { return; }
+  if (typeof SETUP !== 'undefined') return;   // 알림 켜기는 설정 안내(setup.js)가 매일 챙김
   const st = await pushState(); if (!st.can || st.sub || st.perm === 'denied') return;
   const v = $('view'); if (!v || $('pushNag')) return;
   const el = document.createElement('div'); el.className = 'card'; el.id = 'pushNag';
@@ -4671,7 +4674,7 @@ async function pushPrompt(){ // 알림 안 켠 사람에게 한 번 안내 (닫�
 
 function viewMore(){
   const v = $('view');
-  v.innerHTML = `<div id="noticeCard"></div><div id="fbCard"></div><div class="card"><h2>내 정보</h2>
+  v.innerHTML = `<div id="setupCard"></div><div id="noticeCard"></div><div id="fbCard"></div><div class="card"><h2>내 정보</h2>
       <label>이름</label><input id="mName" value="${esc(S.me.name)}" />
       <label>휴대폰</label><input id="mPhone" value="${esc(S.me.phone || '')}" />
       <label>메리츠 사번</label><input id="mMz" inputmode="numeric" value="${esc(S.me.meritz_no || '')}" placeholder="숫자 9자리" /><div class="sub" id="mMzHint" style="margin-top:4px"></div>
@@ -4692,6 +4695,7 @@ function viewMore(){
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" id="appVer" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
   appVerShow();
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
+  if (typeof SETUP !== 'undefined') SETUP.card($('setupCard')).catch(() => {});
   if ($('credBox')) SEC.credBox($('credBox'), { mine: true }).catch(() => {});   // 보험사 전산 아이디·비번 (암호화, 비서가 고등 요청 처리할 때 씀)
   mzHint($('mMz'), $('mMzHint'));
   $('uiWTg').onclick = () => { const on = !uiW(); lsSet('pf_ui_widget', on ? '1' : '0'); toast(on ? '새 홈 화면을 켰어요. 홈 탭에서 보세요' : '예전 홈 화면으로 돌아왔어요'); renderShell(); };
