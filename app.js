@@ -128,6 +128,7 @@ async function route(){
 /* ---------------- 로그인 · 가입 ---------------- */
 function renderLogin(mode = 'login'){
   $('tabbar').classList.add('hidden');
+  if (S.leftMsg){ const m = S.leftMsg; S.leftMsg = null; setTimeout(() => { if ($('err')) $('err').textContent = m; }, 0); }
   const teamOpts = S.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   $('app').innerHTML = `
     <header class="top"><div class="brand">POWER BRANCH</div><h1>파워지점</h1><div class="who">에즈금융서비스 파워지점 전용</div></header>
@@ -166,7 +167,7 @@ async function doLogin(){
   $('go').disabled = true;
   const { error } = await sb.auth.signInWithPassword({ email: empToEmail(emp), password: pw });
   $('go').disabled = false;
-  if (error) $('err').textContent = '사원번호 또는 비밀번호가 맞지 않아요.';
+  if (error) $('err').textContent = /banned/i.test(error.message) ? '퇴사 처리된 계정이라 앱을 쓸 수 없어요. 지점에 문의해 주세요.' : '사원번호 또는 비밀번호가 맞지 않아요.';
 }
 async function doSignup(){
   const nm = $('nm').value.trim(), emp = $('emp').value.trim(), mz = ($('mz')?.value || '').replace(/\s/g, ''), rg = $('rg').value, noTeam = rg === 'BM' || rg === '스태프' || rg === '비서', team = noTeam ? null : $('team').value, ph = $('ph').value.trim(), pw = $('pw').value, pw2 = $('pw2').value;
@@ -210,6 +211,7 @@ function renderPending(){
   $('tabbar').classList.add('hidden');
   const team = S.teams.find(t => t.id === S.me.team_id)?.name || '';
   const rejected = !!S.me.left_at;
+  if (rejected){ S.leftMsg = '퇴사 또는 반려된 계정이라 앱을 쓸 수 없어요. 소속 SM이나 지점에 문의해 주세요.'; return sb.auth.signOut({ scope: 'local' }).catch(() => renderLogin()); }   // 퇴사·반려: 안내만 보여 주고 이 폰에서 로그아웃 (db/049, 서버는 로그인 자체를 막음)
   $('app').innerHTML = `<header class="top"><div class="brand">POWER BRANCH</div><h1>${rejected ? '사용할 수 없는 계정' : '승인 대기 중'}</h1><div class="who">${esc(S.me.name)}${team ? ' · ' + esc(team) : ''}</div></header>
     <div class="card">${rejected ? '<div class="muted">퇴사 또는 반려된 계정이에요. 소속 SM이나 지점에 문의하세요.</div>'
       : `<div>가입 신청이 접수됐어요. <b>${(S.me.requested_grade || 'FC') === 'FC' ? esc(team) + ' SM' : '운영자(서정원)'}</b>이 승인하면 바로 쓸 수 있어요.</div><div class="muted" style="margin-top:8px">승인되면 이 화면을 새로고침하세요.</div>
@@ -543,7 +545,9 @@ async function viewHome(){
     const sw = $('expSw'); if (sw) sw.onchange = () => { S.withExp = sw.checked; SAL.useExpected(S.withExp); viewHome(); };
   };
   const sbar = await subjBar(viewHome);
-  const top0 = top; const topF = () => sbar + top0();
+  const own = !S.subj || S.subj.id === S.me.id;
+  const top0 = top; const topF = () => sbar + (own ? '<div id="ackTop"></div>' : '') + top0();
+  if (own) setTimeout(() => renderAckTop().catch(() => {}), 0);   // 꼭 확인해 주세요 (db/048)
   if (S.homeView === 'pay'){ $('view').innerHTML = topF() + '<div id="payView"></div>'; bindTop(); return viewSalary(); }
   if (S.homeView === 'cust'){ $('view').innerHTML = topF() + '<div id="leadView"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; bindTop(); return viewLeads(); }
   if (S.homeView === 'today'){ $('view').innerHTML = topF() + '<div id="todayView"><div class="card"><div class="empty loading">불러오는 중…</div></div></div>'; bindTop(); return viewToday(); }
@@ -3751,6 +3755,7 @@ function showNotice(n){
   document.body.appendChild(d);
   const close = () => { if (n.kind === 'patch') lsSet(SEEN_KEY, n.id); d.remove(); };
   $('ntOk').onclick = close; d.onclick = (e) => { if (e.target === d) close(); };
+  noticeAckBtn(n).catch(() => {});
 }
 async function noticeBoot(openId){
   if (openId){ const { data } = await sb.from('notices').select('*').eq('id', openId).maybeSingle(); if (data) return showNotice(data); }
@@ -3772,6 +3777,7 @@ async function renderNoticeCard(){
       <label>보여 줄 사람</label><select id="ntAud"><option value="all">전원</option><option value="managers">SM·관리자만</option>${S.teams.map(t => `<option value="team:${t.id}">${esc(t.name)}만</option>`).join('')}</select>
       <label>링크 (선택)</label><input id="ntLink" placeholder="https://" />
       <label class="switch-row" style="margin-top:10px"><span>폰 알림도 보내기</span><input type="checkbox" id="ntPush" checked /><i></i></label>
+      <label class="switch-row"><span>확인 받기 <span class="sub">— 공지만. 안 누른 사람은 그 팀 SM에게 보여요</span></span><input type="checkbox" id="ntAck" checked /><i></i></label>
       <button class="btn block" id="ntSave" style="margin-top:10px">올리기</button></details>` : ''}</div>`;
   box.querySelectorAll('[data-nt]').forEach(el => el.onclick = (e) => { if (e.target.closest('[data-ntdel]')) return; const n = list.find(x => x.id === el.dataset.nt); if (n) showNotice(n); });
   if (!bm) return;
@@ -3780,7 +3786,7 @@ async function renderNoticeCard(){
     const title = $('ntTitle').value.trim(), body = $('ntBody').value.trim(), link = $('ntLink').value.trim();
     if (!title) return toast('제목을 적어 주세요'); if (link && !/^https?:\/\//.test(link)) return toast('링크는 https:// 로 시작해야 해요');
     const kind = $('ntKind').value;
-    const { data: n, error } = await sb.from('notices').insert({ kind, version: kind === 'patch' ? APP_VER : null, title, body, link: link || null, audience: $('ntAud').value, author_id: S.me.id }).select().single();
+    const { data: n, error } = await sb.from('notices').insert({ kind, version: kind === 'patch' ? APP_VER : null, title, body, link: link || null, audience: $('ntAud').value, author_id: S.me.id, need_ack: kind === 'notice' && $('ntAck').checked }).select().single();
     if (error) return toast('저장 실패: ' + error.message);
     if ($('ntPush').checked){
       const { data: ss } = await sb.auth.getSession();
@@ -3921,12 +3927,12 @@ async function hubHC(){
    지점장: 지점 현황 · 팀별 리딩 · 실효·미납 · 유지율 · 시책·CANP (인사는 운영자만)
    운영자(서정원): 지점 관리 + 팀원 목표 · 인사, 팀 고르는 칸 기본값은 본인 팀(3팀) */
 function hubSecs(){
-  if (isSec()) return [['status', '지점 현황'], ['lapse', '실효·미납'], ['hc', '해피콜'], ['ret', '유지율']];
+  if (isSec()) return [['status', '지점 현황'], ['ack', '확인 현황'], ['lapse', '실효·미납'], ['hc', '해피콜'], ['ret', '유지율']];
   if (isChongmu()) return [['status', '지점 현황'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율']];   // 총무: 영업조직 현황 보기
   if (!isBranch() && S.me.can_sync && S.me.grade !== 'SM') return [['hc', '해피콜'], ['cmp', '비교확인서'], ['canp', '시책·CANP']];   // 총무
-  if (isBranch()) return [['status', '지점 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
+  if (isBranch()) return [['status', '지점 현황'], ['ack', '확인 현황'], ['lead', '팀별 리딩'], ['funnel', '가망고객'], ['recruit', '리쿠르팅'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['canp', '시책·CANP'],
     ...(S.me.is_owner ? [['targets', '팀원 목표'], ['people', '인사'], ['feedback', '의견'], ['ws', '총무 화면']] : [])];
-  return [['lead', '리딩'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
+  return [['lead', '리딩'], ['ack', '확인 현황'], ['recruit', '리쿠르팅'], ['status', '팀 현황'], ['funnel', '가망고객'], ['rookie', '신입 트랙'], ['hc', '해피콜'], ['cmp', '비교확인서'], ['lapse', '실효·미납'], ['ret', '유지율'], ['targets', '팀원 목표'], ['people', '팀원']];
 }
 async function viewHub(){
   const secs = hubSecs();
@@ -3942,6 +3948,7 @@ async function viewHub(){
   if (sec === 'canp') return viewCanp();
   if (sec === 'lapse') return hubLapse();
   if (sec === 'hc') return hubHC();
+  if (sec === 'ack') return hubAck();
   if (sec === 'cmp') return hubCmp();
   if (sec === 'ret') return hubRet();
   if (sec === 'funnel') return hubFunnel();
@@ -4501,6 +4508,7 @@ function viewMore(){
       <label>휴대폰</label><input id="mPhone" value="${esc(S.me.phone || '')}" />
       <label>메리츠 사번</label><input id="mMz" inputmode="numeric" value="${esc(S.me.meritz_no || '')}" placeholder="숫자 9자리" /><div class="sub" id="mMzHint" style="margin-top:4px"></div>
       <button class="btn block" id="saveMe">저장</button></div>
+    ${isSec() ? '' : '<div id="credBox"></div>'}
     <div class="card"><h2>🚗 다이렉트 자동차보험 내 주소</h2>
       <div class="muted" style="font-size:12px">에즈라이프 전산에 있는 <b>내 고유 주소</b>(azm.kr/…)를 붙여넣어 주세요. 고객이 이 주소로 가입해야 수수료가 나에게 잡혀요.</div>
       <input id="carLink" inputmode="url" placeholder="https://azm.kr/xxxx" value="${esc(S.me.car_link || '')}" style="margin-top:8px" />
@@ -4516,6 +4524,7 @@ function viewMore(){
     <div class="card"><button class="btn ghost block" id="out">로그아웃</button><div class="muted" id="appVer" style="margin-top:8px;text-align:center">파워지점 ${APP_VER}</div></div>`;
   appVerShow();
   bindSeasonAdmin(); renderPushCard(); renderNoticeCard(); renderMyRefs(); renderFbCard();
+  if ($('credBox')) SEC.credBox($('credBox'), { mine: true }).catch(() => {});   // 보험사 전산 아이디·비번 (암호화, 비서가 고등 요청 처리할 때 씀)
   mzHint($('mMz'), $('mMzHint'));
   $('uiWTg').onclick = () => { const on = !uiW(); lsSet('pf_ui_widget', on ? '1' : '0'); toast(on ? '새 홈 화면을 켰어요. 홈 탭에서 보세요' : '예전 홈 화면으로 돌아왔어요'); renderShell(); };
   $('saveMe').onclick = async () => { const mz = $('mMz').value.replace(/\s/g, ''); if (mz && !/^[0-9A-Za-z-]{4,20}$/.test(mz)) return toast('메리츠 사번은 숫자·영문 4~20자로 넣어 주세요');
@@ -4540,12 +4549,13 @@ function screenLabel(){
   if (t === 'home') return '홈 › ' + (HV_L[S.homeView || 'today'] || '오늘');
   if (t === 'work') return '계약관리 › ' + (WV_L[S.workView || 'todo'] || '');
   if (t === 'team' || t === 'branch'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return (t === 'team' ? '우리 팀' : '지점 관리') + (sec ? ' › ' + sec : ''); }
-  if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', req: '요청함', card: '카드납', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판' }[S.secView || 'cal'] || '');
+  if (t === 'sec') return '비서 업무 › ' + ({ cal: '업무 캘린더', req: '요청함', card: '카드납', appt: '위촉', exam: '시험·동의서', photo: '1등 사진판', notice: '공지', collect: '취합', check: '확인 요청', ack: '확인 현황' }[S.secView || 'cal'] || '');
+  if (t === 'ws') return '총무 업무 › ' + ((WS_SECS.find(([k]) => k === S.wsSec) || [])[1] || '오늘');
   if (t === 'office'){ const sec = (hubSecs().find(([k]) => k === S.hubSec) || [])[1]; return '지점 현황' + (sec ? ' › ' + sec : ''); }
   return ({ tools: '도구', rank: '랭킹', more: '내 정보', canp: '총무', sperf: '실적' })[t] || t;
 }
 const fbTime = (d) => { const x = new Date(d); return `${x.getMonth() + 1}.${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
-const FB_SCREENS = ['홈 › 오늘', '홈 › 고객', '홈 › 실적', '홈 › 급여', '계약관리', '도구', '랭킹', '우리 팀', '내 정보', '알림', '설치·로그인', '기타'];
+const FB_SCREENS = ['홈 › 오늘', '홈 › 고객', '홈 › 실적', '홈 › 급여', '계약관리', '도구', '랭킹', '우리 팀', '총무 업무', '비서 업무', '내 정보', '알림', '설치·로그인', '기타'];
 function fbSheet(screen){
   document.getElementById('ldSheet')?.remove();
   const opts = [...new Set([screen, ...FB_SCREENS].filter(Boolean))];

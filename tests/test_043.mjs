@@ -15,6 +15,9 @@ await db.exec(`create table public.daily_plans (member_id uuid, day date); alter
 create table public.leads (id uuid primary key default gen_random_uuid(), member_id uuid, name text); alter table public.leads enable row level security; grant select on public.leads to authenticated;
 create table public.lead_logs (id uuid primary key default gen_random_uuid(), member_id uuid); alter table public.lead_logs enable row level security;`);
 await db.exec(fs.readFileSync('db/043_secretary.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/045_sec_request_fields.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/046_sec_request_log.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/047_cred_extra.sql', 'utf8'));
 const id = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const U = { owner: id(1), sm3: id(2), sec: id(3), fc: id(4), sm4: id(5) };
 for (const v of Object.values(U)) await q('insert into auth.users values ($1)', [v]);
@@ -61,6 +64,7 @@ await t('비서 완료 처리', () => as(U.sec, async () => { await q(`update se
 await t('다른 FC 요청 안 보임', () => as(U.sm4, async () => (await q('select count(*) n from sec_requests')).rows[0].n), '0');
 await q(`update sec_requests set updated_at=now()-interval '8 days' where id=$1`, [RQ]); await q(`alter table sec_requests disable trigger sec_request_guard`); await q(`update sec_requests set updated_at=now()-interval '8 days'`); await q(`alter table sec_requests enable trigger sec_request_guard`);
 await t('완료 7일 뒤 고객정보 삭제', async () => { await q('select app.purge_request_pii()'); return (await q('select count(*) n from sec_request_pii')).rows[0].n; }, '0');
+await t('직장명·운전여부 저장 (045)', () => as(U.sm3, async () => { const id2 = (await q(`insert into sec_requests(kind,customer,consent) values ('custreg','다고객',true) returning id`)).rows[0].id; await q(`select sec_request_pii_set($1,'{"company":"가짜상사","drive":"자가용","name":"x"}'::jsonb)`, [id2]); return Object.keys((await as(U.sec, () => q('select sec_request_pii_get($1) j', [id2]))).rows[0].j).sort().join(','); }), 'company,drive');
 // 6) 보험사 전산 로그인 보관 + 인증번호 (가짜 값)
 let C1;
 await t('FC 본인 로그인 저장', () => as(U.fc, async () => (C1 = (await q(`select cred_set(null,'DB손해보험','fake_id','Fake-pw-1') i`)).rows[0].i) ? 'ok' : 'no'), 'ok');
@@ -72,7 +76,7 @@ await t('SM 열람 (막힘)', () => as(U.sm3, () => q('select cred_get($1)', [C1
 await t('SM이 FC 로그인 목록 (안 보임)', () => as(U.sm3, async () => (await q('select count(*) n from cred_list(null)')).rows[0].n), '0');
 await t('SM이 FC 로그인 덮어쓰기 (막힘)', () => as(U.sm3, () => q(`select cred_set($1,'DB손해보험','x','y')`, [U.fc]).then(() => 'ok')), /ERR/);
 await t('표 직접 읽기 (막힘)', () => as(U.sec, () => q('select * from insurer_logins').then(x => 'rows ' + x.rows.length)), /ERR|rows 0/);
-await t('비서 새 비번 저장 (아이디 유지)', () => as(U.sec, async () => { await q(`select cred_set($1,'DB손해보험',null,'Fake-pw-2')`, [U.fc]); return JSON.stringify((await q('select cred_get($1) j', [C1])).rows[0].j); }), '{"pw":"Fake-pw-2","login":"fake_id"}');
+await t('비서 새 비번 저장 (아이디 유지)', () => as(U.sec, async () => { await q(`select cred_set($1,'DB손해보험',null,'Fake-pw-2')`, [U.fc]); return JSON.stringify((await q('select cred_get($1) j', [C1])).rows[0].j); }), '{"pw":"Fake-pw-2","extra":"","login":"fake_id"}');
 await t('운영자 열람', () => as(U.owner, async () => (await q('select cred_get($1) j', [C1])).rows[0].j.login), 'fake_id');
 await t('로그인 열람 기록', async () => (await q(`select count(*) n from audit_log where tbl='insurer_logins' and action='read'`)).rows[0].n, '3');
 let O1;
@@ -95,4 +99,13 @@ await t('고등: FC 요청 → 비서 인증번호 요청 → FC 번호 연결',
   return (await as(U.sec, () => q('select request_id from otp_list() where id=$1', [o]))).rows[0].request_id === RQ2 ? 'linked' : 'no'; }, 'linked');
 await t('FC가 인증번호 요청 표시 바꾸기 (막힘)', () => as(U.sm3, () => q(`update sec_requests set otp_asked_at=null where id=$1`, [RQ2]).then(x => 'rows ' + x.affectedRows)), /ERR|rows 0/);
 await t('남의 요청에 번호 붙이기 (연결 안 됨)', async () => { const o = (await as(U.owner, () => q(`select otp_send('현대해상','1',$1) i`, [RQ2]))).rows[0].i; return String((await q('select request_id from cred_otps where id=$1', [o])).rows[0].request_id); }, 'null');
+// 046 기록
+await t('요청 기록 (접수→진행→인증번호→완료)', async () => (await q(`select string_agg(event, '>' order by id) e from sec_request_log where request_id=$1`, [RQ2])).rows[0].e, 'new>doing>otp_ask>otp_sent');
+await t('FC 본인 기록 보기', () => as(U.sm3, async () => (await q('select count(*) n from sec_request_log where request_id=$1', [RQ2])).rows[0].n), '4');
+await t('다른 사람 기록 (안 보임)', () => as(U.sm4, async () => (await q('select count(*) n from sec_request_log')).rows[0].n), '0');
+await t('기록 고치기 (막힘)', () => as(U.sec, () => q(`delete from sec_request_log`).then(x => 'rows ' + x.affectedRows)), /ERR/);
+await t('기록에 인증번호 없음', async () => /246810/.test(JSON.stringify((await q('select * from sec_request_log')).rows)) ? 'leak' : 'clean', 'clean');
+// 047 추가값
+await t('추가값 저장·유지', () => as(id(9), async () => { const i = (await q(`select cred_set(null,'ABL생명','fake_abl','Fake-pw-9','121212') i`)).rows[0].i; await q(`select cred_set(null,'ABL생명',null,'Fake-pw-10')`); return 'ok'; }), 'ok');
+await t('추가값 비서 열람', () => as(U.sec, async () => { const r = (await q(`select id from cred_list(null) where insurer='ABL생명'`)).rows[0]; const j = (await q('select cred_get($1) j', [r.id])).rows[0].j; return j.extra + ',' + j.pw; }), '121212,Fake-pw-10');
 console.log(r.join('\n')); console.log(bad ? `\n${bad}개 실패` : '\n모두 통과'); process.exit(bad ? 1 : 0);

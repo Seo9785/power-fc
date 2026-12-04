@@ -85,7 +85,8 @@
         { id: 'demo-d3', insurer: '미래에셋생명', kind: '공지', title: '해피콜·심사 마감 일정', body: '12월 청약 해피콜 마감 12/27 18시', valid_from: null, created_at: at(-4, 9) },
         { id: 'demo-d4', insurer: '삼성생명', kind: '금리표', title: '12월 공시이율·금리표', body: '', valid_from: day(-3), created_at: at(-5, 9) },
       ],
-      notices: [{ id: 'demo-n1', kind: 'notice', title: '총무 연차 공지', body: '이총무 총무 12/8(월) 연차입니다.', audience: 'all', author_id: ME, pushed_at: at(-2, 9), created_at: at(-2, 9) }],
+      notices: [{ id: 'demo-n1', kind: 'notice', title: '총무 연차 공지', body: '이총무 총무 12/8(월) 연차입니다.', audience: 'all', author_id: ME, pushed_at: at(-2, 9), created_at: at(-2, 9), need_ack: true }],
+      notice_acks: fc.slice(0, 2).map((p, i) => ({ notice_id: 'demo-n1', member_id: p.id, acked_at: at(-2, 10 + i) })),
       happycalls: [0, 1, 2].map(i => ({ id: 'demo-h' + i, insurer: '미래에셋생명', policy_no: '20261100' + i, member_id: fc[i].id, contractor: ['홍길동', '김영희', '박철수'][i], c_result: i ? '모니터링미시도' : '보완요청', i_result: '정상', product: '(무)변액종신', deadline: at(2, 18), status: 'open', contract_date: day(-12) })),
     }; })();
   const DB = {
@@ -122,7 +123,15 @@
       { id: 'demo-q2', member_id: MODE_SEC ? 'demo-m1' : ME, kind: 'proposal', insurer: '현대해상', customer: '이고객', consent: true, memo: '운전자보험 20년납, 벌금 2천', status: 'doing', otp_asked_at: MODE_SEC ? null : new Date(Date.now() - 6e4).toISOString(), reply: '오늘 오후에 보내드릴게요', handled_by: null, done_at: null, created_at: new Date(Date.now() - 3 * 36e5).toISOString(), updated_at: nowIso() },
       { id: 'demo-q3', member_id: 'demo-m3', kind: 'application', insurer: '메리츠화재', customer: '박고객', consent: true, memo: '태아보험 청약서 부탁해요', status: 'done', reply: '청약서 보냈어요', handled_by: null, done_at: nowIso(), created_at: day(-1), updated_at: nowIso() },
     ],
-    sec_request_pii: [{ request_id: 'demo-q1', v: { rrn: '800101-1000000', phone: '010-0000-0000', address: '서울시 중구 세종대로 110', job: '사무직' } }],
+    sec_request_log: [
+      { request_id: 'demo-q1', event: 'new', actor_name: '김하늘', at: new Date(Date.now() - 25 * 6e4).toISOString() },
+      { request_id: 'demo-q1', event: 'doing', actor_name: '권비서', at: new Date(Date.now() - 4 * 6e4).toISOString() },
+      { request_id: 'demo-q1', event: 'otp_ask', actor_name: '권비서', at: new Date(Date.now() - 3 * 6e4).toISOString() },
+      { request_id: 'demo-q1', event: 'otp_sent', actor_name: '김하늘', at: new Date(Date.now() - 2 * 6e4).toISOString() },
+      { request_id: 'demo-q2', event: 'new', actor_name: MODE_SEC ? '이바다' : '나', at: new Date(Date.now() - 3 * 36e5).toISOString() },
+      { request_id: 'demo-q2', event: 'doing', actor_name: '권비서', note: '오늘 오후에 보내드릴게요', at: new Date(Date.now() - 2 * 36e5).toISOString() },
+    ],
+    sec_request_pii: [{ request_id: 'demo-q1', v: { rrn: '800101-1000000', phone: '010-0000-0000', address: '서울시 중구 세종대로 110', company: '가짜상사', job: '사무직', drive: '자가용' } }],
     insurer_logins: MODE_SEC ? [
       { id: 'demo-c1', member_id: 'demo-m0', insurer: 'DB손해보험', v: { login: 'demo_fc01', pw: 'Demo-pass-01' }, pw_changed_at: day(-95), updated_at: day(-95), updated_by: null },
       { id: 'demo-c2', member_id: 'demo-m0', insurer: '현대해상', v: { login: 'demo_fc01h', pw: 'Demo-pass-02' }, pw_changed_at: day(-20), updated_at: day(-20), updated_by: null },
@@ -136,8 +145,11 @@
     ] : [],
     appointee_pii: MODE_SEC ? [{ appointee_id: 'demo-a3', v: { rrn: '990101-2000000', address: '서울시 중구 세종대로 110', phone: '010-0000-0000', email: 'demo@example.com', bank: '국민', account: '000-00-0000' } }] : [],
   };
-  if (!MODE_OPS){ delete OPS.notices; delete OPS.happycalls; }
+  if (!MODE_OPS){ delete OPS.happycalls; }   // 공지(확인 받기)는 FC·SM 체험에도
   Object.assign(DB, OPS);
+  if (MODE_SM || MODE_SEC){   // 확인 받기 체험 (db/048): 공지 하나, 팀원 일부만 확인
+    DB.notices.push({ id: 'demo-n2', kind: 'notice', title: '12월 수수료 오픈 공지', body: 'AZ Portal 명세서 수수료상세내역을 꼭 확인해 주세요.', audience: 'all', need_ack: true, created_at: new Date(Date.now() - 864e5).toISOString(), pushed_at: nowIso() });
+    DB.notice_acks = mates.filter(x => x.grade !== '스태프').slice(0, 2).map((p, i) => ({ notice_id: 'demo-n2', member_id: p.id, acked_at: new Date(Date.now() - (20 - i) * 36e5).toISOString() })); }
   if (!MODE_SM && !MODE_SEC){ const fc = mates.filter(x => !['SM', '스태프'].includes(x.grade));
     DB.appointees = DB.appointees || [];
     DB.appointees.push({ id: 'demo-c1', name: '한예린', team_id: fc[0].team_id, introducer_id: fc[0].id, round_id: 'demo-r1', round_choice: '5차 12/11(금)', stage: 'exam', docs: {}, created_at: nowIso() },
@@ -211,6 +223,22 @@
   const facts = (p) => ({ id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: '체험1팀', day: today, ta_goal: 20, ta_done: p.id === ME ? 7 : 3 + (p.name.length % 9), tasks: [{ t: '고객 연락', d: true }], closed: false,
     y_ta_goal: 20, y_ta_done: 12 + (p.name.length % 7), y_closed: true, y_logged: true, y_tasks_total: 3, y_tasks_done: 2, month_target: 5000000, month_canp: 1800000, month_cnt: 3, month_days_left: 20, month_days: 31,
     conv_canp: 6000000, conv_to: day(60), conv_days_left: 60, w3_this: 1, w3_streak: 2, w3_days_left: 4, unpaid: 2, lapse_soon: p.id === ME ? 1 : 0, hc_open: 1, hc_fix: 0, silson_left: 2, lead_due: 4, appt_today: 0, dow: new Date().getDay() || 7 });
+  function ackItems(){   // db/048 app.ack_items 흉내
+    const ppl = [me, ...mates].filter(p => ['FC', 'ASM', 'SM'].includes(p.grade));
+    const fit = (aud, p) => aud === 'all' || (aud === 'managers' && p.grade === 'SM') || (String(aud).startsWith('team:') && p.team_id === String(aud).slice(5));
+    const I = DB.staff_request_items || [], out = [];
+    (DB.notices || []).filter(n => n.kind === 'notice' && n.need_ack).forEach(n => ppl.filter(p => fit(n.audience || 'all', p)).forEach(p => { const k = (DB.notice_acks || []).find(x => x.notice_id === n.id && x.member_id === p.id);
+      out.push({ type: 'notice', id: n.id, title: n.title, created_at: n.created_at, deadline: null, member_id: p.id, at: k ? k.acked_at : null }); }));
+    (DB.staff_requests || []).filter(q => !q.closed_at).forEach(q => {
+      if (q.kind === 'collect') ppl.filter(p => fit(q.audience || 'all', p)).forEach(p => { const it = I.find(x => x.request_id === q.id && x.member_id === p.id);
+        const c = (DB.appointees || []).find(x => x.round_id === q.id && x.introducer_id === p.id);
+        out.push({ type: 'collect', id: q.id, title: q.title, created_at: q.created_at, deadline: q.deadline, member_id: p.id, at: it && ['applied', 'seen'].includes(it.status) ? (it.seen_at || q.created_at) : c ? c.created_at : null }); });
+      else I.filter(x => x.request_id === q.id && ['todo', 'done'].includes(x.status) && ppl.some(p => p.id === x.member_id)).forEach(it => out.push({ type: 'check', id: q.id, title: q.title, created_at: q.created_at, deadline: q.deadline, member_id: it.member_id, at: it.status === 'done' ? (it.done_at || nowIso()) : null }));
+    });
+    const H = {}; (DB.happycalls || []).filter(h => h.status === 'open' && h.member_id).forEach(h => { const k = h.insurer + '|' + h.member_id; (H[k] = H[k] || []).push(h); });
+    Object.values(H).forEach(l => out.push({ type: 'hc', id: 'hc:' + l[0].insurer, title: l[0].insurer + ' 해피콜 미완료', created_at: nowIso(), deadline: l[0].deadline, member_id: l[0].member_id, at: l.every(h => h.seen_at) ? l[0].seen_at : null }));
+    return out;
+  }
   function rpc(name, a){
     a = a || {};
     const R = (data) => Promise.resolve({ data, error: null });
@@ -237,13 +265,20 @@
       case 'staff_req_candidate': { const id = nid('a'); (DB.appointees = DB.appointees || []).push({ id, name: a.p_name, team_id: me.team_id, introducer_id: ME, round_id: a.p_req, round_choice: a.p_choice, stage: 'exam', docs: {}, created_at: nowIso() }); return R(id); }
       case 'staff_req_candidate_cancel': DB.appointees = (DB.appointees || []).filter(x => x.id !== a.p_id); return R(null);
       case 'appointee_pii_has': return R(['demo-c1', 'demo-c3']);
+      // 확인 받기 (db/048, 가짜)
+      case 'my_acks': return R(ackItems().filter(x => x.member_id === ME));
+      case 'ack_board': { const L = ackItems(); return R(MODE_OPS || MODE_SEC ? L.filter(x => !a.p_team || (mates.concat(me).find(p => p.id === x.member_id) || {}).team_id === a.p_team) : L.filter(x => (mates.concat(me).find(p => p.id === x.member_id) || {}).team_id === me.team_id)); }
+      case 'notice_ack': (DB.notice_acks = DB.notice_acks || []).push({ notice_id: a.p_id, member_id: ME, acked_at: nowIso() }); return R(nowIso());
+      case 'staff_req_seen': { const T = DB.staff_request_items = DB.staff_request_items || []; const q = (DB.staff_requests || []).find(x => x.id === a.p_req); let it = T.find(x => x.request_id === a.p_req && x.member_id === ME);
+        if (!it && q && q.kind === 'collect') T.push(it = { request_id: a.p_req, member_id: ME, status: 'seen' }); if (it) it.seen_at = it.seen_at || nowIso(); return R(null); }
+      case 'happycall_seen': (DB.happycalls || []).forEach(h => { if (h.member_id === ME && h.status === 'open' && (!a.p_insurer || h.insurer === a.p_insurer)) h.seen_at = nowIso(); }); return R(1);
       case 'staff_req_delete': DB.staff_requests = (DB.staff_requests || []).filter(x => x.id !== a.p_req); return R(null);
       // 보험사 로그인 보관·인증번호·요청 고객 정보 (가짜)
       case 'cred_list': return R(DB.insurer_logins.filter(x => !a.p_member || x.member_id === a.p_member).map(({ v, ...x }) => x));
       case 'cred_get': return R(DB.insurer_logins.find(x => x.id === a.p_id)?.v || null);
       case 'cred_set': { const m = a.p_member || ME; let x = DB.insurer_logins.find(y => y.member_id === m && y.insurer === a.p_insurer);
         if (!x){ x = { id: 'demo-c' + Date.now(), member_id: m, insurer: a.p_insurer, v: { login: '', pw: '' }, pw_changed_at: null }; DB.insurer_logins.push(x); }
-        if (a.p_login) x.v.login = a.p_login; if (a.p_pw){ x.v.pw = a.p_pw; x.pw_changed_at = ds(new Date()); } x.updated_at = nowIso(); x.updated_by = ME; return R(x.id); }
+        if (a.p_login) x.v.login = a.p_login; if (a.p_extra) x.v.extra = a.p_extra; if (a.p_pw){ x.v.pw = a.p_pw; x.pw_changed_at = ds(new Date()); } x.updated_at = nowIso(); x.updated_by = ME; return R(x.id); }
       case 'cred_del': DB.insurer_logins = DB.insurer_logins.filter(x => x.id !== a.p_id); return R(null);
       case 'otp_send': { const id = 'demo-o' + Date.now(); DB.cred_otps.unshift({ id, member_id: ME, insurer: a.p_insurer, request_id: a.p_request || null, code: a.p_code, created_at: nowIso(), read_at: null }); return R(id); }
       case 'otp_list': return R(DB.cred_otps.filter(x => Date.now() - new Date(x.created_at) < 6e5).map(({ code, ...x }) => x));
