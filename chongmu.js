@@ -97,7 +97,14 @@ function viewWs(){
   if (sec === 'notice') return wsNotice();
   if (sec === 'collect' || sec === 'check') return wsReqs(sec);
   if (sec === 'hc') return hubHC();
-  if (sec === 'appt') return (window.SEC && SEC.apView) ? SEC.apView($('hub'), { ops: true }) : ($('hub').innerHTML = '<div class="card"><div class="card-h"><h2>위촉·시험</h2></div><div class="empty">지점비서가 받은 위촉·시험 서류를 여기서 검토하고 본사에 넘겨요. 비서 화면과 연결 중이에요.</div></div>');
+  if (sec === 'appt' && window.SEC && SEC.apView){
+    S.wsAp = S.wsAp || 'appt';
+    $('hub').innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg seg-pill" style="display:inline-flex;margin:0">${[['appt', '위촉'], ['exam', '시험']].map(([k, l]) => `<button data-wap="${k}" class="${S.wsAp === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <span class="sub" style="margin-left:8px">지점비서가 서류를 확인해 넘긴 건을 검토하고 본사에 제출해요</span></div><div id="wsAp"></div>`;
+    $('hub').querySelectorAll('[data-wap]').forEach(b => b.onclick = () => { S.wsAp = b.dataset.wap; viewWs(); });
+    return SEC.apView($('wsAp'), { ops: true, mode: S.wsAp });
+  }
+  if (sec === 'appt') return ($('hub').innerHTML = '<div class="card"><div class="card-h"><h2>위촉·시험</h2></div><div class="empty">지점비서가 받은 위촉·시험 서류를 여기서 검토하고 본사에 넘겨요. 비서 화면과 연결 중이에요.</div></div>');
   if (sec === 'docs') return renderInsDocs($('hub'), true);
   if (sec === 'canp') return viewCanp();
 }
