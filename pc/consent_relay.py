@@ -106,6 +106,33 @@ def one_bojang(P, key, tok):
 KEEP_EVERY = int(os.environ.get("MZ_KEEP_EVERY", "8")) * 60   # 메리츠 sessionCheck 11분보다 짧게
 
 
+def mz_alert():
+    """메리츠 로그인 풀림 → 운영자·동기화 권한자 폰 알림 (az.py 없이 직접, 같은 알림은 1시간에 한 번)."""
+    import urllib.request
+    now = time.time()
+    if now - _last_alert[0] < 3600:
+        return
+    try:
+        import powerfc_sync as P
+        token = P.quiet_token()
+        if not token:
+            say("알림 못 보냄: 앱 로그인 필요"); return
+        c = P.cfg()
+        body = json.dumps({"action": "sync_alert", "kind": "mz_login",
+                           "detail": "메리츠 로그인이 풀렸어요. 공용 PC에서 영업포탈 다시 로그인 (동의서·보장분석 대기 중)"}, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(c["url"].rstrip("/") + "/functions/v1/daily-notify", data=body, method="POST",
+                                     headers={"apikey": c["key"], "Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+        _last_alert[0] = now
+        say("메리츠 로그인 풀림 알림 보냄")
+    except Exception as e:
+        say(f"알림 못 보냄: {type(e).__name__}")
+
+
+_last_alert = [0.0]
+
+
 def keep_meritz(state):
     """쉬는 동안 10분마다 메리츠 로그인 유지 (ezmeritz\\mz_keepalive.py 의 check 재사용).
     보이는 '연장' 단추만 누르고 가벼운 요청을 보낸다. 끊겼으면 한 번만 알린다."""
@@ -129,10 +156,7 @@ def keep_meritz(state):
         return "ok"
     if state == "ok":
         say("메리츠 로그인이 풀렸어요. 메리츠에 다시 로그인해 주세요.")
-        try:
-            K.notify("메리츠 로그인이 풀렸어요 (동의서·보장분석 처리 멈춤)")
-        except Exception:
-            pass
+        mz_alert()
     return st
 
 
