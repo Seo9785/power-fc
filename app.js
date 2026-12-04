@@ -1525,7 +1525,7 @@ async function renderInfoToday(el){
   const done = await infoDone().catch(() => ({}));
   if (dow === 6){
     const k = weekKey(6) + ':sat';
-    el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>📮 토요일 청구 정보전달</b>${done[k] ? '<span class="tag t-ok">보냄 ✓</span>' : '<span class="tag t-warn">오늘 할 일</span>'}</div>
+    el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>토요일 청구 정보전달</b>${done[k] ? '<span class="tag t-ok">보냄</span>' : '<span class="tag t-warn">오늘 할 일</span>'}</div>
       <div class="foot" style="margin-top:4px">"영수증 모으지 말고 바로 청구" 안내예요. 내 서명·계절 인사가 들어간 문구로 고객들께 보내세요.</div>
       <button class="btn block" id="infoOpen" style="margin-top:8px">문구 열기</button></div>`;
     $('infoOpen').onclick = () => infoSheet('sat', () => renderInfoToday(el));
@@ -1533,7 +1533,7 @@ async function renderInfoToday(el){
   }
   const P = await loadMyPols().catch(() => []); const G = customerGaps(P);
   const mk = weekKey(1); const sent = INFO_TOPICS.filter(([t]) => done[`${mk}:${t}`]).length;
-  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>📮 ${dow === 0 ? '내일(월) 정보전달 준비됐어요' : '월요일 정보전달'}</b>${dow === 1 ? `<span class="tag ${sent ? 't-ok' : 't-warn'}">${sent}/${INFO_TOPICS.length} 보냄</span>` : ''}</div>
+  el.innerHTML = `<div class="card" style="border-left:4px solid var(--ok)"><div class="row-b"><b>${dow === 0 ? '내일(월) 정보전달 준비됐어요' : '월요일 정보전달'}</b>${dow === 1 ? `<span class="tag ${sent ? 't-ok' : 't-warn'}">${sent}/${INFO_TOPICS.length} 보냄</span>` : ''}</div>
     <div class="foot" style="margin-top:4px">간병인 없는 고객 <b>${G.care.length}</b> · 치매·재가 없는 <b>${G.dementia.length}</b> · 종신 없는 <b>${G.whole.length}</b> · 3년+ 계약 <b>${G.old.length}</b> · 이번 주 이슈</div>
     <button class="btn block" id="infoOpen" style="margin-top:8px">대상·문구 보기</button></div>`;
   $('infoOpen').onclick = () => infoSheet('mon', () => renderInfoToday(el));
@@ -1552,18 +1552,21 @@ async function infoSheet(which, after){
     const msg = fillInfo(infoText(T, topic), T, { issue: issueTxt || '· (이번 주 모인 소식이 없어요. 직접 적어 주세요)' });
     const targets = isSat || topic === 'issue' ? null : G[topic];
     const sentNames = new Set((done[dk + ':names'] || []));
-    d.querySelector('.nt-card').innerHTML = `<div class="row-b"><h2 style="margin:0">${isSat ? '📮 토요일 청구 정보전달' : '📮 월요일 정보전달'}</h2><button class="icon-btn" id="ifX" aria-label="닫기">${ic('x')}</button></div>
-      ${isSat ? '' : `<div class="seg" style="margin-top:10px">${INFO_TOPICS.map(([k, l]) => `<button data-it="${k}" class="${topic === k ? 'on' : ''}">${l}${k !== 'issue' ? ` ${G[k].length}` : ''}${done[`${weekKey(1)}:${k}`] ? ' ✓' : ''}</button>`).join('')}</div>`}
-      <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 3년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
-      <label style="margin-top:10px">서명</label><input id="ifSign" value="${esc(infoSign(T))}" placeholder="예: 서정원 부지점장" />
-      <label>보낼 문구</label><textarea id="ifMsg" rows="12" style="font-size:13px;line-height:1.55">${esc(msg)}</textarea>
-      ${topic === 'issue' && issues.length > 3 ? `<details style="margin-top:6px"><summary class="sub">다른 소식 ${issues.length - 3}개 더 보기</summary>${issues.slice(3).map(it => `<div style="font-size:12px;padding:4px 0">· ${esc(it.title)}</div>`).join('')}</details>` : ''}
-      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="flex:2" id="ifSend">카톡·문자로 보내기</button><button class="btn ghost" style="flex:1" id="ifDone">${done[dk] ? '보냄 ✓' : '보냄 표시'}</button></div>
-      <div style="display:flex;gap:8px;margin-top:6px"><button class="btn ghost small" style="flex:1" id="ifSaveMine">내 문구로 저장</button>${S.me.is_owner ? '<button class="btn ghost small" style="flex:1" id="ifSaveBr">지점 기본 문구로 저장</button>' : ''}<button class="btn ghost small" style="flex:1" id="ifReset">기본 문구로</button></div>
-      ${targets ? `<div style="margin-top:14px"><div class="row-b"><b>대상 고객 ${targets.length}명</b><span class="sub">보냄 ${targets.filter(c => sentNames.has(c.name)).length}</span></div>
+    const listHtml = targets ? `<div style="margin-top:12px"><div class="row-b"><b>대상 고객 ${targets.length}명</b><span class="sub">보냄 ${targets.filter(c => sentNames.has(c.name)).length}</span></div>
         ${targets.sort((a, b) => b.pols.length - a.pols.length).slice(0, 150).map(c => `<div class="row-b" style="padding:7px 0;border-bottom:1px solid var(--line)"><div style="min-width:0;flex:1"><b>${esc(c.name)}</b>${sentNames.has(c.name) ? ' <span class="tag t-ok">보냄</span>' : ''}<div class="muted" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">계약 ${c.pols.length}건 · ${esc(c.pols.map(x => x.insurer).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3).join(', '))}${topic === 'old' ? ` · 가장 오래된 ${c.pols.map(x => x.contract_date).filter(Boolean).sort()[0]?.slice(0, 4)}년` : ''}</div></div>
           <div style="display:flex;gap:6px;flex-shrink:0;margin-left:6px"><button class="btn small" data-ifone="${esc(c.name)}">보내기</button><button class="btn small ghost" data-iflead="${esc(c.name)}">담기</button></div></div>`).join('')}
-        ${targets.length > 150 ? `<div class="muted" style="text-align:center;font-size:12px;margin-top:6px">계약이 많은 고객부터 150명까지 보여요</div>` : ''}</div>` : ''}`;
+        ${targets.length > 150 ? `<div class="muted" style="text-align:center;font-size:12px;margin-top:6px">계약이 많은 고객부터 150명까지 보여요</div>` : ''}</div>` : '';
+    const firstLine = msg.split('\n').map(x => x.trim()).filter(Boolean)[0] || '';
+    const editHtml = `<label style="margin-top:10px">서명</label><input id="ifSign" value="${esc(infoSign(T))}" placeholder="예: 서정원 부지점장" />
+      <label>보낼 문구</label><textarea id="ifMsg" rows="${targets ? 9 : 12}" style="font-size:13px;line-height:1.55">${esc(msg)}</textarea>
+      ${topic === 'issue' && issues.length > 3 ? `<details style="margin-top:6px"><summary class="sub">다른 소식 ${issues.length - 3}개 더 보기</summary>${issues.slice(3).map(it => `<div style="font-size:12px;padding:4px 0">· ${esc(it.title)}</div>`).join('')}</details>` : ''}
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost small" style="flex:1" id="ifSaveMine">내 문구로 저장</button>${S.me.is_owner ? '<button class="btn ghost small" style="flex:1" id="ifSaveBr">지점 기본 문구로 저장</button>' : ''}<button class="btn ghost small" style="flex:1" id="ifReset">기본 문구로</button></div>`;
+    const sendHtml = `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="flex:2" id="ifSend">${targets ? '여러 명에게 한 번에 보내기' : '카톡·문자로 보내기'}</button><button class="btn ghost" style="flex:1" id="ifDone">${done[dk] ? '보냄 완료' : '보냄 표시'}</button></div>`;
+    d.querySelector('.nt-card').innerHTML = `<div class="row-b"><h2 style="margin:0">${isSat ? '토요일 청구 정보전달' : '월요일 정보전달'}</h2><button class="icon-btn" id="ifX" aria-label="닫기">${ic('x')}</button></div>
+      ${isSat ? '' : `<div class="seg" style="margin-top:10px">${INFO_TOPICS.map(([k, l]) => `<button data-it="${k}" class="${topic === k ? 'on' : ''}">${l}${k !== 'issue' ? ` ${G[k].length}` : ''}${done[`${weekKey(1)}:${k}`] ? ' · 보냄' : ''}</button>`).join('')}</div>`}
+      <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 3년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
+      ${targets ? `<details id="ifEdit" style="margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:8px 12px"${S.infoEditOpen ? ' open' : ''}><summary style="cursor:pointer"><b>보낼 문구</b> <span class="sub">눌러서 보기·고치기</span><div class="muted" style="font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(firstLine)}</div></summary>${editHtml}</details>${sendHtml}${listHtml}` : `${editHtml}${sendHtml}`}`;
+    if ($('ifEdit')) $('ifEdit').ontoggle = () => { S.infoEditOpen = $('ifEdit').open; };
     $('ifX').onclick = close;
     d.querySelectorAll('[data-it]').forEach(b => b.onclick = () => { S.infoTopic = b.dataset.it; render(); });
     const curMsg = () => $('ifMsg').value;
@@ -1585,7 +1588,7 @@ async function infoSheet(which, after){
     d.querySelectorAll('[data-iflead]').forEach(b => b.onclick = async () => {
       const name = b.dataset.iflead; const c = targets.find(x => x.name === name);
       const ld = await leadUpsertRef(`info:${topic}:${nmKey(name)}`, { name, source: '정보전달', next_at: iso(new Date()), memo: `${INFO_TOPICS.find(t => t[0] === topic)[1]} 안내 대상 · 계약 ${c.pols.length}건` });
-      if (ld){ b.textContent = '담음 ✓'; b.disabled = true; toast(`${name} 고객을 가망고객에 담았어요`); }
+      if (ld){ b.textContent = '담음'; b.disabled = true; toast(`${name} 고객을 가망고객에 담았어요`); }
     });
   };
   render();
@@ -1593,7 +1596,7 @@ async function infoSheet(which, after){
 }
 function renderInfoTool(){
   const box = $('infoBox'); if (!box) return;
-  box.innerHTML = `<div class="card"><h2>📮 주간 정보전달</h2><div class="muted" style="font-size:12px">토요일은 청구 안내, 월요일은 이번 주 이슈와 보장이 빈 고객 안내. 요일과 상관없이 미리 볼 수 있어요.</div>
+  box.innerHTML = `<div class="card"><h2>주간 정보전달</h2><div class="muted" style="font-size:12px">토요일은 청구 안내, 월요일은 이번 주 이슈와 보장이 빈 고객 안내. 요일과 상관없이 미리 볼 수 있어요.</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" style="flex:1" id="infoSat">토요일 청구 안내</button><button class="btn ghost" style="flex:1" id="infoMon">월요일 정보전달</button></div></div>`;
   $('infoSat').onclick = () => infoSheet('sat'); $('infoMon').onclick = () => infoSheet('mon');
 }
