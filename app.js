@@ -1538,6 +1538,17 @@ async function renderInfoToday(el){
     <button class="btn block" id="infoOpen" style="margin-top:8px">대상·문구 보기</button></div>`;
   $('infoOpen').onclick = () => infoSheet('mon', () => renderInfoToday(el));
 }
+const INFO_AI_KW = ['실손 5세대', '간병인 증액', '연말 보험 점검', '어린이보험', '자동차보험 갱신', '독감·호흡기'];
+async function infoSuggest(payload){   // 서버(daily-notify)에서 Claude로 헤드라인·멘트·문구 3안
+  if (/[?&]demo=/.test(location.search)){ await new Promise(r => setTimeout(r, 700)); const k = payload.keyword || payload.issue?.title || '';
+    return { ideas: [
+      { headline: `※${k.slice(0, 14)}, 지금 확인하세요!`, hook: `요즘 ${k} 관련 문의가 정말 많아요. 지금 가입하신 보험으로 충분한지 5분이면 확인해 드릴 수 있어요.`, message: `※${k.slice(0, 14)}, 지금 확인하세요!\n\n안녕하세요 {서명}입니다.\n\n요즘 ${k} 관련해서 문의가 많이 들어오고 있어요.\n\n막상 일이 생기고 나서 보험을 열어 보면\n생각했던 것과 다른 경우가 많더라고요.\n\n지금 가지고 계신 보장으로 충분한지\n무료로 한번 점검해 드릴게요.\n\n편하실 때 부담 없이 연락 주세요!` },
+      { headline: `#${k.replace(/\s/g, '').slice(0, 10)} 나도 해당될까?`, hook: '주변에서 다들 챙긴다는데, 나는 괜찮은지 궁금하지 않으세요?', message: `#${k.replace(/\s/g, '').slice(0, 10)} 나도 해당될까?\n\n안녕하세요 {서명}입니다.\n\n이번 주 많이 들으신 소식 하나 전해 드려요.\n\n(체험 모드 예시 문구예요. 실제 앱에서는 AI가 이슈 내용에 맞춰 써 줘요.)\n\n궁금하신 점은 언제든 편하게 연락 주세요!` },
+      { headline: `${k.slice(0, 12)} 놓치면 손해!`, hook: '알고 있으면 도움 되는 정보라 고객님께 먼저 알려 드려요.', message: `${k.slice(0, 12)} 놓치면 손해!\n\n안녕하세요 {서명}입니다.\n\n(체험 모드 예시 문구예요.)\n\n편하실 때 연락 주세요!` }] }; }
+  const { data: ss } = await sb.auth.getSession(); if (!ss?.session) return { error: '다시 로그인해 주세요' };
+  return fetch(DAILY_FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + ss.session.access_token }, body: JSON.stringify({ action: 'info_suggest', ...payload }) })
+    .then(r => r.json()).catch(e => ({ error: '연결 실패: ' + e.message }));
+}
 async function infoSheet(which, after){
   document.getElementById('ldSheet')?.remove();
   const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
@@ -1549,7 +1560,8 @@ async function infoSheet(which, after){
   const render = () => {
     const isSat = which === 'sat', topic = isSat ? 'sat' : S.infoTopic, dk = `${weekKey(isSat ? 6 : 1)}:${topic}`;
     const issueTxt = issues.slice(0, 3).map(it => `· ${it.title}`).join('\n');
-    const msg = fillInfo(infoText(T, topic), T, { issue: issueTxt || '· (이번 주 모인 소식이 없어요. 직접 적어 주세요)' });
+    const baseMsg = fillInfo(infoText(T, topic), T, { issue: issueTxt || '· (이번 주 모인 소식이 없어요. 직접 적어 주세요)' });
+    S.infoOverride = S.infoOverride || {}; const msg = S.infoOverride[topic] || baseMsg;
     const targets = isSat || topic === 'issue' ? null : G[topic];
     const sentNames = new Set((done[dk + ':names'] || []));
     const listHtml = targets ? `<div style="margin-top:12px"><div class="row-b"><b>대상 고객 ${targets.length}명</b><span class="sub">보냄 ${targets.filter(c => sentNames.has(c.name)).length}</span></div>
@@ -1562,13 +1574,44 @@ async function infoSheet(which, after){
       ${topic === 'issue' && issues.length > 3 ? `<details style="margin-top:6px"><summary class="sub">다른 소식 ${issues.length - 3}개 더 보기</summary>${issues.slice(3).map(it => `<div style="font-size:12px;padding:4px 0">· ${esc(it.title)}</div>`).join('')}</details>` : ''}
       <div style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost small" style="flex:1" id="ifSaveMine">내 문구로 저장</button>${S.me.is_owner ? '<button class="btn ghost small" style="flex:1" id="ifSaveBr">지점 기본 문구로 저장</button>' : ''}<button class="btn ghost small" style="flex:1" id="ifReset">기본 문구로</button></div>`;
     const sendHtml = `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="flex:2" id="ifSend">${targets ? '여러 명에게 한 번에 보내기' : '카톡·문자로 보내기'}</button><button class="btn ghost" style="flex:1" id="ifDone">${done[dk] ? '보냄 완료' : '보냄 표시'}</button></div>`;
+    const A = S.infoAi || {}; const kwSeed = topic !== 'issue' ? INFO_TOPICS.find(t => t[0] === topic)[1] : '';
+    const aiOpen = topic === 'issue' || A.loading || (A.ideas || []).length || A.err;
+    const aiHtml = isSat ? '' : `<details id="aiBox" style="margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px"${aiOpen ? ' open' : ''}>
+      <summary style="cursor:pointer"><b>AI 문구 추천</b> <span class="sub">헤드라인 · 관심 멘트 · 보낼 문구</span></summary>
+      <div class="muted" style="font-size:12px;margin-top:2px">이번 주 이슈를 누르거나 키워드를 적으면 3가지 안을 만들어 줘요. 심의 여부는 보내는 분이 판단해 주세요.</div>
+      ${issues.length ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${issues.slice(0, 4).map((it, i) => `<button class="btn ghost small" style="text-align:left;justify-content:flex-start;white-space:normal;line-height:1.4" data-aiiss="${i}">이슈 · ${esc(it.title)}</button>`).join('')}</div>` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${[...new Set([kwSeed, ...INFO_AI_KW].filter(Boolean))].map(k => `<button class="btn ghost small" data-aikw="${esc(k)}">${esc(k)}</button>`).join('')}</div>
+      <div style="display:flex;gap:6px;margin-top:8px"><input id="aiKw" placeholder="키워드 직접 적기 (예: 독감 유행, 연말 보험 점검)" value="${esc(A.kw || '')}" style="flex:1;margin:0" /><button class="btn small" id="aiGo" style="flex-shrink:0">추천 받기</button></div>
+      ${A.loading ? `<div class="empty loading" style="margin-top:8px">${esc(A.label || '')} 문구 만드는 중… (10초쯤 걸려요)</div>` : ''}
+      ${A.err ? `<div style="color:var(--bad);font-size:12px;margin-top:8px">${esc(A.err)}</div>` : ''}
+      ${(A.ideas || []).map((x, i) => `<div style="margin-top:10px;padding:10px;border-radius:10px;background:var(--bg2, rgba(0,0,0,.03))">
+        <div class="sub">${i + 1}안 · ${esc(A.label || '')}</div><b style="display:block;margin-top:2px;line-height:1.4">${esc(x.headline)}</b>
+        <div style="font-size:13px;line-height:1.5;margin-top:4px">${esc(x.hook)}</div>
+        <div style="display:flex;gap:6px;margin-top:8px"><button class="btn small" style="flex:1" data-aiuse="${i}">이 문구로 쓰기</button><button class="btn small ghost" style="flex:1" data-aicopy="${i}">헤드라인·멘트 복사</button></div></div>`).join('')}
+    </details>`;
     d.querySelector('.nt-card').innerHTML = `<div class="row-b"><h2 style="margin:0">${isSat ? '토요일 청구 정보전달' : '월요일 정보전달'}</h2><button class="icon-btn" id="ifX" aria-label="닫기">${ic('x')}</button></div>
       ${isSat ? '' : `<div class="seg" style="margin-top:10px">${INFO_TOPICS.map(([k, l]) => `<button data-it="${k}" class="${topic === k ? 'on' : ''}">${l}${k !== 'issue' ? ` ${G[k].length}` : ''}${done[`${weekKey(1)}:${k}`] ? ' · 보냄' : ''}</button>`).join('')}</div>`}
       <div class="muted" style="font-size:12px;margin-top:6px">${isSat ? '카톡에서 고객 여러 명을 골라 한 번에 보내도 돼요. 서명과 계절 인사는 자동으로 들어가요.' : topic === 'issue' ? '지난 7일 아침 브리핑에서 모은 소식이에요. 고를 소식만 남기고 다듬어 보내세요.' : `내 계약 고객 중 ${topic === 'old' ? '가입 3년 넘은 계약이 있는' : `${INFO_TOPICS.find(t => t[0] === topic)[1]} 상품명이 없는`} 분들이에요. 종합보험 안 특약은 상품명에 안 보여서 빠졌을 수 있으니 보내기 전 한 번 확인해 주세요.`}</div>
+      ${aiHtml}
       ${targets ? `<details id="ifEdit" style="margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:8px 12px"${S.infoEditOpen ? ' open' : ''}><summary style="cursor:pointer"><b>보낼 문구</b> <span class="sub">눌러서 보기·고치기</span><div class="muted" style="font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(firstLine)}</div></summary>${editHtml}</details>${sendHtml}${listHtml}` : `${editHtml}${sendHtml}`}`;
     if ($('ifEdit')) $('ifEdit').ontoggle = () => { S.infoEditOpen = $('ifEdit').open; };
+    const keepEdit = () => { const v = $('ifMsg')?.value; if (v != null && v !== msg) S.infoOverride[topic] = v; };
+    const ask = async (label, payload) => {
+      keepEdit(); S.infoAi = { ...S.infoAi, loading: true, err: '', ideas: [], label }; render();
+      const r = await infoSuggest(payload);
+      S.infoAi = { ...S.infoAi, loading: false, err: r.error || '', ideas: r.ideas || [], label }; if (d.isConnected) render();
+    };
+    d.querySelectorAll('[data-aiiss]').forEach(b => b.onclick = () => { const it = issues[+b.dataset.aiiss]; ask(it.title, { issue: { title: it.title, source: it.source || '' }, topic }); });
+    d.querySelectorAll('[data-aikw]').forEach(b => b.onclick = () => { S.infoAi = { ...S.infoAi, kw: b.dataset.aikw }; ask(b.dataset.aikw, { keyword: b.dataset.aikw, topic }); });
+    if ($('aiGo')) $('aiGo').onclick = () => { const k = $('aiKw').value.trim(); if (!k) return toast('키워드를 적어 주세요'); S.infoAi = { ...S.infoAi, kw: k }; ask(k, { keyword: k, topic }); };
+    if ($('aiKw')) $('aiKw').onkeydown = (e) => { if (e.key === 'Enter') $('aiGo').click(); };
+    d.querySelectorAll('[data-aiuse]').forEach(b => b.onclick = () => {
+      const x = S.infoAi.ideas[+b.dataset.aiuse]; S.infoOverride[topic] = fillInfo(x.message, T); S.infoEditOpen = true; render();
+      $('ifMsg')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('보낼 문구에 넣었어요. 읽어 보고 고쳐서 보내세요');
+    });
+    d.querySelectorAll('[data-aicopy]').forEach(b => b.onclick = () => { const x = S.infoAi.ideas[+b.dataset.aicopy]; copyText(`${x.headline}\n\n${x.hook}`, '헤드라인과 멘트를 복사했어요'); });
     $('ifX').onclick = close;
-    d.querySelectorAll('[data-it]').forEach(b => b.onclick = () => { S.infoTopic = b.dataset.it; render(); });
+    d.querySelectorAll('[data-it]').forEach(b => b.onclick = () => { S.infoTopic = b.dataset.it; S.infoEditOpen = false; render(); });
     const curMsg = () => $('ifMsg').value;
     const markDone = async (name) => {
       done[dk] = true; if (name){ const a = new Set(done[dk + ':names'] || []); a.add(name); done[dk + ':names'] = [...a]; }
@@ -1580,7 +1623,7 @@ async function infoSheet(which, after){
     const tplOf = () => curMsg().split(infoSign(T)).join('{서명}');
     $('ifSaveMine').onclick = async () => { T.mine[topic] = tplOf(); const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); toast(error ? '저장 실패: ' + error.message : '내 문구로 저장했어요'); };
     if ($('ifSaveBr')) $('ifSaveBr').onclick = async () => { T.branch[topic] = tplOf(); const { error } = await sb.from('branch_settings').upsert({ key: INFO_BRANCH, value: T.branch }); toast(error ? '저장 실패: ' + error.message : '지점 기본 문구로 저장했어요 (모든 FC에게 적용)'); };
-    $('ifReset').onclick = async () => { delete T.mine[topic]; await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); render(); };
+    $('ifReset').onclick = async () => { delete S.infoOverride[topic]; delete T.mine[topic]; await sb.from('member_settings').upsert({ member_id: S.me.id, key: INFO_KEY, value: T.mine }); render(); };
     d.querySelectorAll('[data-ifone]').forEach(b => b.onclick = async () => {
       const name = b.dataset.ifone; const txt = curMsg().replace(/^안녕하세요/m, `안녕하세요, ${name} 고객님!`);
       if (await shareText(txt)){ await markDone(name); render(); }
