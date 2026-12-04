@@ -29,6 +29,10 @@ drop policy if exists srf_read on public.sec_request_files;
 create policy srf_read on public.sec_request_files for select to authenticated
   using (member_id = auth.uid() or app.is_secretary() or app.is_owner());
 
+-- 퇴사·반려 계정의 남은 토큰 막기 (049와 같은 RESTRICTIVE 정책)
+drop policy if exists pf_not_left on public.sec_request_files;
+create policy pf_not_left on public.sec_request_files as restrictive for all to authenticated using (app.not_left()) with check (app.not_left());
+
 create table if not exists app.sec_file_keys (
   file_id uuid primary key references public.sec_request_files(id) on delete cascade,
   enc     bytea not null
@@ -80,6 +84,7 @@ create or replace function public.sec_file_add(p_request uuid, p_path text, p_na
 language plpgsql security definer set search_path = public as $$
 declare r public.sec_requests; staff boolean := app.is_secretary() or app.is_owner(); nm text := (select name from public.profiles where id = auth.uid()); fid uuid;
 begin
+  if not app.not_left() then raise exception '사용할 수 없는 계정이에요'; end if;
   select * into r from public.sec_requests where id = p_request;
   if r.id is null then raise exception '요청을 찾지 못했어요'; end if;
   if not staff and (r.member_id is distinct from auth.uid() or r.status not in ('new', 'doing', 'hold')) then raise exception '내가 보낸 진행 중 요청에만 붙일 수 있어요'; end if;
@@ -98,6 +103,7 @@ create or replace function public.sec_file_open(p_id uuid, p_why text default 'o
 language plpgsql security definer set search_path = public as $$
 declare f public.sec_request_files; e bytea; nm text := (select name from public.profiles where id = auth.uid()); why text := case when p_why in ('save', 'print', 'view') then p_why else 'open' end;
 begin
+  if not app.not_left() then raise exception '사용할 수 없는 계정이에요'; end if;
   select * into f from public.sec_request_files where id = p_id;
   if f.id is null then raise exception '파일이 없어요 (지워졌을 수 있어요)'; end if;
   if not (f.member_id = auth.uid() or app.is_secretary() or app.is_owner()) then raise exception '요청한 FC와 비서만 열 수 있어요'; end if;

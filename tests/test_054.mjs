@@ -17,7 +17,8 @@ for (const f of ['001_schema.sql', '002_awards.sql', '003_seed.sql', '004_public
 await db.exec(`create table public.daily_plans (member_id uuid, day date); alter table public.daily_plans enable row level security;
 create table public.leads (id uuid primary key default gen_random_uuid(), member_id uuid, name text); alter table public.leads enable row level security; grant select on public.leads to authenticated;
 create table public.lead_logs (id uuid primary key default gen_random_uuid(), member_id uuid); alter table public.lead_logs enable row level security;
-create function app.call_daily_notify(p text) returns bigint language sql as $$ select 1::bigint $$;`);
+create function app.call_daily_notify(p text) returns bigint language sql as $$ select 1::bigint $$;
+create function app.not_left() returns boolean language sql stable as $$ select coalesce((select left_at is null from public.profiles where id = auth.uid()), true) $$; grant execute on function app.not_left() to authenticated;`);
 for (const f of ['043_secretary.sql', '045_sec_request_fields.sql', '046_sec_request_log.sql', '047_cred_extra.sql', '054_sec_request_files.sql']) await db.exec(fs.readFileSync('db/' + f, 'utf8'));
 await db.exec(fs.readFileSync('db/054_sec_request_files.sql', 'utf8'));   // 두 번 돌려도 됨
 const id = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
