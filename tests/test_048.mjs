@@ -58,5 +58,5 @@ await t('SM3은 4팀 해피콜 안 보임', async () => (await acks(U.sm3, 'ack_
 await t('FC4 해피콜 확인함', () => as(U.fc4, async () => (await q(`select happycall_seen('미래에셋생명') n`)).rows[0].n), '2');
 await t('FC4 해피콜 확인 끝', async () => pend(await acks(U.fc4), 'hc'), '0');
 await t('다시 알림 목록(서비스)', async () => { await db.exec('reset role'); const x = (await q('select ack_pending_all() x')).rows[0].x; return x.every(i => !i.at) + '/' + x.some(i => i.member_id === U.sm3); }, 'true/true');
-await t('아침 알림 cron', async () => (await q(`select count(*) n from cron.job where jobname='pf_ack_remind'`)).rows[0].n, '1');
+await t('아침 요약·10분 알림 cron', async () => (await q(`select count(*) n from cron.job where jobname in ('pf_ack_remind','pf_ack_ring')`)).rows[0].n, '2');
 console.log(r.join('\n')); console.log(bad ? `\n${bad} FAIL` : '\nall ok'); process.exit(bad ? 1 : 0);

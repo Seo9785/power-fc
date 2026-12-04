@@ -29,6 +29,7 @@ self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: '파워지점', body: e.data ? e.data.text() : '' }; }
   e.waitUntil(self.registration.showNotification(d.title || '파워지점', {
     body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || './' },
+    ...(d.sticky ? { requireInteraction: true, vibrate: [300, 150, 300, 150, 300] } : {}),   // 확인할 때까지 울리는 알림 (db/048 ack_ring)
   }));
 });
 self.addEventListener('notificationclick', e => {

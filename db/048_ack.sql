@@ -287,6 +287,9 @@ $$;
 revoke execute on function public.ack_pending_all() from public, anon, authenticated;
 grant execute on function public.ack_pending_all() to service_role;
 
--- 매일(일요일 빼고) 09:10 한국 = 00:10 UTC
+-- 매일(일요일 빼고) 09:10 한국 = 00:10 UTC: SM에게 우리 팀 미확인 요약
 select cron.unschedule(jobname) from cron.job where jobname = 'pf_ack_remind';
 select cron.schedule('pf_ack_remind', '10 0 * * 1-6', $$select app.call_daily_notify('ack_remind')$$);
+-- 평일 9:00~18:50 한국(= 00:00~09:50 UTC) 10분마다: 확인 안 한 사람 폰 다시 울리기, 확인하면 멈춤 (서정원 2026-12-04)
+select cron.unschedule(jobname) from cron.job where jobname = 'pf_ack_ring';
+select cron.schedule('pf_ack_ring', '*/10 0-9 * * 1-5', $$select app.call_daily_notify('ack_ring')$$);

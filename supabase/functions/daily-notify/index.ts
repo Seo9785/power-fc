@@ -244,7 +244,7 @@ async function sendTo(memberIds: string[], msgFor: (id: string) => any) {
   await Promise.all((subs || []).map(async (s: any) => {
     const m = msgFor(s.member_id); if (!m) return;
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(m), { TTL: 60 * 60 * 6 });
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(m), { TTL: m.ttl || 60 * 60 * 6 });
       ok++; await sb.from("push_subs").update({ last_ok: new Date().toISOString(), fails: 0 }).eq("id", s.id);
     } catch (e: any) {
       if (e?.statusCode === 404 || e?.statusCode === 410) { gone++; await sb.from("push_subs").delete().eq("id", s.id); }
@@ -620,16 +620,23 @@ Deno.serve(async (req) => {
       const r = await sendTo(ids, () => ({ title: `의견 · ${who?.name || ""} ${who?.grade || ""}${fb.screen ? ` (${fb.screen})` : ""}`, body: String(fb.body).slice(0, 140), url: APP + "?tab=branch&f=feedback", tag: "fb-" + fb.id }));
       return json({ event: "feedback", ...r });
     }
-    if (kind === "ack_remind") {   // 매일(일 빼고) 09:10: 공지 확인함·취합 응답·확인 요청·해피콜 확인을 아직 안 한 사람에게 + SM에게 팀 요약
+    if (kind === "ack_ring") {   // 평일 9~19시 10분마다: 확인 안 한 사람 폰을 다시 울림 (확인하면 멈춤, 서정원 2026-12-04)
+      const { data: pend } = await sb.rpc("ack_pending_all");
+      const by: Record<string, any[]> = {}; ((pend || []) as any[]).forEach(x => (by[x.member_id] = by[x.member_id] || []).push(x));
+      const lab: Record<string, string> = { notice: "공지", collect: "취합", check: "확인 요청", hc: "해피콜" };
+      const r = dry ? { ok: 0 } : await sendTo(Object.keys(by), id => { const l = by[id]; const chk = l.filter(x => x.type === "check").length;
+        return { title: chk ? `확인 요청 ${chk}건${l.length > chk ? ` 외 ${l.length - chk}건` : ""} · 아직 안 했어요` : `확인해 주세요 · ${l.length}건`,
+          body: l.slice(0, 3).map(x => `· ${lab[x.type]} ${x.title}`).join("\n") + "\n확인하면 이 알림이 멈춰요", url: APP + "?tab=home", tag: "ack-ring", sticky: true, ttl: 600 }; });
+      return json({ kind, people: Object.keys(by).length, ...r });
+    }
+    if (kind === "ack_remind") {   // 매일(일 빼고) 09:10: SM에게 우리 팀 미확인 요약 (본인 알림은 ack_ring이 10분마다)
       const { data: pend } = await sb.rpc("ack_pending_all");
       const L = (pend || []) as any[];
       const { data: ppl } = await sb.from("profiles").select("id,name,grade,team_id").eq("active", true);
       const P = ppl || [];
       const by: Record<string, any[]> = {}; L.forEach(x => (by[x.member_id] = by[x.member_id] || []).push(x));
       const lab: Record<string, string> = { notice: "공지", collect: "취합", check: "확인 요청", hc: "해피콜" };
-      const r1 = dry ? { ok: 0 } : await sendTo(Object.keys(by), id => { const l = by[id]; const chk = l.filter(x => x.type === "check").length;
-        return { title: chk ? `꼭 해 주세요 · 확인 요청 ${chk}건${l.length > chk ? ` 외 ${l.length - chk}건` : ""}` : `아직 확인 안 한 것 ${l.length}건`,
-          body: l.slice(0, 3).map(x => `· ${lab[x.type]} ${x.title}`).join("\n") + "\n앱 홈 맨 위 '꼭 확인해 주세요'에서 눌러 주세요", url: APP + "?tab=home", tag: "ack-" + today }; });
+      const r1 = { ok: 0 }; void lab;
       const team: Record<string, Set<string>> = {}; Object.keys(by).forEach(id => { const t = P.find((p: any) => p.id === id)?.team_id; if (t) (team[t] = team[t] || new Set()).add(id); });
       const sms = P.filter((p: any) => p.grade === "SM" && team[p.team_id] && [...team[p.team_id]].some(id => id !== p.id));
       const r2 = dry ? { ok: 0 } : await sendTo(sms.map((p: any) => p.id), id => { const s = P.find((p: any) => p.id === id); const ids = [...team[s.team_id]].filter(x => x !== id);
