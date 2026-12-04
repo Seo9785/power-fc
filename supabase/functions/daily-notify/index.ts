@@ -655,6 +655,15 @@ Deno.serve(async (req) => {
         return { title: `우리 팀 ${names.length}명 아직 확인 안 함`, body: `${names.slice(0, 6).join(", ")}${names.length > 6 ? ` 외 ${names.length - 6}명` : ""}\n우리 팀 › 확인 현황에서 누가 뭘 안 했는지 볼 수 있어요`, url: APP + "?tab=team&f=ack", tag: "ack-sm-" + today }; });
       return json({ kind, people: Object.keys(by).length, sm: sms.length, ok: r1.ok + r2.ok });
     }
+    if (kind === "setup_remind") {   // 평일 08:40: 아직 안 한 설정이 있는 사람에게 한 번 (db/051, 앱 setup.js). 누르면 설정 안내가 바로 열림
+      const { data: pend } = await sb.rpc("setup_pending_all");
+      const L = (pend || []) as any[];
+      const lab: Record<string, string> = { install: "홈 화면에 앱 추가", meritz: "메리츠 사번", cred: "보험사 전산 로그인 등록", car: "다이렉트 자동차보험 주소", lines: "총무 담당(생명·손해) 지정", fav: "즐겨찾기 메뉴" };
+      const by: Record<string, string[]> = {}; L.forEach(x => { by[x.member_id] = x.items || []; });
+      const r = dry ? { ok: 0 } : await sendTo(Object.keys(by), id => { const it = by[id]; if (!it?.length) return null;
+        return { title: `앱 설정이 ${it.length}개 남았어요`, body: it.slice(0, 4).map(k => "· " + (lab[k] || k)).join("\n") + "\n누르면 하나씩 안내해 드려요", url: APP + "?setup=1", tag: "setup" }; });
+      return json({ kind, people: L.length, ...r });
+    }
     if (kind === "brief") { const b = await makeBrief(today, !!body.force); return json({ kind, items: b.items?.length || 0, ai: !!b.summary, diag: DIAG }); }
     if (kind === "fc_morning") {
       const brief = await makeBrief(today).catch(() => null);
