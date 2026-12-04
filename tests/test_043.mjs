@@ -65,7 +65,8 @@ await t('완료 7일 뒤 고객정보 삭제', async () => { await q('select app
 let C1;
 await t('FC 본인 로그인 저장', () => as(U.fc, async () => (C1 = (await q(`select cred_set(null,'DB손해보험','fake_id','Fake-pw-1') i`)).rows[0].i) ? 'ok' : 'no'), 'ok');
 await t('로그인 표 평문 없음', async () => /fake_id|Fake-pw/.test((await q(`select encode(enc,'escape') e from insurer_logins`)).rows[0].e) ? 'plain!' : 'encrypted', 'encrypted');
-await t('FC 본인 다시 보기 (막힘)', () => as(U.fc, () => q('select cred_get($1)', [C1]).then(() => 'opened')), /ERR/);
+await t('FC 본인 자기 것 보기', () => as(U.fc, async () => (await q('select cred_get($1) j', [C1])).rows[0].j.login), 'fake_id');
+await t('다른 FC 로그인 보기 (막힘)', () => as(U.sm4, () => q('select cred_get($1)', [C1]).then(() => 'opened')), /ERR/);
 await t('FC 본인 목록 (비밀값 없음)', () => as(U.fc, async () => Object.keys((await q('select * from cred_list(null)')).rows[0]).join(',')), 'id,member_id,insurer,pw_changed_at,updated_at,updated_by');
 await t('SM 열람 (막힘)', () => as(U.sm3, () => q('select cred_get($1)', [C1]).then(() => 'opened')), /ERR/);
 await t('SM이 FC 로그인 목록 (안 보임)', () => as(U.sm3, async () => (await q('select count(*) n from cred_list(null)')).rows[0].n), '0');
@@ -73,7 +74,7 @@ await t('SM이 FC 로그인 덮어쓰기 (막힘)', () => as(U.sm3, () => q(`sel
 await t('표 직접 읽기 (막힘)', () => as(U.sec, () => q('select * from insurer_logins').then(x => 'rows ' + x.rows.length)), /ERR|rows 0/);
 await t('비서 새 비번 저장 (아이디 유지)', () => as(U.sec, async () => { await q(`select cred_set($1,'DB손해보험',null,'Fake-pw-2')`, [U.fc]); return JSON.stringify((await q('select cred_get($1) j', [C1])).rows[0].j); }), '{"pw":"Fake-pw-2","login":"fake_id"}');
 await t('운영자 열람', () => as(U.owner, async () => (await q('select cred_get($1) j', [C1])).rows[0].j.login), 'fake_id');
-await t('로그인 열람 기록', async () => (await q(`select count(*) n from audit_log where tbl='insurer_logins' and action='read'`)).rows[0].n, '2');
+await t('로그인 열람 기록', async () => (await q(`select count(*) n from audit_log where tbl='insurer_logins' and action='read'`)).rows[0].n, '3');
 let O1;
 await t('FC 인증번호 보내기', () => as(U.fc, async () => (O1 = (await q(`select otp_send('DB손해보험','123 456', null) i`)).rows[0].i) ? 'ok' : 'no'), 'ok');
 await t('인증번호 평문 없음', async () => /123456/.test((await q(`select encode(enc,'escape') e from cred_otps`)).rows[0].e) ? 'plain!' : 'encrypted', 'encrypted');

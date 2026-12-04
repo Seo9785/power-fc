@@ -703,7 +703,7 @@ window.SEC = (function(){
         <div class="t2">${ago(r.created_at)}${r.memo ? ' · ' + esc(r.memo) : ''}</div>${r.reply ? `<div class="t2" style="color:var(--ink)">비서: ${esc(r.reply)}</div>` : ''}
         ${r.status === 'new' ? `<div class="sec-btns"><button class="btn small ghost" data-rqc="${r.id}">요청 취소</button></div>` : ''}</div></div>`; }).join('') || '<div class="empty" style="padding:10px 0">최근 30일 요청이 없어요.</div>'}
       ${mine.length ? `<div class="muted" style="margin-top:8px">보낸 인증번호: ${mine.map(o => `${esc(o.insurer)} ${ago(o.created_at)} ${o.read_at ? '(비서 확인함)' : '(확인 전)'}`).join(' · ')}</div>` : ''}
-      <div class="foot">고객 주민번호·연락처, 보험사 비밀번호, 인증번호는 서버에 암호화돼 비서만 열어 볼 수 있어요. 열면 기록이 남고, 일이 끝나면 지워져요.</div></div>`;
+      <div class="foot">고객 주민번호·연락처, 보험사 비밀번호, 인증번호는 서버에 암호화돼 비서만 열어 볼 수 있어요(내 보험사 비번은 나도 볼 수 있어요). 열면 기록이 남고, 일이 끝나면 지워져요.</div></div>`;
     const F = $('rqForm');
     box.querySelectorAll('[data-rqc]').forEach(b => b.onclick = async () => { if (!confirm('이 요청을 취소할까요?')) return;
       const { error } = await sb.from('sec_requests').update({ status: 'cancel' }).eq('id', b.dataset.rqc); if (error) return toast(error.message); toast('취소했어요'); reqBox(box); });
@@ -755,13 +755,13 @@ window.SEC = (function(){
     const L = data || [];
     const old = (x) => !x.pw_changed_at || (Date.now() - new Date(x.pw_changed_at)) / 864e5 > PW_DAYS;
     const body = `${L.map(x => `<div class="sec-item"><div style="flex:1;min-width:0"><div class="t1">${esc(x.insurer)}${staff && old(x) ? ' <span class="tag t-warn">비번 바꿀 때</span>' : ''}</div>
-        <div class="t2">${staff ? `아이디·비번 <span data-cv="${x.id}">••••••</span> · ` : ''}비번 바꾼 날 ${x.pw_changed_at ? md(x.pw_changed_at) : '-'}</div>
-        <div class="sec-btns">${staff ? `<button class="btn small ghost" data-cg="${x.id}">보기</button><button class="btn small" data-cpw="${x.id}">새 비번 저장</button>` : `<button class="btn small ghost" data-ce="${esc(x.insurer)}">고치기</button>`}<button class="btn small ghost" data-cd="${x.id}">지우기</button></div>
+        <div class="t2">아이디·비번 <span data-cv="${x.id}">••••••</span> · 비번 바꾼 날 ${x.pw_changed_at ? md(x.pw_changed_at) : '-'}</div>
+        <div class="sec-btns"><button class="btn small ghost" data-cg="${x.id}">보기</button>${staff ? `<button class="btn small" data-cpw="${x.id}">새 비번 저장</button>` : `<button class="btn small ghost" data-ce="${esc(x.insurer)}">고치기</button>`}<button class="btn small ghost" data-cd="${x.id}">지우기</button></div>
         <div data-cf="${x.id}"></div></div></div>`).join('') || '<div class="empty" style="padding:8px 0">아직 없어요.</div>'}
       ${staff && !opts.add ? '' : `<button class="btn small ghost" id="crAdd" style="margin-top:8px">보험사 추가</button>`}<div id="crForm"></div>`;
-    box.innerHTML = opts.inline || opts.bare ? body : `<div class="card"><div class="card-h"><h2>보험사 전산 로그인</h2><span class="sub">비서만 열람</span></div>
+    box.innerHTML = opts.inline || opts.bare ? body : `<div class="card"><div class="card-h"><h2>보험사 전산 로그인</h2><span class="sub">본인·비서만 열람</span></div>
       ${opts.signup ? '<div class="muted" style="margin-bottom:6px">승인 기다리는 동안 넣어 두면 비서가 고객등록·제안서를 바로 처리할 수 있어요.</div>' : ''}${body}
-      <div class="foot">서버에 암호화돼 비서와 운영자만 열어 볼 수 있고, 열면 기록이 남아요. 퇴사하면 바로 지워져요. 넣은 뒤에는 본인도 다시 볼 수 없어요.</div></div>`;
+      <div class="foot">서버에 암호화돼 본인과 비서·운영자만 열어 볼 수 있고, '보기'를 누르면 30초만 보이고 기록이 남아요. 비서가 비번을 바꾸면 여기서 새 비번을 확인하세요. 퇴사하면 바로 지워져요.</div></div>`;
     const form = (ins) => { $('crForm').innerHTML = `<div style="margin-top:10px"><label>보험사</label><select id="crI">${insOpts(ins || '')}</select><label>아이디</label><input id="crL" autocomplete="off" maxlength="60" ${ins ? 'placeholder="바꿀 때만 넣기"' : ''} />
       <label>비밀번호</label><input id="crP" type="password" autocomplete="new-password" maxlength="60" ${ins ? 'placeholder="바꿀 때만 넣기"' : ''} /><button class="btn block" id="crGo">암호화해서 저장</button></div>`;
       $('crGo').onclick = async () => { const ins2 = $('crI').value; if (!ins2) return toast('보험사를 골라 주세요');
@@ -777,7 +777,7 @@ window.SEC = (function(){
       f.innerHTML = `<label>새 비밀번호 (보험사 전산에서 바꾼 뒤)</label><input type="password" id="np-${x.id}" autocomplete="new-password" maxlength="60" /><label class="sec-msg"><input type="checkbox" id="nn-${x.id}" checked /><div class="t2">${esc(personName(member) || 'FC')}에게 '비번 바꿈' 알림 (비번은 알림에 안 들어가요)</div></label><button class="btn small" id="ns-${x.id}">저장</button>`;
       $('ns-' + x.id).onclick = async () => { const pw = $('np-' + x.id).value; if (!pw) return toast('새 비밀번호를 넣어 주세요');
         const { error } = await sb.rpc('cred_set', { p_member: member, p_insurer: x.insurer, p_login: null, p_pw: pw }); $('np-' + x.id).value = ''; if (error) return toast(error.message);
-        if ($('nn-' + x.id).checked) await push({ key: `pw:${x.id}:${today()}`, kind: 'cred', msgs: [{ ids: [member], title: `${x.insurer} 전산 비번 바꿈`, body: `비서가 ${x.insurer} 전산 비밀번호를 바꿨어요. 새 비번이 필요하면 비서에게 물어봐 주세요.`, url: '?tab=tools' }] });
+        if ($('nn-' + x.id).checked) await push({ key: `pw:${x.id}:${today()}`, kind: 'cred', msgs: [{ ids: [member], title: `${x.insurer} 전산 비번 바꿈`, body: `비서가 ${x.insurer} 전산 비밀번호를 바꿨어요. 도구 > 비서에게 요청 > 내 보험사 전산 로그인에서 '보기'로 확인하세요.`, url: '?tab=tools' }] });
         toast('새 비번을 저장했어요'); credBox(box, opts); }; });
   }
 
