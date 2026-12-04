@@ -249,7 +249,7 @@ select cron.unschedule(jobname) from cron.job where jobname = 'pf_rank_monthly_f
 select cron.schedule('pf_rank_monthly_final', '0 3 20 * *', $$select app.call_rank_notify('monthly_final')$$);
 
 -- ---------------------------------------------------------------- 5) 비서에게 요청 (카톡 대신 앱으로: 고등·가입제안서·청약서·청구 등)
---  · 요청서: 누가·무엇을·어느 보험사·어느 고객(이름) / 상태 접수→진행 중→완료(또는 보류) / 비서 답
+--  · 요청서: 누가·무엇을·어느 보험사·어느 고객(이름) / 상태 접수→진행 중→완료(또는 보완: FC가 서류·정보를 더 줘야 함) / 비서 답
 --  · 고등에 필요한 고객 정보(주민번호·연락처·주소·직업 등)는 위촉 개인정보와 같은 방식으로 암호화(2-1의 키),
 --    비서·운영자만 함수로 열람(기록 남음), 완료·취소 7일 뒤 자동 삭제
 --  · 보험사 전산 로그인은 6)의 FC별 암호화 보관을 씀 (요청서에는 비밀번호 칸 없음)
@@ -263,6 +263,7 @@ create table if not exists public.sec_requests (
   memo        text check (length(memo) <= 1000),
   status      text not null default 'new' check (status in ('new', 'doing', 'done', 'hold', 'cancel')),
   reply       text check (length(reply) <= 500),
+  otp_asked_at timestamptz,                                     -- 비서가 FC 아이디로 로그인하며 인증번호를 보낸 때 (고등)
   handled_by  uuid references public.profiles(id) on delete set null,
   done_at     timestamptz,
   created_at  timestamptz not null default now(),
@@ -288,7 +289,7 @@ create or replace function app.tg_sec_request() returns trigger language plpgsql
 begin
   if new.member_id is distinct from old.member_id or new.kind is distinct from old.kind or new.created_at is distinct from old.created_at then
     raise exception '요청한 사람·종류는 바꿀 수 없어요'; end if;
-  if not (app.is_secretary() or app.is_owner()) and (new.reply is distinct from old.reply or new.handled_by is distinct from old.handled_by or new.done_at is distinct from old.done_at) then
+  if not (app.is_secretary() or app.is_owner()) and (new.reply is distinct from old.reply or new.otp_asked_at is distinct from old.otp_asked_at or new.handled_by is distinct from old.handled_by or new.done_at is distinct from old.done_at) then
     raise exception '비서만 처리할 수 있어요'; end if;
   new.updated_at := now();
   if new.status = 'done' and old.status <> 'done' then new.done_at := now(); end if;
@@ -355,6 +356,8 @@ select cron.schedule('pf_purge_request_pii', '40 18 * * *', $$select app.purge_r
 --  · FC 본인: 가입 신청 직후(승인 전)부터 넣기·고치기·지우기만 (다시 보기 없음). 비서·운영자(서정원): 열람(기록 남음), 주기 변경 후 새 비번 저장
 --  · 퇴사(left_at)·비활성 처리되면 그 사람 로그인 정보·인증번호 바로 삭제
 --  · 인증번호: FC → 비서, 10분 지나면 안 보이고 5분마다 지움. 비서가 열면 기록
+--  · 고등 순서(서정원 2026-12-04): FC가 고객 동의 받고 정보와 함께 고등 요청 → 비서가 FC 아이디로 보험사 전산 로그인, 인증번호 발송
+--    → 비서가 앱에서 '인증번호 요청'(otp_asked_at, FC 폰 알림) → FC가 받은 번호를 앱으로 보냄(request_id) → 비서가 그 번호로 로그인해 등록
 create table if not exists public.insurer_logins (
   id             uuid primary key default gen_random_uuid(),
   member_id      uuid not null references public.profiles(id) on delete cascade,
@@ -428,6 +431,7 @@ create table if not exists public.cred_otps (
   id          uuid primary key default gen_random_uuid(),
   member_id   uuid not null default auth.uid() references public.profiles(id) on delete cascade,
   insurer     text not null check (length(insurer) between 1 and 30),
+  request_id  uuid references public.sec_requests(id) on delete set null,   -- 어느 요청(고등)의 인증번호인지
   enc         bytea not null,
   read_at     timestamptz,
   read_by     uuid references public.profiles(id) on delete set null,
@@ -435,20 +439,21 @@ create table if not exists public.cred_otps (
 );
 alter table public.cred_otps enable row level security;
 revoke all on public.cred_otps from anon, authenticated;
-create or replace function public.otp_send(p_insurer text, p_code text) returns uuid
+create or replace function public.otp_send(p_insurer text, p_code text, p_request uuid default null) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare rid uuid; c text := left(regexp_replace(coalesce(p_code, ''), '\s', '', 'g'), 12);
 begin
   if not app.is_member() then raise exception '승인된 사용자만 보낼 수 있어요'; end if;
   if c = '' then raise exception '인증번호를 넣어 주세요'; end if;
-  insert into public.cred_otps (insurer, enc) values (left(trim(coalesce(nullif(p_insurer, ''), '기타')), 30), extensions.pgp_sym_encrypt(c, (select k from app.pii_key)))
+  if p_request is not null and not exists (select 1 from public.sec_requests where id = p_request and member_id = auth.uid()) then p_request := null; end if;
+  insert into public.cred_otps (insurer, request_id, enc) values (left(trim(coalesce(nullif(p_insurer, ''), '기타')), 30), p_request, extensions.pgp_sym_encrypt(c, (select k from app.pii_key)))
   returning id into rid; return rid;
 end $$;
 -- 10분 안 것만. 비서·운영자는 전체, 본인은 자기 것(번호 없이)
 create or replace function public.otp_list()
-returns table (id uuid, member_id uuid, insurer text, created_at timestamptz, read_at timestamptz)
+returns table (id uuid, member_id uuid, insurer text, request_id uuid, created_at timestamptz, read_at timestamptz)
 language sql stable security definer set search_path = public as $$
-  select o.id, o.member_id, o.insurer, o.created_at, o.read_at from public.cred_otps o
+  select o.id, o.member_id, o.insurer, o.request_id, o.created_at, o.read_at from public.cred_otps o
    where o.created_at > now() - interval '10 minutes' and (o.member_id = auth.uid() or app.is_secretary() or app.is_owner())
    order by o.created_at desc
 $$;
@@ -465,9 +470,9 @@ begin
   return extensions.pgp_sym_decrypt(e, (select k from app.pii_key));
 end $$;
 revoke execute on function public.cred_list(uuid), public.cred_set(uuid, text, text, text), public.cred_get(uuid), public.cred_del(uuid),
-  public.otp_send(text, text), public.otp_list(), public.otp_get(uuid) from public, anon;
+  public.otp_send(text, text, uuid), public.otp_list(), public.otp_get(uuid) from public, anon;
 grant execute on function public.cred_list(uuid), public.cred_set(uuid, text, text, text), public.cred_get(uuid), public.cred_del(uuid),
-  public.otp_send(text, text), public.otp_list(), public.otp_get(uuid) to authenticated;
+  public.otp_send(text, text, uuid), public.otp_list(), public.otp_get(uuid) to authenticated;
 
 create or replace function app.purge_otps() returns int
 language plpgsql security definer set search_path = public as $$

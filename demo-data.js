@@ -111,9 +111,9 @@
     sec_done: [], sec_sends: [],
     // 비서에게 요청 · 보험사 로그인 보관 · 인증번호 (전부 가짜 값)
     sec_requests: [
-      { id: 'demo-q1', member_id: 'demo-m0', kind: 'custreg', insurer: 'DB손해보험', customer: '김고객', consent: true, memo: '자녀 2명도 같이 등록 부탁드려요', status: 'new', reply: null, handled_by: null, done_at: null, created_at: new Date(Date.now() - 25 * 6e4).toISOString(), updated_at: nowIso() },
-      { id: 'demo-q2', member_id: MODE_SEC ? 'demo-m1' : ME, kind: 'proposal', insurer: '현대해상', customer: '이고객', consent: true, memo: '운전자보험 20년납, 벌금 2천', status: 'doing', reply: '오늘 오후에 보내드릴게요', handled_by: null, done_at: null, created_at: new Date(Date.now() - 3 * 36e5).toISOString(), updated_at: nowIso() },
-      { id: 'demo-q3', member_id: 'demo-m3', kind: 'claim', insurer: '메리츠화재', customer: '박고객', consent: true, memo: '실손 통원 서류 등기로', status: 'done', reply: '등기 보냈어요', handled_by: null, done_at: nowIso(), created_at: day(-1), updated_at: nowIso() },
+      { id: 'demo-q1', member_id: 'demo-m0', kind: 'custreg', insurer: 'DB손해보험', customer: '김고객', consent: true, memo: '자녀 2명도 같이 등록 부탁드려요', status: MODE_SEC ? 'doing' : 'new', otp_asked_at: MODE_SEC ? new Date(Date.now() - 3 * 6e4).toISOString() : null, reply: null, handled_by: null, done_at: null, created_at: new Date(Date.now() - 25 * 6e4).toISOString(), updated_at: nowIso() },
+      { id: 'demo-q2', member_id: MODE_SEC ? 'demo-m1' : ME, kind: 'proposal', insurer: '현대해상', customer: '이고객', consent: true, memo: '운전자보험 20년납, 벌금 2천', status: 'doing', otp_asked_at: MODE_SEC ? null : new Date(Date.now() - 6e4).toISOString(), reply: '오늘 오후에 보내드릴게요', handled_by: null, done_at: null, created_at: new Date(Date.now() - 3 * 36e5).toISOString(), updated_at: nowIso() },
+      { id: 'demo-q3', member_id: 'demo-m3', kind: 'claim', insurer: '메리츠화재', customer: '박고객', consent: true, memo: '실손 통원 서류 보험사 앱으로 접수', status: 'done', reply: '등기 보냈어요', handled_by: null, done_at: nowIso(), created_at: day(-1), updated_at: nowIso() },
     ],
     sec_request_pii: [{ request_id: 'demo-q1', v: { rrn: '800101-1000000', phone: '010-0000-0000', address: '서울시 중구 세종대로 110', job: '사무직' } }],
     insurer_logins: MODE_SEC ? [
@@ -121,7 +121,7 @@
       { id: 'demo-c2', member_id: 'demo-m0', insurer: '현대해상', v: { login: 'demo_fc01h', pw: 'Demo-pass-02' }, pw_changed_at: day(-20), updated_at: day(-20), updated_by: null },
       { id: 'demo-c3', member_id: 'demo-m1', insurer: '현대해상', v: { login: 'demo_fc02', pw: 'Demo-pass-03' }, pw_changed_at: day(-40), updated_at: day(-40), updated_by: null },
     ] : [{ id: 'demo-c9', member_id: ME, insurer: 'DB손해보험', v: { login: 'demo_me', pw: 'Demo-pass-09' }, pw_changed_at: day(-30), updated_at: day(-30), updated_by: null }],
-    cred_otps: MODE_SEC ? [{ id: 'demo-o1', member_id: 'demo-m0', insurer: 'DB손해보험', code: '000000', created_at: new Date(Date.now() - 2 * 6e4).toISOString(), read_at: null }] : [],
+    cred_otps: MODE_SEC ? [{ id: 'demo-o1', member_id: 'demo-m0', insurer: 'DB손해보험', request_id: 'demo-q1', code: '000000', created_at: new Date(Date.now() - 2 * 6e4).toISOString(), read_at: null }] : [],
     appointees: (MODE_SEC || MODE_OPS) ? [
       { id: 'demo-a1', name: '박지원', team_id: T1, introducer_id: 'demo-m0', region: '경기', stage: 'exam', exam_date: day(3), exam_fee_paid: null, consent_at: null, exam_passed_at: null, edu_done_at: null, info_got_at: null, docs: {}, printed_at: null, appointed_at: null, memo: null, created_at: nowIso() },
       { id: 'demo-a2', name: '이서준', team_id: T2, introducer_id: 'demo-m3', region: '서울', stage: 'exam', exam_date: day(9), exam_fee_paid: day(-1), consent_at: day(-2), exam_passed_at: null, edu_done_at: null, info_got_at: null, docs: {}, printed_at: null, appointed_at: null, memo: null, created_at: nowIso() },
@@ -238,7 +238,7 @@
         if (!x){ x = { id: 'demo-c' + Date.now(), member_id: m, insurer: a.p_insurer, v: { login: '', pw: '' }, pw_changed_at: null }; DB.insurer_logins.push(x); }
         if (a.p_login) x.v.login = a.p_login; if (a.p_pw){ x.v.pw = a.p_pw; x.pw_changed_at = ds(new Date()); } x.updated_at = nowIso(); x.updated_by = ME; return R(x.id); }
       case 'cred_del': DB.insurer_logins = DB.insurer_logins.filter(x => x.id !== a.p_id); return R(null);
-      case 'otp_send': { const id = 'demo-o' + Date.now(); DB.cred_otps.unshift({ id, member_id: ME, insurer: a.p_insurer, code: a.p_code, created_at: nowIso(), read_at: null }); return R(id); }
+      case 'otp_send': { const id = 'demo-o' + Date.now(); DB.cred_otps.unshift({ id, member_id: ME, insurer: a.p_insurer, request_id: a.p_request || null, code: a.p_code, created_at: nowIso(), read_at: null }); return R(id); }
       case 'otp_list': return R(DB.cred_otps.filter(x => Date.now() - new Date(x.created_at) < 6e5).map(({ code, ...x }) => x));
       case 'otp_get': { const o = DB.cred_otps.find(x => x.id === a.p_id); if (o) o.read_at = o.read_at || nowIso(); return R(o ? o.code : null); }
       case 'sec_request_pii_set': DB.sec_request_pii.push({ request_id: a.p_id, v: a.p }); return R(null);
