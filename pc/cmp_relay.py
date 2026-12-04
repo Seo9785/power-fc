@@ -56,6 +56,9 @@ def fmt_phone(ph):
     return f"{ph[:3]}-{ph[3:-4]}-{ph[-4:]}"
 
 
+INTERACTIVE = [False]   # 사람이 bat 으로 직접 돌릴 때(읽기만·목록·살펴보기·연습): 크롬이 꺼져 있으면 동기화처럼 켜고 로그인
+
+
 def with_ez(fn, wait_s=600):
     """az.lock 을 잡고 에즈 크롬에 붙어서 fn(ctx). 동기화가 도는 중이면 기다림"""
     try:
@@ -69,16 +72,29 @@ def with_ez(fn, wait_s=600):
         if time.time() - t0 > wait_s:
             raise RuntimeError("에즈 동기화가 오래 돌고 있어요")
         time.sleep(5)
+    started = False
     try:
         po = getattr(az, "port_open", None)
         if po and not po():
-            raise RuntimeError("에즈 로그인 끊김 (에즈 크롬이 꺼져 있어요)")
+            if INTERACTIVE[0] and hasattr(az, "ensure_chrome"):
+                say("에즈용 크롬을 켜요 (동기화할 때와 같은 창)")
+                az.ensure_chrome(); started = True
+            else:
+                raise RuntimeError("에즈 로그인 끊김 (에즈 크롬이 꺼져 있어요)")
         from playwright.sync_api import sync_playwright
+        if INTERACTIVE[0] and hasattr(az, "attach") and hasattr(az, "ensure_login"):
+            with sync_playwright() as pw:   # 로그인 확인만 따로 (동기화 프로그램 방식). 끝나면 연결을 끊어 그쪽 알림창 처리기가 남지 않게
+                _, _, page = az.attach(pw)
+                ok = az.ensure_login(page)
+            if not ok:
+                raise RuntimeError("에즈 로그인을 못 했어요")
         with sync_playwright() as pw:
             browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
             ctx = browser.contexts[0] if browser.contexts else browser.new_context()
             return fn(ctx)
     finally:
+        if started and hasattr(az, "kill_chrome") and not (getattr(az, "AUTO_ON", None) and az.AUTO_ON.exists()):
+            az.kill_chrome()   # 직접 켠 크롬은 동기화처럼 끝나면 닫음 (자동 동기화가 켜져 있으면 둠)
         if unlock:
             unlock()
 
@@ -269,6 +285,7 @@ def selftest():
 
 if __name__ == "__main__":
     a = sys.argv[1:]
+    INTERACTIVE[0] = bool(a[:1]) and a[0] in ("읽기만", "목록", "살펴보기", "연습")
     if "--selftest" in a:
         selftest()
     elif a[:1] == ["읽기만"]:
