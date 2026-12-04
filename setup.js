@@ -40,7 +40,7 @@ const SETUP = (function () {
       who: sales, done: async () => { const { data } = await sb.rpc('cred_list', { p_member: S.me.id }); return !!(data && data.length); },
       tab: 'more', sel: '#credBox', na: true },
     { id: 'car', since: 'v6.0p', title: '다이렉트 자동차보험 내 주소',
-      why: '고객이 이 주소로 가입해야 수수료가 나에게 잡혀요. 도구 > 자동차보험 안내에서 바로 보낼 수 있어요.',
+      why: '고객이 이 주소로 가입해야 수수료가 나에게 잡혀요. 업무 > 자동차보험 안내에서 바로 보낼 수 있어요.',
       how: () => '에즈라이프 전산의 내 고유 주소(azm.kr/...)를 붙여넣고 "저장"을 눌러 주세요.',
       who: sales, done: () => !!S.me.car_link, tab: 'more', sel: () => $('carLink')?.closest('.card'), na: true },
     { id: 'line', since: 'v6.0p', title: '총무 담당(생명·손해)',

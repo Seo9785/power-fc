@@ -711,7 +711,7 @@ window.SEC = (function(){
     clearTimeout(el._t); el._t = setTimeout(() => { el.textContent = '••••••'; }, sec * 1000);
   }
 
-  /* FC·SM 도구 탭: 비서에게 요청 */
+  /* FC·SM 업무 탭: 비서에게 요청 */
   async function reqBox(box){
     if (!box || isSec()) return;
     const since = iso(addD(new Date(), S.rqAll ? -3650 : -30));
