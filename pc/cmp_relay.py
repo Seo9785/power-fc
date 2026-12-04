@@ -93,6 +93,7 @@ def with_ez(fn, wait_s=600):
                 ok = az.ensure_login(page)
             if not ok:
                 raise RuntimeError("에즈 로그인을 못 했어요")
+            say("   에즈 크롬에 다시 붙는 중")
         with sync_playwright() as pw:
             browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
             ctx = browser.contexts[0] if browser.contexts else browser.new_context()
@@ -109,6 +110,7 @@ def read_raw():
         p = ctx.new_page()
         try:
             head, rows = E.read_contracts(p, START)
+            say(f"   계약목록 {len(rows)}줄 읽음 · 간편확인서 관리 읽는 중")
             smart = E.read_smart(p, START)
             return head, rows, smart
         finally:

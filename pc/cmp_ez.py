@@ -71,7 +71,9 @@ def is_login(p):
 def read_pages(p, max_pages=300):
     """지금 표를 쪽 넘기며 읽음. 마지막 줄이 같으면(넘어가지 않음) 멈춤"""
     head, rows, last = None, [], None
-    for _ in range(max_pages):
+    for n in range(max_pages):
+        if n and n % 3 == 0:
+            say(f"   계약목록 {n}쪽째 읽는 중 ({len(rows)}줄)")
         d = p.evaluate(CELLS)
         if not d or not d["rows"]:
             break
@@ -111,9 +113,11 @@ def doc_state(cell):
 # ---------------------------------------------------------------- ① 미완료 목록
 def read_contracts(p, start):
     """계약목록(계약일 start~오늘, 모집인 전체) — 어제 실측한 칸 id 를 먼저 쓰고, 없으면 az.py 방식으로"""
+    say("   에즈 계약목록 여는 중")
     p.goto(f"{BASE}/contract/contractlist", wait_until="load", timeout=60000); settle(p)
     if is_login(p):
         raise RuntimeError("에즈 로그인 끊김")
+    say(f"   검색 조건 넣는 중 (계약일 {start} ~ 오늘)")
     try:
         if p.locator("#date_type").count():
             p.select_option("#date_type", "ctrtDate")
@@ -128,6 +132,7 @@ def read_contracts(p, start):
             p.select_option("#pgSize", "100"); settle(p)
     except Exception as e:
         say(f"   (검색 조건 넣기 일부 실패: {type(e).__name__} — 화면 기본 조건으로 읽어요)")
+    say("   검색 결과 읽는 중")
     return read_pages(p)
 
 
