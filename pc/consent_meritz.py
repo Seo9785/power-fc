@@ -100,7 +100,16 @@ def meritz_pdf(name, rrn, fc_code, fc_name=""):
             # 창 정리 → 동의창 열기
             M.close_windows(page, lambda w: "_PU" in w and AG not in w and PV not in w, "공지창")
             for key in (PV, AG):
-                if not M.close_windows(page, lambda w, k=key: k in w, key):
+                # 앞 건이 실패하며 남긴 창이 있으면 몇 번 더 닫아 본다 (Esc로 떠 있는 목록·안내 먼저 닫기)
+                for _ in range(3):
+                    if M.close_windows(page, lambda w, k=key: k in w, key):
+                        break
+                    try:
+                        page.keyboard.press("Escape")
+                    except Exception:
+                        pass
+                    time.sleep(2)
+                else:
                     raise RuntimeError("이전 동의 창을 못 닫음")
             M.find(page, "#mf_wfmQuickBar_icn01").first.click()
             # 취급자 줄 칸은 동의 창 안의 wq_uuid_NNNN_Edit00/01 (칸 id에는 FNGCMCC0900이 없음). 같은 창의 연락처 칸(…divContent_Edit00, 비활성)과
