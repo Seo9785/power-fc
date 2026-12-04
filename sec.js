@@ -119,7 +119,7 @@ window.SEC = (function(){
     if (!S.teams?.length) await loadTeams();
     await loadAll();
     if (S.tab !== 'sec') return;
-    const segs = [['cal', '업무 캘린더'], ['req', '요청함'], ['card', '카드납'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판']];
+    const segs = [['cal', '업무 캘린더'], ['req', '요청함'], ['card', '카드납'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판'], ['notice', '공지'], ['collect', '취합'], ['check', '확인 요청'], ['ack', '확인 현황']];   // 공지~확인 현황: chongmu.js 화면 같이 씀 (db/048)
     const act = S.secD.ap.filter(a => !['done', 'dropped'].includes(a.stage));
     v.innerHTML = `<div class="sec-head"><div><div class="sec-ttl">비서 업무</div><div class="sub">${new Date().getMonth() + 1}월 ${new Date().getDate()}일 ${dowK[new Date().getDay()]}요일 · 진행 중인 위촉 후보 ${act.length}명</div></div>
       <div class="sec-acts"><div class="seg seg-pill" style="margin:0">${segs.map(([k, l]) => `<button data-sv="${k}" class="${S.secView === k ? 'on' : ''}">${l}</button>`).join('')}</div><button class="btn small ghost" id="secFb" type="button">오류·의견 보내기</button></div></div>
@@ -127,6 +127,10 @@ window.SEC = (function(){
       <div id="secMain"></div>`;
     v.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => { S.secView = b.dataset.sv; view(); scrollTo(0, 0); });
     $('secFb').onclick = () => fbSheet(screenLabel());
+    if (['notice', 'collect', 'check', 'ack'].includes(S.secView)){   // 비서도 공지·취합·확인 요청 (서정원 2026-12-04)
+      $('secMain').innerHTML = '<div id="hub"></div>'; S.wsSec = S.secView;
+      return S.secView === 'notice' ? wsNotice() : S.secView === 'ack' ? hubAck() : wsReqs(S.secView);
+    }
     ({ cal: drawCal, req: drawReq, card: drawCard, appt: drawAppt, exam: drawExam, photo: drawPhoto }[S.secView] || drawCal)();
   }
 
