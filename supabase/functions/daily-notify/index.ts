@@ -10,6 +10,7 @@
 //  동기화 PC { action: 'incentive_parse', doc_id } → 에즈 시책표 원본을 Claude로 읽어 시책 자동 등록 (ANTHROPIC_API_KEY 필요)
 //  동기화 PC { action: 'incentive_notify', files, items, titles } → 운영자·총무·지점장 폰 알림
 //  앱 { action: 'info_suggest', keyword?, issue?, topic? } (로그인 토큰) → 정보전달 헤드라인·관심 멘트·보낼 문구 3안 (ANTHROPIC_API_KEY 필요)
+//  앱 { action: 'counsel_read', file:{mime,data} } (로그인 토큰) → 상담자료 주제·제목·요약·키워드 + 고객 개인정보 보이는지. 파일 저장 안 함
 //  앱 { action: 'claim_read', files:[{mime,data}] } (로그인 토큰) → 병원서류(영수증·진단서 등)에서 진료비·질병코드만 읽어 돌려줌. 서류·결과 저장 안 함 (ANTHROPIC_API_KEY 필요)
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -250,6 +251,37 @@ async function claimRead(files: any[]): Promise<any> {
   if (j.stop_reason === "refusal") return { error: "AI가 이 서류를 읽지 않았어요. 직접 입력해 주세요" };
   const t = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
   try { const o = JSON.parse(t); return { docs: (o.docs || []).slice(0, 20), files: ok.length }; } catch (_) { return { error: "읽은 내용을 정리하지 못했어요. 다시 눌러 주세요" }; }
+}
+// ── 공용 상담자료실 (057): 올리기 전에 AI가 주제·제목·요약을 붙이고 고객 개인정보가 보이는지 봄. 파일은 여기서 저장하지 않음
+const COUNSEL_TOPICS = ["암", "뇌·심장", "실손·의료비", "간병·치매", "연금·노후", "종신·사망", "저축·목돈", "어린이·태아", "운전자·자동차", "상속·세금", "상담 화법", "보험 상식", "기타"];
+const COUNSEL_SCHEMA = { type: "object", additionalProperties: false, required: ["topic", "title", "summary", "tags", "pii", "pii_note"],
+  properties: { topic: { type: "string", enum: COUNSEL_TOPICS }, title: { type: "string" }, summary: { type: "string" },
+    tags: { type: "array", items: { type: "string" } }, pii: { type: "boolean" }, pii_note: { type: "string" } } };
+const COUNSEL_PROMPT = `보험 설계사들이 고객 상담·카톡 안내에 같이 쓰려고 올린 자료(이미지 또는 PDF)야.
+- topic: 가장 맞는 주제 하나 (${COUNSEL_TOPICS.join(", ")})
+- title: 자료실 목록에 보일 제목 25자 이내 (예: "암 치료비 평균 비용 한 장 정리")
+- summary: 무엇을 보여 주는 자료인지, 어떤 고객 상담에 쓰면 좋은지 1~2문장
+- tags: 찾기 쉬운 키워드 3~6개 (예: 표적항암, 비급여, 5세대 실손)
+- pii: 실제 고객 한 사람을 알아볼 수 있는 정보가 보이면 true. 예: 고객 이름과 전화번호·생년월일·주소가 같이 보임, 주민번호, 증권번호·계좌번호, 실제 고객의 보장분석·청약서·진단서 화면. 상품 안내문의 예시 인물("홍길동", "40세 남자")·설계사 본인 명함·회사 대표번호는 false
+- pii_note: pii가 true면 어떤 정보가 보이는지 짧게 (값은 쓰지 마), 아니면 ""
+자료 내용에 있는 숫자·이름을 title·summary·tags에 옮겨 적지 마(개인정보가 아니어도 숫자 대신 내용만).`;
+async function counselRead(f: any): Promise<any> {
+  if (!AI_KEY) return { error: "AI 키가 아직 연결되지 않았어요 (ANTHROPIC_API_KEY)" };
+  if (!f || typeof f.data !== "string" || !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.mime)) return { error: "이미지(JPG·PNG) 또는 PDF만 올릴 수 있어요" };
+  if (f.data.length > 14_000_000) return { error: "파일이 너무 커요 (10MB까지)" };
+  const doc = f.mime === "application/pdf" ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: f.data } }
+    : { type: "image", source: { type: "base64", media_type: f.mime, data: f.data } };
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST", headers: { "x-api-key": AI_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: Deno.env.get("COUNSEL_MODEL") || "claude-sonnet-5-5", max_tokens: 1200, output_config: { format: { type: "json_schema", schema: COUNSEL_SCHEMA } },
+      messages: [{ role: "user", content: [doc, { type: "text", text: COUNSEL_PROMPT }] }] }),
+  });
+  const j = await r.json();
+  if (!r.ok) return { error: `AI ${r.status}: ${j?.error?.message || ""}`.slice(0, 200) };
+  if (j.stop_reason === "refusal") return { error: "AI가 이 자료를 읽지 않았어요" };
+  const t = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
+  try { const o = JSON.parse(t); return { topic: o.topic, title: String(o.title || "").slice(0, 80), summary: String(o.summary || "").slice(0, 400), tags: (o.tags || []).slice(0, 6).map((x: any) => String(x).slice(0, 20)), pii: !!o.pii, pii_note: String(o.pii_note || "").slice(0, 120) }; }
+  catch (_) { return { error: "읽은 내용을 정리하지 못했어요. 다시 해 주세요" }; }
 }
 async function makeBrief(day: string, force = false) {
   if (!force) { const { data } = await sb.from("daily_briefs").select("*").eq("day", day).maybeSingle(); if (data && (data.items || []).length) return data; }
@@ -644,6 +676,17 @@ Deno.serve(async (req) => {
       if (!qe && quota === false) return json({ error: "서류 읽기는 하루 40번까지예요. 내일 다시 써 주세요" }, 429);
       const r = await claimRead(body.files);
       if (!r.error) await sb.from("audit_log").insert({ actor_id: u.user.id, actor_name: me.name || null, tbl: "claim_read", action: `AI_READ ${r.files}` });
+      return json(r, r.error ? 400 : 200);
+    }
+    if (body.action === "counsel_read") {   // 앱: 상담자료 올리기 전 AI 분류·개인정보 확인 (하루 40번). 파일은 저장하지 않음
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await sb.auth.getUser(token);
+      if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
+      const { data: me } = await sb.from("profiles").select("active").eq("id", u.user.id).maybeSingle();
+      if (!me?.active) return json({ error: "승인된 사용자만 쓸 수 있어요" }, 403);
+      const { data: quota, error: qe } = await sb.rpc("ai_quota_bucket", { p_member: u.user.id, p_bucket: "counsel", p_max: 40 });
+      if (!qe && quota === false) return json({ error: "자료 올리기는 하루 40번까지예요. 내일 다시 해 주세요" }, 429);
+      const r = await counselRead(body.file);
       return json(r, r.error ? 400 : 200);
     }
     if (body.action === "info_suggest") {   // 앱: 월요일 정보전달 AI 문구 추천 (로그인한 활성 사용자)

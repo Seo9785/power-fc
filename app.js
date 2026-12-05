@@ -2269,6 +2269,7 @@ function toolList(){
     ['claim', '보험금 청구서', '청구서 채우고 고객 서명', 'claimBox', '고객 상담'],
     ['est', '예상 보험금', '병원 서류로 받을 보험금 미리 보기', 'estBox', '고객 상담'],
     ['car', '자동차 다이렉트', '내 주소로 안내 보내기', 'carBox', '고객 상담'],
+    ['counsel', '상담자료실', '좋은 자료 같이 쓰고 카톡으로 보내기', 'counselBox', '고객 상담'],
     ['secreq', '비서에게 요청', '고객등록·가입제안서·청구 맡기기', 'secReqBox', '요청 · 안내'],
     ['info', '주간 정보전달', '토요일 청구 · 월요일 정보 문구', 'infoBox', '요청 · 안내'],
     ...(isManager() ? [['rc', '리쿠르팅 도구', '소개 페이지·체험 모드 QR', 'rcToolBox', '요청 · 안내']] : []),
@@ -2313,12 +2314,12 @@ function viewTools(){
       <div class="seg" style="margin-top:8px">${[['all', '전체'], ['life', '생보'], ['damage', '손보']].map(([k, l]) => `<button data-ik="${k}" class="${S.insKind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${list.map(x => `<div class="row-b" style="padding:9px 0;border-bottom:1px solid var(--line);align-items:center;gap:8px"><a href="${esc(x[2])}" target="_blank" rel="noopener" class="ins-name" style="font-weight:700;color:var(--text);text-decoration:none">${insLogo(x[1])}<span>${esc(x[1])} <span class="muted" style="font-size:12px">${x[0] === 'life' ? '생보' : '손보'} ${ic('ext',12)}</span>${x[4] === 'down' ? ' <span class="tag t-bad">접속 안 됨 · 새 주소 확인 필요</span>' : String(x[4] || '').startsWith('hours:') ? ` <span class="tag t-sub">접속 ${esc(x[4].slice(6))}</span>` : ''}</span></a><span style="display:flex;gap:8px;align-items:center">${S.me.is_owner ? `<button class="icon-btn" data-insedit="${esc(x[1])}" title="주소 고치기" style="font-size:12px;color:var(--sub)">수정</button>` : ''}<a href="tel:${esc(x[3])}" class="muted" style="text-decoration:none;white-space:nowrap">${ic('phone',13)} ${esc(x[3])}</a></span></div>`).join('') || '<div class="empty">없어요</div>'}
       <div class="muted" style="margin-top:8px">GA 영업 전산 주소예요 (출처: 인슈포탈). 보험사 사정으로 주소가 바뀔 수 있어요.</div></div>` : ''}
-    ${box('mzcBox') ? '<div id="mzcBox"></div>' : ''}${box('bojangBox') ? '<div id="bojangBox"></div>' : ''}${box('insDocBox') ? '<div id="insDocBox"></div>' : ''}${box('healthBox') ? '<div id="healthBox"></div>' : ''}${box('estBox') ? '<div id="estBox"></div>' : ''}
+    ${box('mzcBox') ? '<div id="mzcBox"></div>' : ''}${box('bojangBox') ? '<div id="bojangBox"></div>' : ''}${box('insDocBox') ? '<div id="insDocBox"></div>' : ''}${box('healthBox') ? '<div id="healthBox"></div>' : ''}${box('estBox') ? '<div id="estBox"></div>' : ''}${box('counselBox') ? '<div id="counselBox"></div>' : ''}
     ${box('claimBox') ? '<div id="claimBox"></div><div class="card muted">보험사 공식 청구서는 양식이 모이는 대로 추가돼요.</div>' : ''}`;
   $('tlBack').onclick = () => { S.toolSel = null; viewTools(); scrollTo(0, 0); };
   if (box('secReqBox')) SEC.reqBox($('secReqBox')).catch(() => {});
   if (box('infoBox')) renderInfoTool(); if (box('rcToolBox')) renderRecruitTool(); if (box('carBox')) renderCarTool(); if (box('claimBox')) renderClaims();
-  if (box('mzcBox')) window.renderMzc?.(); if (box('bojangBox')) renderBojang(); if (box('insDocBox')) renderInsDocs($('insDocBox'), false).catch(() => {}); if (box('healthBox')) renderHealth(); if (box('estBox')) renderEstBox();
+  if (box('mzcBox')) window.renderMzc?.(); if (box('bojangBox')) renderBojang(); if (box('insDocBox')) renderInsDocs($('insDocBox'), false).catch(() => {}); if (box('healthBox')) renderHealth(); if (box('estBox')) renderEstBox(); if (box('counselBox') && typeof COUNSEL !== 'undefined') COUNSEL.render($('counselBox')).catch(e => toast(e.message));
   if ($('insQ')){
   $('insQ').oninput = (e) => { S.insQ = e.target.value; const pos = e.target.selectionStart; viewTools(); const n = $('insQ'); n.focus(); n.setSelectionRange(pos, pos); };
   v.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { S.insKind = b.dataset.ik; viewTools(); });
