@@ -1302,9 +1302,19 @@ def cmd_keepalive():
             try:
                 page.goto(f"{BASE}/contract/contractlist", wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(2500)
+                ss = OUT / "session_start.txt"     # 로그인이 실제로 얼마나 버티는지 기록(에즈 절대 세션 제한 확인용)
                 if is_login_page(page):
-                    log("유지: 로그인 풀림 → 알림"); notify("login")
+                    held = ""
+                    if ss.exists():
+                        try:
+                            held = f" (로그인 유지 {int((time.time() - float(ss.read_text())) // 60)}분)"
+                        except Exception:
+                            pass
+                        ss.unlink(missing_ok=True)
+                    log(f"유지: 로그인 풀림{held} → 알림"); notify("login")
                 else:
+                    if not ss.exists():
+                        ss.write_text(str(time.time()))
                     log("유지: OK")
                     st = OUT / "alert_sent.json"           # 다시 로그인됐으면 다음 풀림 때 바로 알릴 수 있게
                     if st.exists():
