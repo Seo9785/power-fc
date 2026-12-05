@@ -287,6 +287,11 @@
       case 'retention': return R([{ policies: 24, raised: 18000000, kept: 16740000, rate: 93 }]);
       case 'retention_board': return R([me, ...mates].map((p, i) => ({ member_id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: p.team_id === T1 ? '체험1팀' : '체험2팀', policies: 10 + i * 3, raised: 10000000 + i * 2e6, kept: 9000000 + i * 1.6e6, rate: 90 - i * 2 })));
       case 'last_sync': return R(nowIso());
+      case 'portal_publish': return R({ id: 'demo-portal', code: 'DEMO', ref_code: 'DEMOREF1', consented: false });
+      case 'portal_fc_list': return R({ portals: [{ id: 'demo-portal', code: 'DEMO', name: '홍길동', consented: true, nickname: '길동이', opened_at: nowIso(), updated_at: nowIso() }],
+        referrals: [{ id: 'r1', from: '길동이', from_name: '홍길동', name: '김예시', phone: '01012345678', memo: '실손 몇 세대인지 궁금해요', status: 'new', created_at: nowIso() },
+          { id: 'r2', from: '길동이', from_name: '홍길동', name: '이예시', phone: '01098765432', memo: '', status: 'consulted', created_at: nowIso() }] });
+      case 'portal_fc_referral_status': case 'portal_fc_delete': return R(null);
       case 'team_coach': return R([me, ...mates.filter(x => x.team_id === T1)].map(facts));
       case 'lead_funnel': return R([me, ...mates.filter(x => x.team_id === T1 && x.grade !== 'SM')].map((p, i) => ({ member_id: p.id, name: p.name, team_id: p.team_id, calls: p.id === ME ? DB.lead_logs.filter(l => l.kind === 'call').length : [14, 9, 0, 6][i % 4], talks: p.id === ME ? DB.lead_logs.filter(l => l.kind === 'talk').length : [6, 4, 0, 2][i % 4], appts: [2, 1, 0, 1][i % 4], consults: [1, 1, 0, 0][i % 4], wons: [1, 0, 0, 0][i % 4], prospects: DB.leads.length })));
       case 'car_due': { const out = []; policies.filter(p => p.kind === 'auto').forEach(p => { const d = new Date(p.contract_date); const n = new Date(); d.setFullYear(n.getFullYear()); if (d < new Date(ds(n))) d.setFullYear(n.getFullYear() + 1);

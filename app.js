@@ -4011,6 +4011,7 @@ function pcovDraw(){
       <details${me && !P.all ? '' : ' open'} id="pcovAll" style="margin-top:12px"><summary style="font-weight:700;font-size:14px;cursor:pointer">${me ? '이 고객의 다른 계약' : '이 고객의 전체 계약'} ${rest.length}건</summary><div style="margin-top:8px">${rest.map(c => pcovCovHtml(c)).join('') || '<div class="muted">없어요</div>'}</div></details>
       <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="pcovAgain" style="flex:1">다시 불러오기</button><button class="btn" id="pcovBj" style="flex:1">보장분석에서 열기</button></div>
       <button class="btn ghost block" id="pcovEst" style="margin-top:8px">병원서류로 예상 보험금 계산</button>
+      <button class="btn ghost block" id="pcovPortal" style="margin-top:8px">고객 페이지 보내기 (고객 폰에서 보기)</button>
       ${copy}</div>`;
   } else {
     const st = P.req ? ((S.bjMzSt || {})[P.req.id] || {}) : {};
@@ -4034,6 +4035,7 @@ function pcovDraw(){
   const all = $('pcovAll'); if (all) all.ontoggle = () => { P.all = all.open; };
   const again = $('pcovAgain'); if (again) again.onclick = () => { const c = pcovFind(P.name); if (c){ c.mzUntil = ''; bjSave(); } P.birth = c?.birth6 || ''; P.req = null; pcovDraw(); };
   const pe = $('pcovEst'); if (pe) pe.onclick = () => { const id = cu.id; pcovClose(); estOpen(id); };
+  const pp = $('pcovPortal'); if (pp) pp.onclick = () => { const c = cu; pcovClose(); window.PORTAL_FC?.open(c); };
   const bj = $('pcovBj'); if (bj) bj.onclick = () => { const B = bjLoad(); B.cur = cu.id; B.tab = 'diag'; B.open = null; pcovClose(); menuGo({ tab: 'tools' }, ['보장분석', null, null, '#bojangBox']); };
   const mz = $('pcovMzc'); if (mz) mz.onclick = () => { pcovClose(); menuGo({ tab: 'tools' }, ['메리츠 동의서', null, null, '#mzcBox']); setTimeout(() => window.mzcOpen?.(), 400); };
   const bi = $('pcovBirth'); if (bi) bi.oninput = () => { P.birth = bi.value.replace(/\D/g, ''); };
