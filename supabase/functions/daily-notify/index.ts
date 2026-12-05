@@ -693,6 +693,13 @@ Deno.serve(async (req) => {
       const r = await sendTo(ids, () => ({ title: `의견 · ${who?.name || ""} ${who?.grade || ""}${fb.screen ? ` (${fb.screen})` : ""}`, body: String(fb.body).slice(0, 140), url: APP + "?tab=branch&f=feedback", tag: "fb-" + fb.id }));
       return json({ event: "feedback", ...r });
     }
+    if (kind === "event" && body.event === "trainee_msg") {   // 055: SM이 교육생에게 보낸 알림 → 교육생 폰으로
+      const { data: m } = await sb.from("trainee_msgs").select("id,member_id,from_id,body").eq("id", body.id).maybeSingle();
+      if (!m) return json({ skip: true });
+      const { data: who } = await sb.from("profiles").select("name,grade").eq("id", m.from_id).maybeSingle();
+      const r = await sendTo([m.member_id], () => ({ title: `${who?.name || ""} ${who?.grade || ""} · 교육생 트랙`, body: String(m.body).slice(0, 160), url: APP + "?tab=tr", tag: "tmsg-" + m.id }));
+      return json({ event: "trainee_msg", ...r });
+    }
     if (kind === "event" && body.event === "security") {   // 보안 알림(050): 많이 열람·권한 변경·이름/메리츠 사번 변경 → 운영자 폰으로
       const { data: a } = await sb.from("security_alerts").select("id,kind,detail").eq("id", body.id).maybeSingle();
       if (!a) return json({ skip: true });

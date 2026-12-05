@@ -12,7 +12,7 @@
      na      '해당 없음'을 누를 수 있는지 (true 또는 함수)
    서버도 아침 알림을 보내려면 db/051 의 app.setup_items 에 같은 판단을 넣는다(폰에서만 알 수 있는 건 앱이 보고). */
 const SETUP = (function () {
-  const sales = () => !!S.me && !isSec() && !isChongmu() && S.me.grade !== '스태프';
+  const sales = () => !!S.me && !isSec() && !isChongmu() && !['스태프', '교육생'].includes(S.me.grade);
   const lsJ = (k, d) => { try { return JSON.parse(lsGet(k) || '') ?? d; } catch (_) { return d; } };
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
   const K = (s) => `pf_su_${s}_${S.me?.id || ''}`;
