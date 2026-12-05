@@ -286,7 +286,10 @@ const CARD_IC = [
   [/비밀번호/, 'lock'], [/내 정보/, 'more'], [/의견/, 'chat'], [/계약/, 'doc'],
 ];
 const icFor = (t) => (CARD_IC.find(([r]) => r.test(String(t || ''))) || [])[1] || null;
-const icBadge = (n, cls = '') => n === 'meritz' ? `<span class="cic logo${cls ? ' ' + cls : ''}" aria-hidden="true"><img src="logo-meritz.png" alt=""></span>` : n ? `<span class="cic${cls ? ' ' + cls : ''}" aria-hidden="true">${ic(n, 17)}</span>` : '';
+/* 카드 표시는 이모지로 (서정원 2026-12-05 선택, 선 아이콘 대신). 메리츠 일은 메리츠 로고 */
+const CARD_EMOJI = { bell: '🔔', shield: '🛡️', pen: '✍️', pulse: '🩺', clip: '📋', coins: '💰', car: '🚗', send: '📨', mega: '📣', userplus: '🤝', trend: '📈', monitor: '💻', folder: '📁', cal: '📅', todo: '✅', phone: '📞', alert: '⚠️', swap: '🔄', target: '🎯', gift: '🎁', compass: '🧭', zap: '⚡', pct: '💯', wallet: '👛', sun: '☀️', star: '⭐', upload: '📤', search: '🔍', rank: '🏆', chart: '📊', manage: '👥', lock: '🔒', more: '👤', chat: '💬', doc: '📄' };
+const icBadge = (n, cls = '') => n === 'meritz' ? `<span class="cic logo${cls ? ' ' + cls : ''}" aria-hidden="true"><img src="logo-meritz.png" alt=""></span>`
+  : n && CARD_EMOJI[n] ? `<span class="cic emo${cls ? ' ' + cls : ''}" aria-hidden="true">${CARD_EMOJI[n]}</span>` : '';
 
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
