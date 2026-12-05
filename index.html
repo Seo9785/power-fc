@@ -10,14 +10,16 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="파워지점" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+<!-- 글꼴 (2026-12-05 서정원 선택): 기본 글자는 수트(SUIT), 또렷해야 하는 제목·숫자·버튼·탭은 원티드 산스 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@sun-typeface/suit@2.0.5/fonts/variable/woff2/SUIT-Variable.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/wanted-sans@1.0.3/fonts/webfonts/variable/split/WantedSansVariable.css" />
 <style>
   :root{ --navy:#1e3f86; --navy2:#132651; --ink:#0f172a; --bg:#f2f4f8; --card:#fff; --line:#e6e9ef; --line2:#eef1f5; --text:#111827; --sub:#6b7280; --faint:#9aa1ad;
          --accent:#2f6bdb; --soft:#f5f7fb;
          --ok:#15803d; --okbg:#e8f6ee; --warn:#a15c00; --warnbg:#fff4e0; --bad:#c2412d; --badbg:#fdecea; --r:16px;
          --sh:0 1px 2px rgba(16,24,40,.04),0 2px 8px rgba(16,24,40,.04); }
   *{box-sizing:border-box}
-  body{margin:0;font-family:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif;background:var(--bg);color:var(--text);line-height:1.5;letter-spacing:-.01em;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+  body{margin:0;font-family:var(--font-base);background:var(--bg);color:var(--text);line-height:1.5;letter-spacing:-.01em;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
   .wrap{max-width:720px;margin:0 auto;padding:14px 14px 100px}
   .ic{display:inline-block;vertical-align:-3px;flex:none}
   header.top{background:linear-gradient(135deg,#0d1b3d 0%,#132651 50%,#1e3f86 100%);color:#fff;border-radius:20px;padding:18px 18px 18px 78px;margin-bottom:14px;position:relative;min-height:56px;overflow:hidden}
@@ -473,6 +475,28 @@
   .tl-map .tl-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
   .tl-map .tl-b{border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:10px 6px;font-family:inherit;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;word-break:keep-all;line-height:1.3;min-height:46px}
   .tl-map .tl-b:active{background:#eef3fd;transform:scale(.97)}
+
+  /* 2026-12-05 사용 흐름 정리: 업무 도구 목록 · 탭 안 구분 · 오늘 '더 보기' · 위쪽 내 정보 버튼 */
+  header.top .brand{padding-right:150px}
+  @media (max-width:370px){header.top .brand{padding-right:140px}header.top .top-acts{gap:6px}}
+  header.top h1{padding-right:150px}
+  header.top .ta-me.on .ta-ic{background:#fff;border-color:#fff;color:var(--navy)}
+  .tab-seg{margin-bottom:12px}
+  .tl-sec{margin:4px 0 18px}
+  .tl-sh{font-size:13px;font-weight:800;color:var(--sub);margin:0 4px 8px;letter-spacing:-.01em}
+  .tl-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+  .tl-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 14px 13px;text-align:left;font-family:inherit;color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:5px;min-height:84px;box-shadow:0 1px 3px rgba(13,27,61,.05)}
+  .tl-card b{font-size:16px;font-weight:800;color:var(--ink);letter-spacing:-.02em;word-break:keep-all}
+  .tl-card span{font-size:12.5px;color:var(--sub);line-height:1.4;word-break:keep-all}
+  .tl-card:active{transform:scale(.97);background:#eef3fd}
+  .tl-back{display:flex;align-items:center;gap:10px;margin:0 2px 12px}
+  .tl-back b{font-size:17px;font-weight:800;color:var(--ink)}
+  .today-more{margin:6px 0 14px}
+  .today-more>summary{font-size:14px;font-weight:700;color:var(--sub);padding:12px 4px;cursor:pointer}
+
+  /* 글꼴: 기본은 수트, 또렷해야 하는 곳(제목·숫자·버튼·탭·표시)은 원티드 산스 */
+  :root{--font-base:'SUIT Variable','Pretendard Variable',-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif;--font-strong:'Wanted Sans Variable','SUIT Variable',-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif}
+  h1,h2,h3,header.top .brand,.card-h h2,.kpi b,.wg b,.wg-ta>b,.wg .k,.wg-tile b,.tl-card b,.tl-sh,.tl-back b,.btn,.seg button,nav.tabbar button,header.top .ta-l,.tag,.menu-top b,.menu-h,.menu-it,.num,th,.row-b>b,.fold-btn,summary{font-family:var(--font-strong)}
 </style>
 </head>
 <body>
