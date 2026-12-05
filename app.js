@@ -276,6 +276,7 @@ const ICONS = {
 const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 /* 카드·타일 제목 글자로 아이콘 고르기 — 위에서부터 처음 맞는 것. 제목이 바뀌어도 낱말만 맞으면 그대로 붙음 */
 const CARD_IC = [
+  [/메리츠/, 'meritz'],   // 메리츠 일은 메리츠 로고 (서정원 2026-12-05)
   [/꼭 확인|알림|공지/, 'bell'], [/보장/, 'shield'], [/동의서/, 'pen'], [/고지|병력|설계 조언/, 'pulse'], [/청구/, 'clip'], [/예상 보험금|병원서류/, 'coins'],
   [/자동차|다이렉트/, 'car'], [/비서|요청/, 'send'], [/정보전달|문구/, 'mega'], [/리쿠르팅|함께할|위촉/, 'userplus'], [/시뮬|소득/, 'trend'],
   [/전산|콜센터/, 'monitor'], [/자료실|서류/, 'folder'], [/내일/, 'cal'], [/할 일|프로세스/, 'todo'], [/통화|TA|해피콜/, 'phone'],
@@ -285,7 +286,7 @@ const CARD_IC = [
   [/비밀번호/, 'lock'], [/내 정보/, 'more'], [/의견/, 'chat'], [/계약/, 'doc'],
 ];
 const icFor = (t) => (CARD_IC.find(([r]) => r.test(String(t || ''))) || [])[1] || null;
-const icBadge = (n, cls = '') => n ? `<span class="cic${cls ? ' ' + cls : ''}" aria-hidden="true">${ic(n, 17)}</span>` : '';
+const icBadge = (n, cls = '') => n === 'meritz' ? `<span class="cic logo${cls ? ' ' + cls : ''}" aria-hidden="true"><img src="logo-meritz.png" alt=""></span>` : n ? `<span class="cic${cls ? ' ' + cls : ''}" aria-hidden="true">${ic(n, 17)}</span>` : '';
 
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
