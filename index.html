@@ -308,6 +308,19 @@
   .sec-ttl{font-size:20px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
   .sec-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
   @media (max-width:900px){ .sec-grid{grid-template-columns:1fr} }
+  /* 교육생 트랙 (trainee.js) */
+  .tr-task{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
+  .tr-task:last-child{border-bottom:0}
+  .tr-chk{flex:none;width:28px;height:28px;border-radius:8px;border:2px solid var(--faint);background:#fff;display:flex;align-items:center;justify-content:center;color:#fff;padding:0;cursor:pointer}
+  .tr-task.done .tr-chk{background:var(--ok);border-color:var(--ok)}
+  .tr-task.done .tr-t{color:var(--sub);text-decoration:line-through}
+  .tr-t{font-size:15px;font-weight:600;line-height:1.4}
+  .tr-m{font-size:12.5px;color:var(--sub);line-height:1.5;margin-top:2px}
+  .tr-next{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--soft)}
+  .tr-wk{margin-top:10px}
+  .tr-plan{padding:6px 0;font-size:13px;border-bottom:1px dashed var(--line)}
+  .tr-plan.now{font-weight:700}
+  .tr-conv{margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--warn)}
   /* 총무 업무 화면 (chongmu.js) — PC: 왼쪽 메뉴 + 본문 / 폰: 위쪽 가로 메뉴 */
   .ws{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:start}
   .ws-nav{position:sticky;top:12px;display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px}
@@ -519,6 +532,7 @@ document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><
 <script src="secfiles.js"></script>
 <script src="perfsheet.js"></script>
 <script src="chongmu.js"></script>
+<script src="trainee.js"></script>
 <script src="app.js"></script>
 <script src="setup.js"></script>
 <script src="mzc.js"></script>

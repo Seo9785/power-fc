@@ -1,0 +1,58 @@
+// 055 교육생·FC 전환 점검 (PGlite) — node tests/test_050.mjs
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import fs from 'fs';
+const db = new PGlite({ extensions: { pgcrypto } }); const q = (s, p) => db.query(s, p);
+await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin; create schema auth; create table auth.users (id uuid primary key, email text, updated_at timestamptz); create table auth.identities (user_id uuid, provider text, identity_data jsonb, updated_at timestamptz);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.uid', true), '')::uuid $$;
+grant usage on schema auth to anon, authenticated; grant execute on function auth.uid() to anon, authenticated; grant usage on schema public to anon, authenticated;
+create schema extensions; create schema cron; create table cron.job (jobname text);
+create function cron.schedule(a text, b text, c text) returns int language sql as $$ insert into cron.job values (a); select 1 $$;
+create function cron.unschedule(a text) returns boolean language sql as $$ delete from cron.job where jobname = a; select true $$;`);
+for (const f of ['001_schema.sql', '002_awards.sql', '003_seed.sql', '004_public_api.sql', '011_requested_grade.sql', '015_no_team_staff.sql']) await db.exec(fs.readFileSync('db/' + f, 'utf8'));
+await db.exec(`alter table public.profiles add column if not exists meritz_no text;
+create table public.daily_plans (member_id uuid, day date); alter table public.daily_plans enable row level security;
+create table public.leads (id uuid primary key default gen_random_uuid(), member_id uuid, name text); alter table public.leads enable row level security; grant select on public.leads to authenticated;
+create table public.lead_logs (id uuid primary key default gen_random_uuid(), member_id uuid); alter table public.lead_logs enable row level security;
+create table public.feedback (id uuid primary key default gen_random_uuid(), member_id uuid not null default auth.uid(), body text not null);
+alter table public.feedback enable row level security; grant select, insert on public.feedback to authenticated;
+create policy fb_ins on public.feedback for insert to authenticated with check (member_id = auth.uid());`);
+await db.exec(fs.readFileSync('db/043_secretary.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/045_sec_request_fields.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/046_sec_request_log.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/047_cred_extra.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/050_security_hardening.sql', 'utf8'));
+await db.exec(fs.readFileSync('db/055_trainee.sql', 'utf8'));
+const id = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
+const U = { owner: id(1), sm3: id(2), sm4: id(3), fc: id(4), tr: id(5), tr2: id(6) };
+const mail = { tr: '01012345678@powerfc.app', tr2: '01087654321@powerfc.app', fc: '26110107@powerfc.app' };
+for (const [k, v] of Object.entries(U)) { await q('insert into auth.users(id,email) values ($1, $2)', [v, mail[k] || null]); await q(`insert into auth.identities values ($1,'email',$2,now())`, [v, JSON.stringify({ email: mail[k] || null })]); }
+const T = Object.fromEntries((await q('select name,id from teams')).rows.map(r => [r.name, r.id]));
+await q(`insert into profiles(id,name,grade,is_owner,can_sync,team_id,active,emp_no,approved_at) values ($1,'서정원','SM',true,true,$2,true,'19110010',now())`, [U.owner, T['3팀']]);
+await q(`insert into profiles(id,name,grade,team_id,active,emp_no,approved_at) values ($1,'김SM','SM',$2,true,'20000001',now()),($3,'박SM','SM',$4,true,'20000002',now()),($5,'이FC','FC',$2,true,'26110107',now())`, [U.sm3, T['3팀'], U.sm4, T['4팀'], U.fc]);
+async function as(user, fn){ await db.exec(`select set_config('request.jwt.uid','${user}',false)`); await db.exec('set role authenticated'); try { return await fn(); } finally { await db.exec('reset role'); await db.exec(`select set_config('request.jwt.uid','',false)`); } }
+const r = []; let bad = 0; const t = async (l, fn, want) => { let out; try { out = String(await fn()); } catch (e) { out = 'ERR ' + e.message.slice(0, 70); } const ok = want === undefined || (want instanceof RegExp ? want.test(out) : out === want); if (!ok) bad++; r.push((ok ? 'ok   ' : 'FAIL ') + l + ': ' + out); };
+const row = async (u) => (await q('select grade, emp_no, active, rookie, meritz_no, convert_emp_no, appointed_at is not null ap from profiles where id=$1', [u])).rows[0];
+
+await t('교육생 가입 신청', () => as(U.tr, async () => { await q(`insert into profiles(id,name,team_id,phone,requested_grade) values ($1,'정교육',$2,'010-1234-5678','교육생')`, [U.tr, T['3팀']]); return 'ok'; }), 'ok');
+await t('로그인 아이디 = 휴대폰 번호', async () => (await row(U.tr)).emp_no, '01012345678');
+await t('다른 팀 SM은 승인 못 함', () => as(U.sm4, () => q('update profiles set active=true where id=$1', [U.tr]).then(r => r.affectedRows)), /ERR|^0$/);
+await t('그 팀 SM 승인 → 교육생', () => as(U.sm3, async () => { await q('update profiles set active=true, approved_at=now() where id=$1', [U.tr]); return (await row(U.tr)).grade; }), '교육생');
+await t('교육생이 스스로 FC로 바꾸기 막힘', () => as(U.tr, () => q(`update profiles set grade='FC' where id=$1`, [U.tr]).then(() => 'ok')), /ERR/);
+await t('SM이 직급 칸으로 FC 바꾸기 막힘 (전환 승인으로만)', () => as(U.sm3, () => q(`update profiles set grade='FC' where id=$1`, [U.tr]).then(() => 'ok')), /ERR/);
+await t('남의 사번으로 전환 신청 막힘', () => as(U.tr, () => q(`update profiles set convert_emp_no='26110107' where id=$1`, [U.tr]).then(() => 'ok')), /ERR/);
+await t('FC가 전환 신청 칸 쓰기 막힘', () => as(U.fc, () => q(`update profiles set convert_emp_no='26119999' where id=$1`, [U.fc]).then(() => 'ok')), /ERR/);
+await t('신청 없으면 승인 못 함', () => as(U.sm3, () => q('select trainee_convert($1,true) x', [U.tr]).then(r => r.rows[0].x)), /ERR/);
+await t('교육생 전환 신청', () => as(U.tr, async () => { await q(`update profiles set convert_emp_no=' 2612-0001 ', convert_meritz_no='412300001' where id=$1`, [U.tr]); return (await row(U.tr)).convert_emp_no; }), '26120001');
+await t('본인이 승인 못 함', () => as(U.tr, () => q('select trainee_convert($1,true) x', [U.tr]).then(r => r.rows[0].x)), /ERR/);
+await t('다른 팀 SM 승인 못 함', () => as(U.sm4, () => q('select trainee_convert($1,true) x', [U.tr]).then(r => r.rows[0].x)), /ERR/);
+await t('그 팀 SM 반려 → 신청 비워짐', () => as(U.sm3, async () => { await q('select trainee_convert($1,false)', [U.tr]); return String((await row(U.tr)).convert_emp_no); }), 'null');
+await as(U.tr, () => q(`update profiles set convert_emp_no='26120001', convert_meritz_no='412300001' where id=$1`, [U.tr]));
+await t('그 팀 SM 전환 승인', () => as(U.sm3, () => q('select trainee_convert($1,true) x', [U.tr]).then(r => r.rows[0].x)), 'ok');
+await t('FC·사번·메리츠·신입·위촉일', async () => { const x = await row(U.tr); return [x.grade, x.emp_no, x.meritz_no, x.rookie, x.ap, x.convert_emp_no].join('/'); }, 'FC/26120001/412300001/true/true/');
+await t('로그인 아이디가 사번으로', async () => (await q('select email from auth.users where id=$1', [U.tr])).rows[0].email, '26120001@powerfc.app');
+await t('identities 메일도', async () => (await q(`select identity_data->>'email' e from auth.identities where user_id=$1`, [U.tr])).rows[0].e, '26120001@powerfc.app');
+await t('기록 남음', async () => (await q(`select count(*) n from audit_log where action='trainee_to_fc'`)).rows[0].n, '1');
+await t('전환 뒤 표시 꺼짐: SM이 사번 바꾸기 막힘', () => as(U.sm3, () => q(`update profiles set emp_no='1' where id=$1`, [U.fc]).then(() => 'ok')), /ERR/);
+await t('FC 가입 신청은 예전처럼 FC', () => as(U.tr2, async () => { await q(`insert into profiles(id,name,team_id,requested_grade) values ($1,'최FC',$2,'FC')`, [U.tr2, T['3팀']]); await as(U.sm3, () => q('update profiles set active=true where id=$1', [U.tr2])); return (await row(U.tr2)).grade; }), 'FC');
+console.log(r.join('\n')); console.log(bad ? `\n${bad}개 실패` : '\n모두 통과'); process.exit(bad ? 1 : 0);
