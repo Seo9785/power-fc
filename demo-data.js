@@ -127,6 +127,17 @@
         .concat([{ id: 'demo-evA', day_from: at(16), day_to: at(18), at_time: null, title: '신입연수원', kind: '연수원', place: P['연수원'], memo: '2박 3일 · 세면도구 챙기기' }, { id: 'demo-evB', day_from: at(23), day_to: at(25), at_time: null, title: '현장실습', kind: '실습', place: null }]); })(),
     trainee_msgs: MODE_TR ? [{ id: 'demo-tm1', member_id: ME, from_id: 'demo-sm', body: '오늘 교육 끝나고 3시에 롤플레이 해요. 첫 만남 화법 3번 읽어 오세요', created_at: nowIso(), read_at: null }] : [],
     trainee_plan_days: [],
+    counsel_docs: (() => {   // 공용 상담자료실 (가짜) — 썸네일은 그린 그림
+      const svg = (c, h, lines) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#fff"/><rect width="600" height="210" fill="${c}"/><text x="40" y="95" font-size="30" fill="#fff" opacity=".85" font-family="sans-serif">파워지점 상담자료</text><text x="40" y="160" font-size="50" font-weight="700" fill="#fff" font-family="sans-serif">${h}</text>${lines.map((l, i) => `<rect x="40" y="${270 + i * 110}" width="520" height="84" rx="14" fill="#f3f5fa"/><text x="66" y="${322 + i * 110}" font-size="30" fill="#222" font-family="sans-serif">${l}</text>`).join('')}</svg>`);
+      const L = [['암', '표적항암 치료비 한눈에', '#c0392b', ['표적항암 1년 평균 비용', '비급여 약제 예시', '암주요치료비 담보 비교', '상담 포인트 3가지'], '표적항암 치료비가 얼마나 드는지 보여 주는 한 장. 암주요치료비 담보 설명할 때 좋아요.', ['표적항암', '암주요치료비', '비급여'], 23, 'demo-m0'],
+        ['실손·의료비', '5세대 실손 바뀌는 점', '#2f6bdb', ['자기부담 비율 변화', '비급여 보장 범위', '전환하면 좋은 고객', '전환 안 해도 되는 고객'], '5세대 실손에서 달라지는 자기부담과 비급여 보장을 표로 정리. 전환 고민하는 고객에게.', ['5세대 실손', '비급여', '전환'], 17, ME],
+        ['간병·치매', '간병비 하루 15만원 시대', '#7c4dbd', ['간병인 하루 평균 비용', '요양병원 vs 간병인', '간병인 지원 담보', '가족 부담 사례'], '간병비가 얼마나 드는지와 간병인 지원 담보를 비교. 50~60대 부모님 상담에.', ['간병인', '간병비', '치매'], 12, 'demo-m1'],
+        ['뇌·심장', '뇌혈관 vs 뇌졸중 보장 차이', '#0f8a6a', ['진단 범위 그림', '뇌출혈·뇌경색 비율', '예전 보험 점검 포인트'], '뇌출혈만 되는 예전 보험과 뇌혈관 전체 보장의 차이를 그림으로.', ['뇌혈관', '뇌졸중', '보장 점검'], 9, 'demo-sm'],
+        ['연금·노후', '은퇴 후 의료비 그래프', '#b7791f', ['나이별 의료비', '65세 이후 의료비 비중', '노후 준비 순서'], '65세 이후에 평생 의료비 절반 가까이 쓴다는 그래프. 연금·건강보험 상담 시작용.', ['노후', '의료비', '연금'], 6, 'demo-m2'],
+        ['어린이·태아', '태아보험 꼭 넣을 담보', '#d6457a', ['선천이상', '저체중·인큐베이터', '어린이 실손', '가입 시기'], '태아보험 상담할 때 꼭 확인할 담보 4가지 정리.', ['태아보험', '선천이상'], 4, 'demo-m3'],
+        ['상담 화법', '첫 만남 거절 처리 5가지', '#334155', ['보험 많아요', '생각해 볼게요', '비싸요', '나중에요', '가족이 반대해요'], '자주 듣는 거절 5가지와 받아치는 한 줄 화법.', ['거절처리', '화법', '신입'], 15, 'demo-sm']];
+      return L.map(([tp, t, c, lines, sm, tags, sh, by], i) => ({ id: 'demo-cd' + i, title: t, summary: sm, topic: tp, tags, storage_path: 'demo/' + i + '.jpg', mime: 'image/jpeg', file_name: t + '.jpg', size: 200000, uploaded_by: by, created_at: day(-i * 2), shares: sh, views: sh * 3, _demo: svg(c, t, lines) }))
+        .concat([{ id: 'demo-cdp', title: '종신보험 상속 활용 안내', summary: '상속세 재원 마련에 종신보험을 쓰는 방법을 정리한 PDF. 자산가 고객 상담에.', topic: '상속·세금', tags: ['상속세', '종신'], storage_path: 'demo/p.pdf', mime: 'application/pdf', file_name: '종신보험_상속.pdf', size: 900000, uploaded_by: 'demo-m4', created_at: day(-15), shares: 3, views: 8 }]); })(),
     member_settings: [{ member_id: ME, key: 'daily_goal', value: { ta: 20 } }, ...(() => {   // 교육생 진행 (가짜)
       const done = (n, skip) => { const o = {}; for (let d = 1; d <= n; d++) for (let i = 0; i < 3; i++) if (!(skip || []).includes(`${d}:${i}`)) o[`${d}:${i}`] = ds(new Date()); return o; };
       if (MODE_TR) return [{ member_id: ME, key: 'trainee_done', value: Object.assign(done(7, ['5:2', '7:1']), { '8:0': ds(new Date()) }) },
