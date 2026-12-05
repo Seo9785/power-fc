@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>내 보험 · 파워지점</title>
+<meta name="robots" content="noindex,nofollow" />
+<meta name="theme-color" content="#1e3f86" />
+<meta property="og:title" content="내 보험, 한눈에" />
+<meta property="og:description" content="담당자가 정리한 내 보장과, 이럴 때 얼마 받는지 확인해 보세요." />
+<link rel="icon" href="favicon.png" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@sun-typeface/suit@2.0.5/fonts/variable/woff2/SUIT-Variable.css" />
+<style>
+  :root{--navy:#1e3f86;--navy2:#132651;--ink:#0f172a;--bg:#f2f4f8;--line:#e6e9ef;--soft:#f5f7fb;--sub:#6b7280;--faint:#9aa1ad;--gold:#F2C14E;--bad:#dc2626}
+  *{box-sizing:border-box} html,body{margin:0}
+  body{font-family:'SUIT Variable',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:var(--bg);color:var(--ink);letter-spacing:-.01em;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  .wrap{max-width:480px;margin:0 auto;min-height:100vh;padding-bottom:28px}
+  .top{background:linear-gradient(160deg,#24489a,var(--navy2));color:#fff;padding:26px 20px 52px;border-radius:0 0 26px 26px}
+  .top .brand{font-size:11px;letter-spacing:.2em;opacity:.7;font-weight:700}
+  .top h1{font-size:25px;margin:6px 0 4px;letter-spacing:-.03em}
+  .top p{margin:0;opacity:.8;font-size:13.5px}
+  .body{padding:0 14px;margin-top:-34px}
+  .card{background:#fff;border-radius:20px;padding:20px 18px;margin-bottom:12px;box-shadow:0 2px 12px rgba(16,24,40,.06)}
+  h2{font-size:17px;margin:0 0 14px;letter-spacing:-.02em} h2 small{font-size:12px;color:var(--faint);font-weight:500;margin-left:6px}
+  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tile{background:var(--soft);border-radius:14px;padding:13px 14px}
+  .tile span{display:block;font-size:12.5px;color:var(--sub)} .tile b{display:block;font-size:19px;margin-top:3px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .tile.none b{color:var(--faint);font-size:16px}
+  .sum{display:flex;justify-content:space-between;font-size:13px;color:var(--sub);margin-top:12px;padding-top:12px;border-top:1px solid var(--line)} .sum b{color:var(--ink)}
+  .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none} .chips::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:999px;padding:9px 14px;font-size:14px;font-weight:600;font-family:inherit;color:var(--ink);cursor:pointer}
+  .chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+  .est{margin-top:14px;background:var(--soft);border-radius:16px;padding:16px}
+  .est .big{font-size:30px;font-weight:800;color:var(--navy);letter-spacing:-.03em} .est .big small{font-size:16px;font-weight:700}
+  .est .row{display:flex;justify-content:space-between;font-size:13.5px;margin-top:6px} .est .row span{color:var(--sub)}
+  .est .note{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.55}
+  .warn{font-size:11.5px;color:var(--faint);margin-top:10px;line-height:1.5}
+  .btn{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-size:16px;font-weight:700;font-family:inherit;cursor:pointer;text-align:center;text-decoration:none}
+  .btn.gold{background:var(--gold);color:var(--navy2)} .btn.navy{background:var(--navy);color:#fff} .btn.ghost{background:#fff;color:var(--navy);border:1px solid var(--line)}
+  .btn:disabled{opacity:.5}
+  .two{display:flex;gap:8px} .two .btn{flex:1}
+  .rank{margin-top:16px} .rank h3{font-size:14px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:baseline} .rank h3 a{font-size:12px;color:var(--sub);font-weight:500;text-decoration:underline;cursor:pointer}
+  .rk{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px} .rk:last-child{border:0}
+  .rk i{font-style:normal;width:22px;text-align:center;font-weight:800;color:var(--sub)} .rk.t1 i{color:#b7791f} .rk b{flex:1;font-weight:600} .rk em{font-style:normal;color:var(--sub);font-size:13px}
+  .rk.me{background:#fff8e6;border-radius:10px;padding-left:8px;padding-right:8px;border:0}
+  .mine{font-size:13px;color:var(--sub);margin-top:8px}
+  .fc{display:flex;align-items:center;gap:12px;margin-bottom:12px} .fc .av{width:44px;height:44px;border-radius:50%;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800}
+  .fc b{display:block;font-size:16px} .fc span{font-size:12.5px;color:var(--sub)}
+  label{display:block;font-size:13px;color:var(--sub);margin:14px 0 6px;font-weight:600}
+  input{width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;font-size:17px;font-family:inherit;background:#fff}
+  input.pin{font-size:24px;letter-spacing:.3em;text-align:center;font-weight:700}
+  .ck{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.55;margin:12px 0;cursor:pointer} .ck input{width:20px;height:20px;flex:0 0 20px;margin-top:1px}
+  .terms{background:var(--soft);border-radius:12px;padding:12px 14px;font-size:12.5px;color:var(--sub);line-height:1.65}
+  .terms b{color:var(--ink)}
+  .err{color:var(--bad);font-size:13px;margin-top:8px;min-height:18px;font-weight:600}
+  .links{text-align:center;font-size:12.5px;color:var(--sub);margin:16px 0 4px} .links a{color:var(--sub);text-decoration:underline;margin:0 8px;cursor:pointer}
+  .copy{text-align:center;color:var(--faint);font-size:11px;margin-top:10px}
+  .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:rgba(15,23,42,.92);color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;z-index:9;max-width:90%}
+  .demo{background:var(--gold);color:var(--navy2);text-align:center;font-size:12px;font-weight:700;padding:5px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script>
+const DEMO = /[?&]demo=/.test(location.search);
+document.write(DEMO ? '' : '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"><\/script>');
+</script>
+<script>
+// 고객용 '내 보험' — 고객이 자기 폰에서 링크 + 생년월일 6자리로 엶 (앱 설치·회원가입 없음)
+//  ?c=코드 : 고객 본인 페이지 · ?r=코드 : 지인 소개 신청 · &demo=1 : 예시 데이터로 보기
+//  보장 요약은 서버에 암호화돼 있고(db/059), 고객이 동의한 뒤에만 보여 줌. 이 폰에는 '기억하기'를 고른 경우에만 링크·생년월일을 둠
+const SUPABASE_URL = 'https://kiyirpyqcophryhzdsfy.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_mUZoWEQwlUGdMKGoOdV7Cw_Clzlg6iQ';
+const CONSENT_VER = '2026-12-v1';
+const q = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const won = (n) => Number(n || 0).toLocaleString('ko-KR');
+const manText = (m) => { m = Math.round(m || 0); if (!m) return '0원'; const e = Math.floor(m / 10000), r = m % 10000; return (e ? e + '억 ' : '') + (r ? won(r) + '만' : '') + '원'; };
+const toast = (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2400); };
+const COPY = '<div class="copy">© 2026 서정원. All rights reserved.</div>';
+
+// ── 서버 (예시 모드는 폰 안에서만) ──
+const DEMO_DB = {
+  consented: false, nickname: '', referrals: 2,
+  fc: { name: '서정원', phone: '01000000000' },
+  summary: { name: '홍길동', fc: '서정원', checked: '2026-12-05', count: 4, prem: 186400,
+    tiles: [{ k: 'cancer', label: '암 진단', value: '5000만' }, { k: 'brain', label: '뇌혈관 진단', value: '2000만' }, { k: 'heart', label: '심장(허혈성) 진단', value: '2000만' },
+      { k: 'surg', label: '수술(1~5종)', value: '20-500만' }, { k: 'hosp', label: '입원 하루', value: '3만' }, { k: 'silbi', label: '실손 의료비', value: '4세대' }],
+    est: [
+      { k: 'polyp', chip: '용종', label: '대장 용종 떼면', total: 20, parts: [['수술비 (보통 1종)', 20]], note: '실손(4세대)으로 실제 낸 진료비의 일부를 따로 돌려받아요.' },
+      { k: 'cancer', chip: '암', label: '암 진단 받으면', total: 6000, parts: [['암 진단비', 5000], ['암 수술비', 1000]], note: '입원·통원 일당과 실손은 따로예요. 갑상선암 등 소액암은 적게 나올 수 있어요.' },
+      { k: 'brain', chip: '뇌졸중', label: '뇌졸중 진단 받으면', total: 2000, parts: [['뇌혈관 진단비', 2000]], note: '뇌출혈·뇌경색 등 진단명에 따라 달라요. 수술·입원은 따로예요.' },
+      { k: 'heart', chip: '심근경색', label: '심근경색 진단 받으면', total: 2000, parts: [['허혈성 심장 진단비', 2000]], note: '협심증·급성심근경색 등 진단명에 따라 달라요.' },
+      { k: 'hosp5', chip: '입원 5일', label: '5일 입원하면', total: 15, parts: [['입원 일당 × 5일', 15]], note: '실손(4세대)으로 실제 낸 진료비의 일부를 따로 돌려받아요.' }] },
+  rank: { people: 23, me: { rank: 4, points: 30 }, top: [
+    { rank: 1, nickname: '분당 소개왕', points: 70 }, { rank: 2, nickname: '해피맘', points: 50 }, { rank: 3, nickname: '판교 김대리', points: 40 },
+    { rank: 4, nickname: '길동이', points: 30, me: true }, { rank: 5, nickname: '건강제일', points: 20 }] },
+};
+const sb = DEMO ? null : window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+async function rpc(fn, args) {
+  if (DEMO) {
+    await new Promise(r => setTimeout(r, 250)); const D = DEMO_DB;
+    if (fn === 'portal_open') { if (args.p_birth6 !== '900101') throw new Error('생년월일이 맞지 않아요 (예시: 900101)'); return { fc: D.fc, consented: D.consented, nickname: D.nickname, ref_code: D.consented ? 'DEMOREF1' : null, summary: D.consented ? D.summary : { name: D.summary.name }, rank: D.consented ? D.rank : null, my_referrals: D.referrals }; }
+    if (fn === 'portal_consent') { D.consented = true; D.nickname = args.p_nickname || D.nickname; return null; }
+    if (fn === 'portal_nickname') { D.nickname = args.p_nickname; D.rank.top[3].nickname = args.p_nickname; return null; }
+    if (fn === 'portal_withdraw') { return null; }
+    if (fn === 'referral_info') return { from: '길동이', fc: '서정원' };
+    if (fn === 'referral_submit') return null;
+  }
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// ── 이 폰에 기억 (고른 경우만) ──
+const MEM = 'pf_my';
+const memGet = () => { try { return JSON.parse(localStorage.getItem(MEM) || 'null'); } catch { return null; } };
+const memSet = (v) => v ? localStorage.setItem(MEM, JSON.stringify(v)) : localStorage.removeItem(MEM);
+
+const S = { code: q.get('c') || (DEMO && !q.get('r') ? 'DEMO' : ''), birth: '', data: null, pick: 'polyp' };
+
+function shell(title, sub, inner) {
+  $('app').innerHTML = (DEMO ? '<div class="demo">예시 화면이에요 · 실제 고객 정보 아님</div>' : '')
+    + `<div class="top"><div class="brand">POWER BRANCH</div><h1>${title}</h1><p>${sub}</p></div><div class="body">${inner}${COPY}</div>`;
+}
+
+// 1) 처음: 생년월일로 열기
+function drawLogin(msg) {
+  shell('내 보험, 한눈에', '담당자가 정리한 내 보장을 확인해 보세요', `<div class="card">
+    <h2>본인 확인</h2>
+    <label for="birth">생년월일 6자리</label>
+    <input id="birth" class="pin" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="900101" />
+    <label class="ck" style="margin-top:14px"><input type="checkbox" id="remember" /> <span>이 폰에서 다음부터 바로 열기</span></label>
+    <div class="err" id="err">${esc(msg || '')}</div>
+    <button class="btn navy" id="go">열기</button>
+  </div>`);
+  const go = async () => {
+    const b = $('birth').value.replace(/\D/g, '');
+    if (b.length !== 6) { $('err').textContent = '생년월일 6자리를 넣어 주세요'; return; }
+    $('go').disabled = true;
+    try { S.birth = b; S.data = await rpc('portal_open', { p_code: S.code, p_birth6: b }); if ($('remember').checked) memSet({ c: S.code, b }); route(); }
+    catch (e) { $('go').disabled = false; $('err').textContent = e.message; }
+  };
+  $('go').onclick = go; $('birth').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  setTimeout(() => $('birth')?.focus(), 50);
+}
+
+// 2) 처음 한 번: 동의
+function drawConsent() {
+  const D = S.data, nm = D.summary?.name || '';
+  shell(`${esc(nm)}님, 반가워요`, `담당 ${esc(D.fc?.name || '')} FC가 보장을 정리해 두었어요`, `<div class="card">
+    <h2>보기 전에 동의가 필요해요</h2>
+    <div class="terms">
+      <b>무엇을</b> 담당자가 정리한 내 보장 요약(보장 금액 합계, 월 보험료, 예상 금액)<br>
+      <b>왜</b> 내 보장을 이 화면에서 보여 드리고 관리해 드리려고<br>
+      <b>언제까지</b> 동의를 철회하거나 관리가 끝날 때까지. 철회하면 바로 지워요<br>
+      <b>동의하지 않으면</b> 이 화면은 볼 수 없고, 7일 뒤 자동으로 지워져요. 보험 계약에는 아무 영향이 없어요<br>
+      보장 정보는 건강과 관련된 민감정보라 따로 동의를 받아요.
+    </div>
+    <label class="ck"><input type="checkbox" id="c1" /> <span>[필수] 개인정보 수집·이용에 동의해요</span></label>
+    <label class="ck"><input type="checkbox" id="c2" /> <span>[필수] 민감정보(보장 정보) 처리에 동의해요</span></label>
+    <label for="nick">랭킹에 쓸 별명 <span style="font-weight:400">(선택, 이름 대신 보여요)</span></label>
+    <input id="nick" maxlength="12" placeholder="예: 분당 소개왕" />
+    <div class="err" id="err"></div>
+    <button class="btn navy" id="ok">동의하고 내 보험 보기</button>
+    <button class="btn ghost" id="no" style="margin-top:8px">동의 안 함</button>
+  </div>`);
+  $('ok').onclick = async () => {
+    if (!$('c1').checked || !$('c2').checked) { $('err').textContent = '두 가지 모두 동의해 주셔야 볼 수 있어요'; return; }
+    $('ok').disabled = true;
+    try { await rpc('portal_consent', { p_code: S.code, p_birth6: S.birth, p_ver: CONSENT_VER, p_nickname: $('nick').value.trim() || null }); S.data = await rpc('portal_open', { p_code: S.code, p_birth6: S.birth }); route(); }
+    catch (e) { $('ok').disabled = false; $('err').textContent = e.message; }
+  };
+  $('no').onclick = () => { memSet(null); shell('알겠어요', '동의하지 않으면 7일 뒤 자동으로 지워져요', `<div class="card">궁금한 점은 담당 ${esc(D.fc?.name || '')} FC에게 편하게 물어보세요.</div>`); };
+}
+
+// 3) 내 보험 (한 화면)
+function drawHome() {
+  const D = S.data, M = D.summary || {}, R = D.rank || {}, fc = D.fc || {};
+  const e = (M.est || []).find(x => x.k === S.pick) || (M.est || [])[0];
+  const tiles = (M.tiles || []).map(t => `<div class="tile${t.value === '없음' ? ' none' : ''}"><span>${esc(t.label)}</span><b>${esc(t.value)}</b></div>`).join('');
+  const chips = (M.est || []).map(x => `<button class="chip${x.k === (e && e.k) ? ' on' : ''}" data-k="${esc(x.k)}">${esc(x.chip || x.label)}</button>`).join('');
+  const estHtml = e ? `<div class="est"><div style="font-size:13.5px;color:var(--sub)">${esc(e.label)}</div>
+      <div class="big">${e.total ? '약 ' + esc(manText(e.total).replace(/원$/, '')) + '<small>원</small>' : '<small>지금 보장으로는 정액 보험금이 없어요</small>'}</div>
+      ${(e.parts || []).map(p => `<div class="row"><span>${esc(p[0])}</span><b>${esc(manText(p[1]))}</b></div>`).join('')}
+      <div class="note">${esc(e.note || '')}</div></div>` : '';
+  const top = (R.top || []).slice(0, 5).map(x => `<div class="rk${x.rank === 1 ? ' t1' : ''}${x.me ? ' me' : ''}"><i>${x.rank}</i><b>${esc(x.nickname)}${x.me ? ' (나)' : ''}</b><em>${x.points}점</em></div>`).join('');
+  const meLine = R.me ? `이번 달 내 순위 <b style="color:var(--ink)">${R.me.rank}위</b> · ${R.me.points}점 (참여 ${R.people || 0}명)` : '이번 달 아직 소개가 없어요. 첫 소개로 랭킹에 올라 보세요';
+  shell(`${esc(M.name)}님의 보험`, `담당 ${esc(fc.name || M.fc || '')} FC · ${esc(String(M.checked || '').replace(/-/g, '.'))} 점검`, `
+    <div class="card">
+      <h2>내 보장 한눈에</h2>
+      <div class="tiles">${tiles}</div>
+      <div class="sum"><span>보험 <b>${M.count || 0}건</b></span><span>매달 <b>${won(M.prem)}원</b></span></div>
+    </div>
+    <div class="card">
+      <h2>이럴 때 얼마 받아요?</h2>
+      <div class="chips">${chips}</div>
+      ${estHtml}
+      <div class="warn">지금 보장으로 계산한 예상이에요. 실제 보험금은 보험사 심사와 약관으로 정해져요.</div>
+    </div>
+    <div class="card">
+      <h2>지인도 무료로 보장 점검 받게 해 주세요</h2>
+      <div style="font-size:13.5px;color:var(--sub);margin:-6px 0 14px;line-height:1.55">링크를 받은 분이 직접 신청하면 ${esc(fc.name || '')} FC가 연락드려요. 내 보장 내용은 보내지지 않아요.</div>
+      <button class="btn gold" id="share">카톡으로 소개하기</button>
+      <div class="rank"><h3>이번 달 소개 랭킹 <a id="nick">별명 ${D.nickname ? '바꾸기' : '정하기'}</a></h3>${top || '<div class="mine">아직 아무도 없어요. 1등을 차지해 보세요</div>'}<div class="mine">${meLine}</div></div>
+    </div>
+    <div class="card">
+      <div class="fc"><div class="av">${esc((fc.name || ' ')[0])}</div><div><b>${esc(fc.name || '')} FC</b><span>청구·보장 궁금한 건 언제든지</span></div></div>
+      <div class="two"><a class="btn navy" href="tel:${esc(fc.phone || '')}">전화</a><a class="btn ghost" href="sms:${esc(fc.phone || '')}">문자</a></div>
+    </div>
+    <div class="links"><a id="forget">이 폰에서 지우기</a><a id="withdraw">동의 철회</a></div>`);
+  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { S.pick = b.dataset.k; drawHome(); });
+  $('share').onclick = async () => {
+    const url = location.origin + location.pathname + '?r=' + encodeURIComponent(D.ref_code || '') + (DEMO ? '&demo=1' : '');
+    const text = `내 보험 담당 ${fc.name || ''} FC 소개해요. 보장 점검 무료로 받아 봐요.`;
+    try { if (navigator.share) { await navigator.share({ title: '보장 점검 소개', text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text + '\n' + url); toast('링크를 복사했어요. 카톡에 붙여 넣어 주세요'); } catch { prompt('이 링크를 복사해 보내 주세요', url); }
+  };
+  $('nick').onclick = async () => {
+    const v = (prompt('랭킹에 보일 별명 (12자까지)', D.nickname || '') || '').trim(); if (!v) return;
+    try { await rpc('portal_nickname', { p_code: S.code, p_birth6: S.birth, p_nickname: v }); S.data = await rpc('portal_open', { p_code: S.code, p_birth6: S.birth }); drawHome(); toast('별명을 바꿨어요'); } catch (e) { toast(e.message); }
+  };
+  $('forget').onclick = () => { memSet(null); toast('이 폰에서 지웠어요'); S.data = null; drawLogin(); };
+  $('withdraw').onclick = async () => {
+    if (!confirm('동의를 철회하면 이 화면과 보장 요약이 바로 지워져요. 보험 계약에는 영향이 없어요. 철회할까요?')) return;
+    try { await rpc('portal_withdraw', { p_code: S.code, p_birth6: S.birth }); memSet(null); shell('철회했어요', '보장 요약을 지웠어요', `<div class="card">다시 보고 싶으시면 담당 FC에게 새 링크를 요청해 주세요.</div>`); } catch (e) { toast(e.message); }
+  };
+}
+
+// 4) 지인: 소개 신청
+async function drawReferral() {
+  const code = q.get('r');
+  let info = null; try { info = await rpc('referral_info', { p_code: code }); } catch {}
+  if (!info) { shell('링크가 지워졌어요', '소개해 준 분에게 새 링크를 받아 주세요', ''); return; }
+  shell('무료 보장 점검', `${esc(info.from)}님이 소개했어요`, `<div class="card">
+    <h2>내 보험, 제대로 되어 있을까요?</h2>
+    <div style="font-size:14px;color:var(--sub);line-height:1.6;margin-top:-6px">${esc(info.fc)} FC가 지금 가진 보험을 한 장으로 정리해 드려요. 상담은 무료이고, 가입을 권하지 않아도 괜찮아요.</div>
+    <label for="nm">이름</label><input id="nm" maxlength="20" autocomplete="name" />
+    <label for="ph">휴대폰 번호</label><input id="ph" inputmode="tel" maxlength="13" autocomplete="tel" placeholder="010-0000-0000" />
+    <label for="memo">궁금한 점 <span style="font-weight:400">(선택)</span></label><input id="memo" maxlength="100" placeholder="예: 실손 몇 세대인지 궁금해요" />
+    <div class="terms" style="margin-top:14px">이름·휴대폰 번호를 ${esc(info.fc)} FC가 보장 점검 연락에만 써요. 90일 뒤 자동으로 지워요. 동의하지 않으면 신청할 수 없어요.</div>
+    <label class="ck"><input type="checkbox" id="ag" /> <span>[필수] 개인정보 수집·이용에 동의해요</span></label>
+    <div class="err" id="err"></div>
+    <button class="btn navy" id="send">점검 신청하기</button>
+  </div>`);
+  $('send').onclick = async () => {
+    if (!$('ag').checked) { $('err').textContent = '동의해 주셔야 신청돼요'; return; }
+    $('send').disabled = true;
+    try { await rpc('referral_submit', { p_code: code, p_name: $('nm').value, p_phone: $('ph').value, p_memo: $('memo').value, p_agree: true });
+      shell('신청했어요', `${esc(info.fc)} FC가 곧 연락드릴게요`, `<div class="card" style="font-size:14px;line-height:1.6">연락이 오면 지금 가진 보험만 알려 주시면 돼요. 소개해 준 ${esc(info.from)}님께도 감사 인사를 전할게요.</div>`); }
+    catch (e) { $('send').disabled = false; $('err').textContent = e.message; }
+  };
+}
+
+function route() {
+  if (q.get('r')) return drawReferral();
+  if (!S.code) { const m = memGet(); if (m) { S.code = m.c; } else return shell('링크가 필요해요', '담당 FC에게 받은 링크로 열어 주세요', ''); }
+  if (!S.data) {
+    const m = memGet();
+    if (m && m.c === S.code) { S.birth = m.b; return rpc('portal_open', { p_code: S.code, p_birth6: m.b }).then(d => { S.data = d; route(); }).catch(e => { memSet(null); drawLogin(e.message); }); }
+    return drawLogin();
+  }
+  return S.data.consented ? drawHome() : drawConsent();
+}
+route();
+</script>
+</body>
+</html>
