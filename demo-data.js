@@ -113,6 +113,13 @@
       { topic: '금리', title: '[예시] 기준금리 동결… 저축성보험 금리 흐름은', link: 'https://www.bok.or.kr', source: '체험용 예시' },
       { topic: '간병', title: '[예시] 간병비 부담 커지며 간병인보험 관심 증가', link: 'https://www.fss.or.kr', source: '체험용 예시' }].slice(0, 3 - (i % 2)), summary: null })),
     happycalls: [{ id: 'demo-h1', member_id: ME, insurer: '미래에셋생명', policy_no: policies[policies.length - 12].policy_no, contractor: policies[policies.length - 12].contractor_name, status: 'open', deadline: new Date(Date.now() + 5 * 864e5).toISOString(), c_result: '모니터링미시도', i_result: '모니터링미시도', memo: null }],
+    cmp_todo: (() => { const yr = String(new Date().getFullYear()); const recent = policies.filter(p => (p.contract_date || '').startsWith(yr) && p.status === '정상').slice(-4);
+      const mk = (p, i, o) => Object.assign({ id: 'demo-c' + i, policy_no: p.policy_no, insurer: p.insurer, product: p.product, contract_date: p.contract_date, contractor: p.contractor_name, insured: p.insured_name || p.contractor_name,
+        ez_status: '정상', docs: '비교설명', fc_name: me.name, member_id: ME, state: 'open', first_seen: nowIso(), last_seen: nowIso() }, o);
+      const out = recent.map((p, i) => mk(p, i, i === 0 ? { state: 'sent', sent_at: new Date(Date.now() - 3 * 36e5).toISOString() } : {}));
+      if (MODE_SM && recent[0]){ out.push(mk(recent[0], 8, { policy_no: '9' + recent[0].policy_no.slice(1), contractor: '윤가람', insured: '윤가람', product: '무배당 참좋은 운전자보험', fc_name: '김하늘', member_id: 'demo-m0' }));
+        out.push(mk(recent[0], 9, { policy_no: '8' + recent[0].policy_no.slice(1), contractor: '서다온', insured: '서다온', product: 'KB 5.10.10 건강보험', fc_name: '홍길순', member_id: null })); }
+      return out; })(),
     edu_events: (() => {   // 교육 일정 (가짜) — 이번 달 첫 월요일부터
       const d0 = new Date(); d0.setDate(1); while (d0.getDay() !== 1) d0.setDate(d0.getDate() + 1);
       const at = (o) => { const d = new Date(d0); d.setDate(d.getDate() + o); return ds(d); };

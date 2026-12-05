@@ -22,7 +22,7 @@ function mzcSaveLocal(a){ try { localStorage.setItem(MZC_LIST, JSON.stringify(a)
 const mzcKeys = () => SEAL.idb('keys'), mzcFiles = () => SEAL.idb('files');
 async function mzcSweep(){   // 3일 지난 PDF·키 지우기
   const live = new Set(mzcLocal().map(x => x.id));
-  try { for (const k of await mzcFiles().keys()) if (!live.has(k)) await mzcFiles().del(k); for (const k of await mzcKeys().keys()) if (!live.has(k)) await mzcKeys().del(k); } catch (_) {}
+  try { for (const k of await mzcFiles().keys()) if (!live.has(k)) await mzcFiles().del(k); for (const k of await mzcKeys().keys()) if (!live.has(k) && !String(k).startsWith('cmp:')) await mzcKeys().del(k); } catch (_) {}
 }
 const mzcMask = (n) => { n = String(n || ''); return n.length <= 1 ? n : n[0] + '○'.repeat(n.length - 2) + n.slice(-1); };
 const mzcTime = (t) => { const d = new Date(t); return `${d.getMonth() + 1}.${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
