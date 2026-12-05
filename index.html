@@ -525,6 +525,19 @@
   .tl-card b{font-size:16px;font-weight:800;color:var(--ink);letter-spacing:-.02em;word-break:keep-all}
   .tl-card span{font-size:12.5px;color:var(--sub);line-height:1.4;word-break:keep-all}
   .tl-card:active{transform:scale(.97);background:#eef3fd}
+  /* 카드 표시 아이콘 (2026-12-05) — 남색 한 가지 색 선 그림, 연한 남색 네모 바탕 */
+  .cic{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:9px;background:#eaf0fb;color:var(--navy);vertical-align:middle}
+  .cic .ic{display:block;stroke-width:1.9}
+  .cic.lg{width:38px;height:38px;border-radius:12px;margin-bottom:6px}.cic.lg .ic{width:20px;height:20px}
+  .cic.sm{width:22px;height:22px;border-radius:7px;margin-right:6px;vertical-align:-6px}.cic.sm .ic{width:14px;height:14px}
+  h2.has-ic{display:flex;align-items:center;gap:8px}
+  .card > h2.has-ic{margin-bottom:12px}
+  .wg.alert .cic{background:#fde3df;color:var(--bad)}
+  .wg:not(.wide) .k{padding-right:0}.wg:not(.wide) .k .cic{display:flex;width:28px;height:28px;border-radius:9px;margin:0 0 9px}.wg:not(.wide) .k .cic .ic{width:16px;height:16px}
+  .tl-card span.cic,.wg-tile span.cic{color:var(--navy);font-size:inherit;line-height:1}
+  .cic.emo{background:transparent;font-size:19px;line-height:1;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif}.cic.emo.lg{font-size:26px;justify-content:flex-start}.cic.emo.sm{font-size:15px}.wg:not(.wide) .k .cic.emo{font-size:20px;justify-content:flex-start}
+  .cic.logo{background:#fff;border:1px solid var(--line)}.cic.logo img{width:78%;height:auto;display:block}
+  .wg-tt{display:flex;align-items:center;gap:9px;min-width:0}
   .tl-back{display:flex;align-items:center;gap:10px;margin:0 2px 12px}
   .tl-back b{font-size:17px;font-weight:800;color:var(--ink)}
   .today-more{margin:6px 0 14px}
