@@ -20,6 +20,15 @@ window.SEC = (function(){
     { k: 'w3', dow: 1, t: '3W 25·50·75·100주 달성자', s: '에즈 계약 기준 3W 연속 달성자에게 축하 알림', act: 'w3' },
   ];
   const MILES = [25, 50, 75, 100];
+  // 3W 시상(서정원 2026-12-05): 끝난 주(월~일)만 센다. 25·50·75·100주에 닿은 주 = hit, 4주 안이면 이번 시상 대상
+  const monOf = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
+  function w3Award(r){
+    const done = Math.max(0, (r.this_week || 0) >= 3 ? r.streak - 1 : r.streak);   // 이번 주는 아직 진행 중이라 빼고 셈
+    const m = [...MILES].reverse().find(x => done >= x), next = MILES.find(x => x > done);
+    if (!m) return { done, next };
+    const hit = monOf(new Date()); hit.setDate(hit.getDate() - 7 * (1 + done - m));
+    return { done, m, next, hit: iso(hit), fresh: done - m < 4 };
+  }
   function ruleDay(y, m, n){   // 주말이면 앞 금요일
     const last = new Date(y, m + 1, 0).getDate(); const d = new Date(y, m, Math.min(n, last));
     while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
@@ -119,7 +128,7 @@ window.SEC = (function(){
     if (!S.teams?.length) await loadTeams();
     await loadAll();
     if (S.tab !== 'sec') return;
-    const segs = [['cal', '업무 캘린더'], ['req', '요청함'], ['card', '카드납'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판'], ['sheet', '실적표 만들기'], ['notice', '공지'], ['collect', '취합'], ['check', '확인 요청'], ['ack', '확인 현황']];   // 공지~확인 현황: chongmu.js 화면 같이 씀 (db/048)
+    const segs = [['cal', '업무 캘린더'], ['req', '요청함'], ['card', '카드납'], ['appt', '위촉'], ['exam', '시험·동의서'], ['photo', '1등 사진판'], ['w3', '3W 시상'], ['sheet', '실적표 만들기'], ['notice', '공지'], ['collect', '취합'], ['check', '확인 요청'], ['ack', '확인 현황']];   // 공지~확인 현황: chongmu.js 화면 같이 씀 (db/048)
     const act = S.secD.ap.filter(a => !['done', 'dropped'].includes(a.stage));
     v.innerHTML = `<div class="sec-head"><div><div class="sec-ttl">비서 업무</div><div class="sub">${new Date().getMonth() + 1}월 ${new Date().getDate()}일 ${dowK[new Date().getDay()]}요일 · 진행 중인 위촉 후보 ${act.length}명</div></div>
       <div class="sec-acts"><div class="seg seg-pill" style="margin:0">${segs.map(([k, l]) => `<button data-sv="${k}" class="${S.secView === k ? 'on' : ''}">${l}</button>`).join('')}</div><button class="btn small ghost" id="secFb" type="button">오류·의견 보내기</button></div></div>
@@ -132,7 +141,7 @@ window.SEC = (function(){
       return S.secView === 'notice' ? wsNotice() : S.secView === 'ack' ? hubAck() : wsReqs(S.secView);
     }
     if (S.secView === 'sheet') return window.PSHEET ? PSHEET.view($('secMain')) : null;   // 실적표 6장 (perfsheet.js)
-    ({ cal: drawCal, req: drawReq, card: drawCard, appt: drawAppt, exam: drawExam, photo: drawPhoto }[S.secView] || drawCal)();
+    ({ cal: drawCal, req: drawReq, card: drawCard, appt: drawAppt, exam: drawExam, photo: drawPhoto, w3: drawW3 }[S.secView] || drawCal)();
   }
 
   /* ---- 업무 캘린더 ---- */
@@ -256,13 +265,35 @@ window.SEC = (function(){
     Object.entries(team).forEach(([t, n]) => { const sm = smOf(t); if (sm) msgs.push({ ids: [sm.id], title: `우리 팀 ${kind === 'unpaid' ? '미납' : '실효'} ${n}건`, body: `${kind === 'unpaid' ? '미납' : '실효'} 계약이 있는 팀원에게 알림을 보냈어요. 우리 팀 › 실효·미납에서 팀원별로 볼 수 있어요.`, url: '?tab=team&f=lapse' }); });
     sendSheet({ title: kind === 'unpaid' ? '미납·실효예정 알림' : '실효 알림', intro: `${Object.keys(by).length}명 FC + 그 팀 SM`, msgs, key, kind });
   }
+  async function w3Rows(){
+    const { data, error } = await sb.rpc('three_w_board'); if (error){ toast(error.message); return null; }
+    return (data || []).filter(r => r.grade !== 'BM').map(r => ({ ...r, a: w3Award(r) }));
+  }
+  // 달성한 주 이후에 그 사람에게 3W 축하 알림이 나갔으면 보낸 것으로 봄 (같은 달성에 두 번 안 가게)
+  const w3Sent = (r) => (S.secD?.sends || []).some(s => s.kind === 'w3' && (s.to_ids || []).includes(r.member_id) && String(s.sent_at).slice(0, 10) >= r.a.hit);
   async function w3Notify(key){
-    const { data, error } = await sb.rpc('three_w_board'); if (error) return toast(error.message);
-    const msgs = [];
-    (data || []).forEach(r => { const m = [...MILES].reverse().find(x => r.streak >= x && r.streak < x + 4); if (!m) return;
-      const k = `w3:${r.member_id}:${m}`; if (sentFor(k)) return;
-      msgs.push({ ids: withSm([r.member_id]), title: `3W ${m}주 달성 축하해요!`, body: `${r.name} 님, 매주 3건을 ${m}주 연속 이어 오셨어요. 파워지점이 함께 축하드려요.`, url: '?tab=rank&rv=w3', key: k }); });
-    sendSheet({ title: '3W 25·50·75·100주 달성자', intro: msgs.length ? '에즈 계약일 기준 3W 연속 주수가 25·50·75·100주에 닿은 사람(4주 안)이에요. 본인과 그 팀 SM에게 가요.' : '이번에 새로 달성한 사람이 없어요.', msgs, key, kind: 'w3' });
+    const L = await w3Rows(); if (!L) return;
+    const msgs = L.filter(r => r.a.fresh && !w3Sent(r)).map(r => ({ ids: withSm([r.member_id]), title: `3W ${r.a.m}주 달성 축하해요!`, body: `${r.name} 님, 매주 3건을 ${r.a.m}주 연속 이어 오셨어요. 파워지점이 함께 축하드려요.`, url: '?tab=rank&rv=w3' }));
+    sendSheet({ title: '3W 25·50·75·100주 달성자', intro: msgs.length ? '3W 연속 주수가 25·50·75·100주에 닿은 지 4주가 안 됐고, 아직 축하 알림을 안 받은 사람이에요. 본인과 그 팀 SM에게 가요.' : '이번에 새로 축하할 사람이 없어요.', msgs, key: key || `w3:${iso(monOf(new Date()))}`, kind: 'w3' });
+  }
+  async function drawW3(){
+    const box = $('secMain'); if (!box) return;
+    box.innerHTML = `<div class="card"><div class="empty loading">불러오는 중…</div></div>`;
+    const L = await w3Rows(); if (!$('secMain') || S.secView !== 'w3' || !L) return;
+    const now = L.filter(r => r.a.fresh).sort((x, y) => y.a.m - x.a.m || y.a.done - x.a.done);
+    const soon = L.filter(r => !r.a.fresh && r.a.next && r.a.done > 0 && r.a.next - r.a.done <= 4).sort((x, y) => (x.a.next - x.a.done) - (y.a.next - y.a.done));
+    const past = L.filter(r => r.a.m && !r.a.fresh).sort((x, y) => y.a.done - x.a.done);
+    const who = (r) => `${esc(spaced(r.team || ''))} ${esc(r.name)}`;
+    const item = (t1, t2) => `<div class="sec-item"><div style="flex:1;min-width:0"><div class="t1">${t1}</div><div class="t2">${t2}</div></div></div>`;
+    box.innerHTML = `<div class="card"><div class="card-h"><h2>3W 시상 대상</h2><span class="sub">${now.length}명</span></div>
+      <div class="muted" style="margin-bottom:6px">월~일 한 주에 월납 1만원 이상 계약 3건(계약일 기준, 정상·미결)을 몇 주 연속 이어 갔는지예요. 앱 가입자만, 끝난 주까지만 세요. 25·50·75·100주에 닿고 4주가 안 지난 사람이 이번 시상 대상이에요.</div>
+      ${now.map(r => item(`${who(r)} <span class="tag t-ok">${r.a.m}주 달성</span>`, `${md(r.a.hit)} 주에 달성 · 지금 ${r.a.done}주 연속 · ${w3Sent(r) ? '축하 알림 보냄' : '축하 알림 아직'}`)).join('') || '<div class="empty" style="padding:8px 0">이번에 시상할 사람이 없어요.</div>'}
+      ${now.length ? `<div class="sec-btns"><button class="btn small" id="w3Go">축하 알림 보내기</button><button class="btn small ghost" id="w3Cp">명단 복사</button></div>` : ''}</div>
+      <div class="card"><div class="card-h"><h2>곧 달성</h2><span class="sub">4주 안</span></div>
+      ${soon.map(r => item(who(r), `지금 ${r.a.done}주 연속 · ${r.a.next}주까지 ${r.a.next - r.a.done}주 남음${r.this_week ? ` · 이번 주 ${Math.min(r.this_week, 3)}/3건` : ''}`)).join('') || '<div class="empty" style="padding:8px 0">4주 안에 닿을 사람이 없어요.</div>'}</div>
+      ${past.length ? `<div class="card"><div class="card-h"><h2>지난 달성자</h2><span class="sub">지금도 이어 가는 중</span></div>${past.map(r => item(who(r), `${r.a.m}주 달성(${md(r.a.hit)} 주) · 지금 ${r.a.done}주 연속${r.a.next ? ` · ${r.a.next}주까지 ${r.a.next - r.a.done}주` : ''}`)).join('')}</div>` : ''}`;
+    if ($('w3Go')) $('w3Go').onclick = () => w3Notify();
+    if ($('w3Cp')) $('w3Cp').onclick = () => copyText(`3W 시상 대상 (${md(iso(new Date()))} 기준)\n` + now.map(r => `${spaced(r.team || '')} ${r.name} ${r.a.m}주 달성`).join('\n'), '명단을 복사했어요');
   }
   function freeNotify(key){
     const ids = P.filter(p => ['FC', 'ASM', 'SM'].includes(p.grade)).map(p => p.id);
@@ -1014,5 +1045,5 @@ window.SEC = (function(){
     clearTimeout(S.rqT); S.rqT = setTimeout(() => { if (S.tab === 'sec' && S.secView === 'req' && !box.querySelector('input:focus,[data-cf] input,.sf-drop,[id^="rr-"]') && !document.querySelector('.sf-ov')) drawReq(); }, waiting ? 10000 : 30000);
   }
 
-  return { view, apView, consentOpen, reqBox, credBox };
+  return { view, apView, consentOpen, reqBox, credBox, w3Award };
 })();
