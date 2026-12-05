@@ -249,7 +249,7 @@
           gs.forEach((g, j) => { const f = n === 1 ? 1 : j ? 0.4 : 0.6; out.push({ member_id: r.member_id, name: r.name, team: r.team, group_name: g, cnt: Math.max(j ? 0 : 1, Math.round(r.cnt * f)), cmip: Math.round(r.cmip * f), canp: Math.round(r.canp * f) }); }); });
         return R(out.filter(x => x.cnt > 0)); }
       case 'three_w': return R([{ streak: 2, best: 4, this_week: 1 }]);
-      case 'three_w_board': return R([me, ...mates].filter(p => p.grade !== '스태프').map((p, i) => ({ member_id: p.id, name: p.name, team: '체험1팀', streak: (MODE_SEC ? [25, 51, 3, 1, 0, 2, 75] : [2, 5, 3, 1, 0, 2])[i] || 0, best: 5, this_week: i % 3 })).sort((x, y) => y.streak - x.streak));
+      case 'three_w_board': return R([me, ...mates].filter(p => p.grade !== '스태프').map((p, i) => ({ member_id: p.id, name: p.name, team: '체험1팀', streak: (MODE_SEC ? [27, 53, 22, 1, 0, 2, 80] : [26, 5, 23, 1, 0, 2])[i] || 0, best: 5, this_week: i % 3 })).map(r => ({ ...r, best: Math.max(r.best, r.streak) })).sort((x, y) => y.streak - x.streak));
       case 'retention': return R([{ policies: 24, raised: 18000000, kept: 16740000, rate: 93 }]);
       case 'retention_board': return R([me, ...mates].map((p, i) => ({ member_id: p.id, name: p.name, grade: p.grade, team_id: p.team_id, team: p.team_id === T1 ? '체험1팀' : '체험2팀', policies: 10 + i * 3, raised: 10000000 + i * 2e6, kept: 9000000 + i * 1.6e6, rate: 90 - i * 2 })));
       case 'last_sync': return R(nowIso());

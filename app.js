@@ -4112,8 +4112,11 @@ async function viewRank(){
   }
   if (S.rankView === 'w3'){
     const { data } = await sb.rpc('three_w_board');
-    const rows = (data || []).filter(r => r.grade !== 'BM').sort((a, b) => b.streak - a.streak || b.this_week - a.this_week || b.best - a.best);
-    body.innerHTML = `<div class="muted" style="margin-bottom:8px">1만원 이상 계약 주(월~일, 계약일 기준) 3건 연속 · 기간 선택과 상관없이 오늘 기준</div>` + (rows.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>이름</th><th class="num">연속</th><th class="num">이번 주</th><th class="num">최고</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.member_id === S.me.id ? 'me' : ''}"><td><span class="rank r${i + 1}">${i + 1}</span></td><td><b>${esc(r.name)}</b><div class="muted" style="font-size:11px">${esc(r.team || '')}</div></td><td class="num"><b>${r.streak}주</b></td><td class="num">${r.this_week}/3</td><td class="num">${r.best}주</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 데이터가 없어요.</div>');
+    const rows = (data || []).filter(r => r.grade !== 'BM').map(r => ({ ...r, a: window.SEC?.w3Award ? SEC.w3Award(r) : {} })).sort((a, b) => b.streak - a.streak || b.this_week - a.this_week || b.best - a.best);
+    const fresh = rows.filter(r => r.a.fresh), me3 = rows.find(r => r.member_id === S.me.id);
+    body.innerHTML = `<div class="muted" style="margin-bottom:8px">1만원 이상 계약 주(월~일, 계약일 기준) 3건 연속 · 기간 선택과 상관없이 오늘 기준 · 25·50·75·100주에 시상</div>`
+      + (fresh.length ? `<div class="exp-note" style="margin:0 0 10px">이번 3W 시상 <b>${fresh.map(r => `${esc(r.name)} ${r.a.m}주`).join(', ')}</b></div>` : '')
+      + (me3?.a.next && me3.a.done > 0 ? `<div class="muted" style="margin:0 0 8px">나는 ${me3.a.done}주 연속 · ${me3.a.next}주 시상까지 ${me3.a.next - me3.a.done}주</div>` : '') + (rows.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>이름</th><th class="num">연속</th><th class="num">이번 주</th><th class="num">최고</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.member_id === S.me.id ? 'me' : ''}"><td><span class="rank r${i + 1}">${i + 1}</span></td><td><b>${esc(r.name)}</b><div class="muted" style="font-size:11px">${esc(r.team || '')}</div></td><td class="num"><b>${r.streak}주</b>${r.a.m ? `<div><span class="tag ${r.a.fresh ? 't-ok' : 't-sub'}">${r.a.m}주 달성</span></div>` : ''}</td><td class="num">${r.this_week}/3</td><td class="num">${r.best}주</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 데이터가 없어요.</div>');
     return;
   }
   const all = await perf(rg);
