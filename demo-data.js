@@ -1,7 +1,7 @@
 // 체험 모드 (?demo=1 · ?demo=sm) — 실제 서버에 접속하지 않고, 가짜 데이터로 앱 전체를 써 볼 수 있게 하는 가짜 Supabase
 // 여기 있는 이름·전화·계약은 모두 지어낸 것. 고친 내용은 이 화면에서만 바뀌고 새로고침하면 처음으로 돌아가요.
 (function () {
-  const MODE_SM = /[?&]demo=sm/.test(location.search), MODE_SEC = /[?&]demo=sec/.test(location.search), MODE_OPS = /[?&]demo=ops/.test(location.search);
+  const MODE_SM = /[?&]demo=sm/.test(location.search), MODE_SEC = /[?&]demo=sec/.test(location.search), MODE_OPS = /[?&]demo=ops/.test(location.search), MODE_TR = /[?&]demo=tr/.test(location.search);
   const ME = 'demo-me', T1 = 'demo-t1', T2 = 'demo-t2';
   const pad = (n) => String(n).padStart(2, '0');
   const ds = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -17,13 +17,19 @@
   const names = []; while (names.length < 48){ const n = pick(SUR) + pick(GIV); if (!names.includes(n)) names.push(n); }
 
   const me = { id: ME, name: MODE_SM ? '김체험' : '이체험', grade: MODE_SM ? 'SM' : 'FC', team_id: T1, active: true, is_owner: false, can_sync: false,
-    emp_no: '00000000', meritz_no: '412345678', phone: '01000000000', car_link: 'https://azm.kr/DEMO', appointed_at: day(-40), rookie: !MODE_SM, approved_at: day(-40), created_at: day(-40) };
+    emp_no: '00000000', can_edu: MODE_SM, meritz_no: '412345678', phone: '01000000000', car_link: 'https://azm.kr/DEMO', appointed_at: day(-40), rookie: !MODE_SM, approved_at: day(-40), created_at: day(-40) };
   const mates = [['김하늘', 'FC'], ['이바다', 'FC'], ['박구름', 'FC'], ['최별', 'ASM'], ['정나무', 'FC']].map(([n, g], i) => ({ id: 'demo-m' + i, name: n, grade: g, team_id: i < 3 ? T1 : T2, active: true, appointed_at: day(-400 - i * 90), created_at: day(-400) }));
   mates[0].appointed_at = day(-25); mates[0].rookie = true;   // SM 화면에서 신입 트랙 보이게
   if (MODE_SEC) mates.push({ id: 'demo-ops', name: '이총무', grade: '스태프', can_sync: true, team_id: null, active: true, created_at: day(-900) });
   if (MODE_SEC){ Object.assign(me, { name: '권비서', grade: '스태프', is_secretary: true, team_id: null, rookie: false }); mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) }, { id: 'demo-sm2', name: '조성재', grade: 'SM', team_id: T2, active: true, created_at: day(-900) }); }
   else if (MODE_OPS){ Object.assign(me, { name: '이총무', grade: '스태프', can_sync: true, staff_line: '생명', team_id: null, rookie: false }); mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) }, { id: 'demo-sm2', name: '조성재', grade: 'SM', team_id: T2, active: true, created_at: day(-900) }); }
   else if (!MODE_SM) mates.unshift({ id: 'demo-sm', name: '김체험', grade: 'SM', team_id: T1, active: true, created_at: day(-900) });
+  const wkAgo = (n) => { const d = new Date(); let k = 0; while (k < n){ d.setDate(d.getDate() - 1); if (d.getDay() && d.getDay() !== 6) k++; } return ds(d); };
+  if (MODE_TR) Object.assign(me, { name: '정교육', grade: '교육생', requested_grade: '교육생', emp_no: '01000000000', meritz_no: null, car_link: null, appointed_at: null, rookie: false, approved_at: wkAgo(7), created_at: wkAgo(8) });
+  if (MODE_SM){   // SM 화면: 우리 팀 교육생 2명 (한 명은 FC 전환 신청)
+    mates.push({ id: 'demo-tr1', name: '한교육', grade: '교육생', requested_grade: '교육생', team_id: T1, active: true, emp_no: '01000001111', approved_at: wkAgo(11), created_at: wkAgo(12) });
+    mates.push({ id: 'demo-tr2', name: '오교육', grade: '교육생', requested_grade: '교육생', team_id: T1, active: true, emp_no: '01000002222', approved_at: wkAgo(19), created_at: wkAgo(20), convert_emp_no: '26120001', convert_meritz_no: '412300001', convert_at: nowIso() });
+  }
 
   mates.forEach((m, i) => { if (m.name !== '이바다') m.phone = '0100000' + String(1000 + i * 111).slice(-4); });   // 가짜 번호 (전화 버튼 체험용)
   // ---- 계약 만들기
@@ -92,7 +98,7 @@
     }; })();
   const DB = {
     teams: [{ id: T1, name: '체험1팀' }, { id: T2, name: '체험2팀' }],
-    profiles: [me, ...mates, ...(MODE_SM ? [{ id: 'demo-pend', name: '정신입', grade: 'FC', requested_grade: 'FC', team_id: T1, active: false, left_at: null, phone: '01000000000', created_at: day(0) }] : [])],
+    profiles: [me, ...mates, ...(MODE_SM ? [{ id: 'demo-pend', name: '정신입', grade: 'FC', requested_grade: 'FC', team_id: T1, active: false, left_at: null, phone: '01000000000', created_at: day(0) }, { id: 'demo-pend2', name: '윤교육', grade: 'FC', requested_grade: '교육생', team_id: T1, active: false, left_at: null, approved_at: null, emp_no: '01000003333', phone: '010-0000-3333', created_at: day(0) }] : [])],
     feedback: [],
     policies, leads, lead_logs,
     daily_plans: [{ member_id: ME, day: today, ta_goal: 20, ta_done: 7, tasks: [{ t: '한지민님 상담 자료 준비', d: true }, { t: '미납 고객 2명 연락', d: false }, { t: '토요일 청구 안내 보내기', d: false }], closed_at: null }],
@@ -110,7 +116,24 @@
       if (MODE_SM && recent[0]){ out.push(mk(recent[0], 8, { policy_no: '9' + recent[0].policy_no.slice(1), contractor: '윤가람', insured: '윤가람', product: '무배당 참좋은 운전자보험', fc_name: '김하늘', member_id: 'demo-m0' }));
         out.push(mk(recent[0], 9, { policy_no: '8' + recent[0].policy_no.slice(1), contractor: '서다온', insured: '서다온', product: 'KB 5.10.10 건강보험', fc_name: '홍길순', member_id: null })); }
       return out; })(),
-    member_settings: [{ member_id: ME, key: 'daily_goal', value: { ta: 20 } }],
+    edu_events: (() => {   // 교육 일정 (가짜) — 이번 달 첫 월요일부터
+      const d0 = new Date(); d0.setDate(1); while (d0.getDay() !== 1) d0.setDate(d0.getDate() + 1);
+      const at = (o) => { const d = new Date(d0); d.setDate(d.getDate() + o); return ds(d); };
+      const P = { '본부': '타임스퀘어 오피스A동 13층 신의지점', '지점': '세미콜론 N타워 13층 파워지점', '연수원': 'ABL연수원 · 경기 용인시 처인구', '실습': null };
+      const L = [[0, '10시', '지점OT', '지점'], [0, '13시', '본부OT', '본부'], [0, '15시', '3대자산', '본부'], [1, '8시', '생손차이', '지점'], [1, '13시', '생손', '본부'], [1, '15시', '전산', '본부'],
+        [2, '8시', '전산/갱비', '지점'], [2, '13시', '콜센터', '본부'], [2, '15시', '바인더', '본부'], [3, '13시', '의료수가', '본부'], [3, '15시', '프로세스', '본부'], [4, '8시', '저축&소알', '지점'], [4, '13시', '디비교육', '본부'], [4, '15시', '복지몰', '본부'],
+        [5, '10시', '알릴의무', '지점'], [7, '9시', '저축5가지', '지점'], [7, '13시', '탭교육', '본부'], [7, '15시', '저축총정리', '본부'], [8, '15시', '영업총정리', '본부'], [10, '8시', '바인더', '지점'], [11, '8시', '증권분석', '지점'], [15, '8시', '영업기초', '지점'], [22, '8시', '콜센터', '지점']];
+      return L.map(([o, t, n, k], i) => ({ id: 'demo-ev' + i, day_from: at(o), day_to: at(o), at_time: t, title: n, kind: k, place: P[k] }))
+        .concat([{ id: 'demo-evA', day_from: at(16), day_to: at(18), at_time: null, title: '신입연수원', kind: '연수원', place: P['연수원'], memo: '2박 3일 · 세면도구 챙기기' }, { id: 'demo-evB', day_from: at(23), day_to: at(25), at_time: null, title: '현장실습', kind: '실습', place: null }]); })(),
+    trainee_msgs: MODE_TR ? [{ id: 'demo-tm1', member_id: ME, from_id: 'demo-sm', body: '오늘 교육 끝나고 3시에 롤플레이 해요. 첫 만남 화법 3번 읽어 오세요', created_at: nowIso(), read_at: null }] : [],
+    trainee_plan_days: [],
+    member_settings: [{ member_id: ME, key: 'daily_goal', value: { ta: 20 } }, ...(() => {   // 교육생 진행 (가짜)
+      const done = (n, skip) => { const o = {}; for (let d = 1; d <= n; d++) for (let i = 0; i < 3; i++) if (!(skip || []).includes(`${d}:${i}`)) o[`${d}:${i}`] = ds(new Date()); return o; };
+      if (MODE_TR) return [{ member_id: ME, key: 'trainee_done', value: Object.assign(done(7, ['5:2', '7:1']), { '8:0': ds(new Date()) }) },
+        { member_id: ME, key: 'trainee_extra', value: { items: [{ id: 'x1', day: 8, t: '암보험 약관 3장 읽고 질문 2개 적어 오기', min: 30, by_name: '김체험' }] } }];
+      if (MODE_SM) return [{ member_id: 'demo-tr1', key: 'trainee_done', value: Object.assign(done(11, ['9:1', '10:2', '11:0']), { '12:0': ds(new Date()) }) },
+        { member_id: 'demo-tr2', key: 'trainee_done', value: done(19) }];
+      return []; })()],
     branch_settings: [{ key: 'last_sync', value: nowIso() }],
     notices: [], incentives: [], ez_incentive_docs: [], award_events: [], rank_snapshots: [], week_calendar: [], canp_rates: [], insurer_claim_info: [], deliveries: [], car_sends: [], push_subs: [], recruits: [['최지원', '소개', 'meet', '학원 강사 · 30대', 3], ['문서진', '지인', 'seminar', '전직 은행원', 1], ['강하린', '채용공고', 'lead', '20대 · 영업 경험 없음', 0], ['임도현', 'SNS', 'offer', '자영업 정리 중', 2], ['백승우', '소개', 'appointed', '12월 위촉', null]]
       .filter((_, i) => MODE_SM || i < 2).map(([n, src, st, job, nx], i) => ({ id: 'demo-r' + i, owner_id: i === 0 && MODE_SM ? 'demo-m0' : ME, name: n, phone: null, source: src, stage: st, job, memo: null, next_at: nx === null ? null : day(nx),

@@ -308,6 +308,42 @@
   .sec-ttl{font-size:20px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
   .sec-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
   @media (max-width:900px){ .sec-grid{grid-template-columns:1fr} }
+  /* 교육생 트랙 (trainee.js) */
+  .tr-task{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
+  .tr-task:last-child{border-bottom:0}
+  .tr-chk{flex:none;width:28px;height:28px;border-radius:8px;border:2px solid var(--faint);background:#fff;display:flex;align-items:center;justify-content:center;color:#fff;padding:0;cursor:pointer}
+  .tr-task.done .tr-chk{background:var(--ok);border-color:var(--ok)}
+  .tr-task.done .tr-t{color:var(--sub);text-decoration:line-through}
+  .tr-t{font-size:15px;font-weight:600;line-height:1.4}
+  .tr-m{font-size:12.5px;color:var(--sub);line-height:1.5;margin-top:2px}
+  .tr-next{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--soft)}
+  .tr-wk{margin-top:10px}
+  .tr-plan{padding:6px 0;font-size:13px;border-bottom:1px dashed var(--line)}
+  .tr-plan.now{font-weight:700}
+  .tr-conv{margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--warn)}
+  .tr-msg{padding:8px 0;border-bottom:1px solid var(--line2);font-size:14px}
+  .tr-ev{display:block;padding:7px 10px;border-radius:8px;background:var(--b);color:var(--c);font-size:13.5px;margin:4px 0;flex:1}
+  .tr-evk{display:block;font-size:12px;opacity:.85;margin-top:2px}
+  .tr-leg{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--sub);margin:10px 0 8px}
+  .tr-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+  .tr-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+  .tr-dow{font-size:11.5px;font-weight:700;padding:6px 4px;background:var(--soft);border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .tr-dow.sun,.tr-dn.sun{color:var(--bad)} .tr-dow.sat,.tr-dn.sat{color:var(--accent)}
+  .tr-day{min-height:76px;padding:4px 3px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff;text-align:left;display:flex;flex-direction:column;gap:2px;cursor:pointer;font-family:inherit;min-width:0}
+  .tr-day.out{background:#fafbfc;opacity:.55}
+  .tr-day.today .tr-dn{background:var(--navy);color:#fff;border-radius:99px;padding:0 5px}
+  .tr-day.sel{box-shadow:inset 0 0 0 2px var(--accent)}
+  .tr-dn{font-size:12px;font-weight:700;align-self:flex-start}
+  .tr-bar{display:block;font-size:10px;line-height:1.3;padding:1px 3px;border-radius:4px;background:var(--b);color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+  .tr-plus{font-size:10px;color:var(--sub)}
+  .tr-places{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:12.5px;display:grid;gap:6px}
+  .tr-days{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin:10px 0 8px}
+  .tr-days button{padding:7px 0;border:1px solid var(--line);border-radius:8px;background:#fff;font-weight:700;font-family:inherit;cursor:pointer}
+  .tr-days button.mod{border-color:var(--warn);color:var(--warn)}
+  .tr-days button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .tp-row{padding:10px 0;border-bottom:1px solid var(--line2)}
+  .tr-bar em{font-style:normal;display:none}
+  @media (min-width:700px){ .tr-day{min-height:96px} .tr-bar{font-size:11.5px} .tr-bar em{display:inline} }
   /* 총무 업무 화면 (chongmu.js) — PC: 왼쪽 메뉴 + 본문 / 폰: 위쪽 가로 메뉴 */
   .ws{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:start}
   .ws-nav{position:sticky;top:12px;display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px}
@@ -532,6 +568,7 @@ document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><
 <script src="secfiles.js"></script>
 <script src="perfsheet.js"></script>
 <script src="chongmu.js"></script>
+<script src="trainee.js"></script>
 <script src="app.js"></script>
 <script src="setup.js"></script>
 <script src="mzc.js"></script>
