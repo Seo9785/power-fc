@@ -378,6 +378,21 @@
   .ws-nav button.on{background:var(--navy);color:#fff}
   .ws-nav .ws-fb{margin-top:8px;border-top:1px solid var(--line);border-radius:0 0 10px 10px;color:var(--navy);font-weight:700}
   .sec-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  /* 고객 한 명 화면 · 만나서 상담하기 (meet.js) */
+  .cust-link{cursor:pointer;text-decoration:underline;text-decoration-color:rgba(20,40,90,.25);text-underline-offset:3px}
+  .mt-hero .mt-name{font-size:22px;font-weight:800;font-family:var(--font-strong, inherit);color:var(--navy)}
+  .mt-tags{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px}
+  .mt-step{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+  .mt-steps .mt-step:first-of-type{border-top:0}
+  .mt-num{flex:none;width:34px;height:34px;border-radius:50%;border:1.5px solid var(--navy);background:#fff;color:var(--navy);font:inherit;font-weight:800;font-size:15px;cursor:pointer}
+  .mt-step.done .mt-num{background:var(--navy);color:#fff}
+  .mt-step.done .mt-c>b{color:var(--sub);text-decoration:line-through}
+  .mt-c{flex:1;min-width:0}.mt-c>b{font-size:15px}.mt-c .sub{margin-top:2px;line-height:1.5}
+  .mt-b{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .mt-pol{padding:9px 0;border-bottom:1px solid var(--line)}.mt-pol:last-child{border-bottom:0}
+  .mt-pick{display:flex;justify-content:space-between;align-items:center;width:100%;padding:11px 4px;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;text-align:left;cursor:pointer}
+  .meet-back{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 78px);z-index:150;border:0;border-radius:999px;background:var(--navy);color:#fff;font:inherit;font-weight:700;font-size:14px;padding:12px 18px;box-shadow:0 8px 24px rgba(13,27,61,.28);cursor:pointer;max-width:90vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hb-ex{padding:12px 0;border-top:1px solid var(--line)}.hb-ex:first-of-type{border-top:0}
   .ack-top{border:1.5px solid var(--navy);box-shadow:0 4px 16px rgba(20,40,90,.08)}
   .ack-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
   .ack-row:first-of-type{border-top:0}
@@ -595,6 +610,7 @@ document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><
 <script src="chongmu.js"></script>
 <script src="trainee.js"></script>
 <script src="counsel.js"></script>
+<script src="meet.js"></script>
 <script src="app.js"></script>
 <script src="setup.js"></script>
 <script src="mzc.js"></script>
