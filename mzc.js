@@ -68,7 +68,7 @@ async function renderMzc(){
 /* 기다리는 요청 상태 보기 · 다 된 PDF 받아서 풀기 (카드가 화면에 있는 동안만 5초마다) */
 async function mzcPoll(){
   clearTimeout(S.mzcT);
-  const box = $('mzcBox'); if (!box) return;
+  const box = $('mzcBox') || $('qkWatch'); if (!box) return;   // qkWatch: 상담하기 기다리는 화면
   const wait = mzcLocal().filter(x => !x.got && !['fail', 'gone'].includes((S.mzcSt || {})[x.id]?.status));
   if (!wait.length) return;
   let changed = false;
@@ -89,6 +89,7 @@ async function mzcPoll(){
       }
     }
   } catch (_) {}
+  if (changed && $('qkWatch') && typeof MEET !== 'undefined') MEET.quickTick();
   if (changed && $('mzcBox') && !$('mzcSheet')) return renderMzc();
   S.mzcT = setTimeout(mzcPoll, 5000);
 }
@@ -125,8 +126,9 @@ async function mzcView(id){
 }
 
 /* 요청 만들기 → 고객 체크 → 고객 서명 (한 화면 전체를 덮는 창) */
-function mzcOpen(){
-  S.mzc = { step: 'fc', name: '', rrn1: '', rrn2: '', checks: Array(10).fill(false), open: -1, sign: null, guard: false, guardians: [{ kind: '부', name: '', sign: null }], jointOk: false };
+function mzcOpen(opt){   // opt: { name, after(info) } — 상담하기(meet.js)에서 열 때 이름을 채우고, 제출 뒤 이어서 보장 불러오기
+  opt = opt || {};
+  S.mzc = { after: opt.after || null, step: 'fc', name: opt.name || '', rrn1: '', rrn2: '', checks: Array(10).fill(false), open: -1, sign: null, guard: false, guardians: [{ kind: '부', name: '', sign: null }], jointOk: false };
   mzcDraw();
 }
 function mzcClose(force){
@@ -188,9 +190,9 @@ function mzcDraw(){
       + foot('동의하고 제출하기', !!M.sign && okGuard);
   } else if (M.step === 'sent'){
     h = `<div class="mzc-body" style="padding-top:60px;text-align:center"><div class="mzc-okc">${ic('check', 30)}</div><div style="font-size:20px;font-weight:800;margin-top:14px">제출했어요</div>
-      <div class="muted" style="margin-top:8px;line-height:1.6">${esc(M.name)} 님, 감사합니다.<br>폰을 담당 FC에게 돌려주세요.</div>
-      <div class="card" style="text-align:left;margin-top:24px;font-size:13px">PC가 동의서를 만들어 이 폰으로 보내요. 업무 탭 '메리츠 동의서'에 PDF가 뜨면 <b>모바일 팩스로 ${MZC_FAX}</b>에 보내 주세요.</div>${copy}</div>`
-      + foot('확인', true);
+      <div class="muted" style="margin-top:8px;line-height:1.6">${esc(M.name)} 님, 감사합니다.<br>${M.after ? '이제 내 보장을 확인해 볼게요.' : '폰을 담당 FC에게 돌려주세요.'}</div>
+      ${M.after ? `<div class="card" style="text-align:left;margin-top:24px;font-size:13px">이제 메리츠에서 보장을 불러와요. 1~2분 걸리는 동안 <b>보장분석이 어떻게 나오는지</b>와 <b>다른 분들이 어떻게 바뀌었는지</b> 보여 드릴게요.</div>` : `<div class="card" style="text-align:left;margin-top:24px;font-size:13px">PC가 동의서를 만들어 이 폰으로 보내요. 업무 탭 '메리츠 동의서'에 PDF가 뜨면 <b>모바일 팩스로 ${MZC_FAX}</b>에 보내 주세요.</div>`}${copy}</div>`
+      + foot(M.after ? '보장 불러오기 시작' : '확인', true);
   }
   d.innerHTML = h; d.scrollTop = M.keepScroll || 0; M.keepScroll = 0;
   mzcBind(d);
@@ -231,7 +233,7 @@ function mzcBind(d){
     const g2 = $('mzcG2'); if (g2) g2.onclick = () => { M.guardians.push({ kind: '모', name: '', sign: null }); redraw(); };
     next.onclick = () => mzcSubmit(next);
   } else if (M.step === 'sent'){
-    next.onclick = () => mzcClose(true);
+    next.onclick = () => { const a = M.after, info = M.afterInfo; mzcClose(true); if (a && info) a(info); };
   }
 }
 /* 손가락 서명 칸 — 투명 바탕 검은 선 PNG(base64)로 */
@@ -266,6 +268,7 @@ async function mzcSubmit(btn){
     await mzcKeys().set(id, mine.priv);
     mzcSaveLocal(mzcLocal().concat([{ id, name: M.name, at: new Date().toISOString() }]));
     (S.mzcSt || (S.mzcSt = {}))[id] = { status: 'wait' };
+    M.afterInfo = { id, name: M.name, birth6: M.rrn1 };   // 상담하기: 생년월일 6자리만 (보장 불러오기에 씀, 폰 메모리에만)
     M.rrn1 = M.rrn2 = ''; M.sign = null; M.guardians = []; M.pcKey = null;   // 주민번호·서명은 메모리에서도 바로 비움
     M.step = 'sent'; mzcDraw(); mzcSweep();
   } catch (e) { btn.disabled = false; btn.textContent = '동의하고 제출하기'; toast('보내지 못했어요: ' + (e.message || e)); }

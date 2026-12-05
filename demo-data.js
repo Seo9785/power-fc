@@ -65,6 +65,10 @@
   ].map(([n, src, st, nx, ap, memo], i) => ({ id: 'demo-l' + i, member_id: ME, name: n, phone: '0100000' + pad(10 + i) + '00', source: src, stage: st, grade: pick(['A', 'B', 'C']),
     next_at: nx === null ? null : day(nx), appt_at: ap ? new Date(Date.now() + ap * 864e5 + 3 * 36e5).toISOString() : null, memo, ref: null, calls: st === 'new' ? 0 : 1 + (i % 3),
     last_at: st === 'new' ? null : new Date(Date.now() - (i + 1) * 864e5).toISOString(), created_at: day(-20 + i), updated_at: day(-i) }));
+  (function () {   // 보험나이·생일 알림 · 오래 연락 안 한 가망고객 체험용 (2026-12-05)
+    const t = new Date(); leads[0].birthday = ds(new Date(t.getFullYear() - 41, t.getMonth() - 6, t.getDate() + 12)); leads[1].birthday = ds(new Date(t.getFullYear() - 35, t.getMonth(), t.getDate() + 3));
+    leads.push({ id: 'demo-l90', member_id: ME, name: '윤가람', phone: '01000009900', source: '지인', stage: 'talked', grade: 'C', next_at: null, appt_at: null, memo: '연말에 다시 연락 달라고 함', ref: null, calls: 2, last_at: new Date(Date.now() - 38 * 864e5).toISOString(), created_at: day(-60), updated_at: day(-38) });
+  })();
   const lead_logs = []; leads.forEach(l => { if (l.stage === 'new') return; const ks = ['call', 'talk', 'appt', 'consult', 'won'].slice(0, { called: 1, talked: 2, appt: 3, consult: 4, won: 5, lost: 2 }[l.stage]);
     ks.forEach((k, j) => lead_logs.push({ id: nid('ll'), lead_id: l.id, member_id: ME, kind: k, note: null, at: new Date(Date.now() - (5 - j) * 864e5).toISOString() })); });
 
@@ -337,6 +341,7 @@
         DB.sec_request_log.push({ request_id: f.request_id, event: 'file_' + (a.p_why || 'open'), actor_name: me.name, note: f.name, at: nowIso() });
         return R({ path: f.path, key: (DB.sec_file_keys || {})[f.id], name: f.name, mime: f.mime }); }
       case 'sec_file_del': { const f = DB.sec_request_files.find(x => x.id === a.p_id); DB.sec_request_files = DB.sec_request_files.filter(x => x.id !== a.p_id); return R(f ? f.path : null); }
+      case 'usage_board': return R([['app', 41, 380], ['tab:home', 41, 352], ['tab:work', 33, 160], ['tab:rank', 38, 210], ['tab:tools', 29, 120], ['meet:open', 18, 64], ['tool:meet', 15, 40], ['tool:bojang', 14, 51], ['tool:mzc', 12, 22], ['tool:claim', 11, 19], ['meet:end:consult', 9, 17], ['tool:counsel', 8, 15], ['tool:health', 6, 9], ['tool:info', 5, 7], ['tool:secreq', 4, 6], ['tool:ins', 3, 4]].map(([f, u, h], i) => ({ feature: f, users: u, hits: h, last_day: day(-(i % 3)) })));
       default: return R(null);
     }
   }
