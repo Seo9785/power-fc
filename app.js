@@ -244,6 +244,7 @@ const ICONS = {
   phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 10h.01"/><path d="M12 10h.01"/><path d="M16 10h.01"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h4"/>',
+  cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
   doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
 };
 const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -287,7 +288,7 @@ function tabFix(){
 }
 function renderShell(){
   if (isSec() && !['sec', 'sperf', 'work', 'office', 'more'].includes(S.tab)) S.tab = 'sec';
-  if (isTrainee() && !['tr', 'more'].includes(S.tab)) S.tab = 'tr';
+  if (isTrainee() && !['tr', 'trcal', 'more'].includes(S.tab)) S.tab = 'tr';
   const tb = $('tabbar'); tb.classList.remove('hidden'); document.body.classList.remove('ui-w');
   $('tabbarIn').innerHTML = tabs().map(([k, i, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="i">${i}</span>${l}</button>`).join('');
   $('tabbarIn').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more' && S.tab !== 'more') S.prevScreen = screenLabel(); const same = S.tab === b.dataset.tab; S.tab = b.dataset.tab; renderShell(); if (!same) scrollTo(0, 0); });
@@ -298,7 +299,7 @@ function renderShell(){
   $('meTop').onclick = () => { if (S.tab !== 'more'){ S.prevScreen = screenLabel(); S.tab = 'more'; } renderShell(); scrollTo(0, 0); };
   if (S.me.is_owner || S.me.can_sync || S.me.grade === 'BM') syncWarn();
   document.body.classList.toggle('sec-wide', isSec() || isChongmu() || S.tab === 'sec' || S.tab === 'ws');
-  if (isTrainee()) return S.tab === 'more' ? viewMore() : TR.view();   // 교육생: 오늘 할 일 · 내 정보만
+  if (isTrainee()) return S.tab === 'more' ? viewMore() : S.tab === 'trcal' ? TR.cal($('view')) : TR.view();   // 교육생: 오늘 할 일 · 내 정보만
   if (isSec()){   // 비서: 영업 탭(홈·업무·랭킹·우리 팀) 대신 비서 탭만
     if (S.tab === 'sec') return SEC.view();
     if (S.tab === 'sperf') return viewRank();   // 실적: 지점 랭킹(개인·팀·신입·3W·MVP 문구)
@@ -349,7 +350,7 @@ function menuItems(){
   const hv = (l, v, a) => [l, 'homeView', v, a], wv = (l, v, a) => [l, 'workView', v, a], rv = (l, v) => [l, 'rankView', v];
   const secT = T('sec', '비서 업무', [['업무 캘린더', 'secView', 'cal'], ['요청함', 'secView', 'req'], ['카드납', 'secView', 'card'], ['위촉', 'secView', 'appt'], ['시험·동의서', 'secView', 'exam'], ['1등 사진판', 'secView', 'photo']]);
   const workT = T('work', '계약관리', [wv('할 일 (프로세스)', 'todo'), wv('해피콜', 'hc'), wv('최근 계약', 'all'), wv('미납·실효예정', 'unpaid'), wv('실효', 'lapsed'), wv('실손 5세대', 'silson'), wv('전체 계약', 'every'), ['계약 검색', null, null, '#wkQ']]);
-  if (isTrainee()) return [T('tr', '오늘 할 일', [['오늘 할 일', null, null], ['FC 전환 신청', null, null, '#trConv']]), T('more', '내 정보', [['내 정보', null, null]])];
+  if (isTrainee()) return [T('tr', '오늘 할 일', [['오늘 할 일', null, null], ['FC 전환 신청', null, null, '#trConv']]), T('trcal', '교육 일정', [['교육 일정 달력', null, null]]), T('more', '내 정보', [['내 정보', null, null]])];
   if (isSec()) return [secT, T('sperf', '실적', [rv('개인 랭킹', 'fc'), rv('SM(팀)', 'sm'), rv('신입', 'rookie'), rv('3W', 'w3'), rv('MVP 문구', 'mvp')]), workT,
     T('office', '지점 현황', hubSecs().map(([k, l]) => [l, 'hubSec', k])), T('more', '내 정보', [['내 정보', null, null], ['설정 안내', null, null, '#setupCard']])];
   const cv = (l, v, a) => [l, { custView: 'pol', workView: v }, null, a], pv = (l, v, a) => [l, { perfView: v }, null, a], rk = (l, v) => [l, { perfView: 'rank', rankView: v }];
@@ -4582,6 +4583,7 @@ async function viewManage(){
           ${isBM && !['BM', '스태프'].includes(m.grade) ? `<div><label>팀</label><select data-k="team_id">${S.teams.map(t => `<option value="${t.id}" ${t.id === m.team_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>` : ''}
           <div><label>신입 순위 대상</label><select data-k="rookie"><option value="false">아니오</option><option value="true" ${m.rookie ? 'selected' : ''}>예</option></select></div>
           ${S.me.is_owner && m.grade === '스태프' && !m.is_secretary ? `<div><label>총무 담당</label><select data-k="staff_line"><option value="">-</option>${['생명', '손해'].map(x => `<option ${m.staff_line === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>` : ''}
+          ${S.me.is_owner && ['SM', 'BM', '스태프'].includes(m.grade) ? `<div><label>교육 일정 관리</label><select data-k="can_edu"><option value="false">없음</option><option value="true" ${m.can_edu ? 'selected' : ''}>있음</option></select></div>` : ''}
           ${S.me.is_owner ? `<div><label>동기화 권한 (총무)</label><select data-k="can_sync"><option value="false">없음</option><option value="true" ${m.can_sync ? 'selected' : ''}>있음</option></select></div>` : ''}
         </div>
         <div class="row" style="margin-top:10px"><button class="btn small danger" data-act="leave">퇴사 처리</button></div>` : ''}
@@ -4609,7 +4611,7 @@ async function viewManage(){
   });
   $('mlist').querySelectorAll('[data-k]').forEach(el => el.onchange = async () => {
     const id = el.closest('[data-id]').dataset.id, k = el.dataset.k;
-    let val = el.value; if (val === '') val = null; if (k === 'rookie' || k === 'can_sync') val = val === 'true';
+    let val = el.value; if (val === '') val = null; if (k === 'rookie' || k === 'can_sync' || k === 'can_edu') val = val === 'true';
     if (await upd(id, { [k]: val })) { const m = S.members.find(x => x.id === id); if (m) m[k] = val; if (k === 'grade' || k === 'team_id') viewManage(); }
   });
 }

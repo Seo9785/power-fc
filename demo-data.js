@@ -17,7 +17,7 @@
   const names = []; while (names.length < 48){ const n = pick(SUR) + pick(GIV); if (!names.includes(n)) names.push(n); }
 
   const me = { id: ME, name: MODE_SM ? '김체험' : '이체험', grade: MODE_SM ? 'SM' : 'FC', team_id: T1, active: true, is_owner: false, can_sync: false,
-    emp_no: '00000000', meritz_no: '412345678', phone: '01000000000', car_link: 'https://azm.kr/DEMO', appointed_at: day(-40), rookie: !MODE_SM, approved_at: day(-40), created_at: day(-40) };
+    emp_no: '00000000', can_edu: MODE_SM, meritz_no: '412345678', phone: '01000000000', car_link: 'https://azm.kr/DEMO', appointed_at: day(-40), rookie: !MODE_SM, approved_at: day(-40), created_at: day(-40) };
   const mates = [['김하늘', 'FC'], ['이바다', 'FC'], ['박구름', 'FC'], ['최별', 'ASM'], ['정나무', 'FC']].map(([n, g], i) => ({ id: 'demo-m' + i, name: n, grade: g, team_id: i < 3 ? T1 : T2, active: true, appointed_at: day(-400 - i * 90), created_at: day(-400) }));
   mates[0].appointed_at = day(-25); mates[0].rookie = true;   // SM 화면에서 신입 트랙 보이게
   if (MODE_SEC) mates.push({ id: 'demo-ops', name: '이총무', grade: '스태프', can_sync: true, team_id: null, active: true, created_at: day(-900) });
@@ -109,6 +109,17 @@
       { topic: '금리', title: '[예시] 기준금리 동결… 저축성보험 금리 흐름은', link: 'https://www.bok.or.kr', source: '체험용 예시' },
       { topic: '간병', title: '[예시] 간병비 부담 커지며 간병인보험 관심 증가', link: 'https://www.fss.or.kr', source: '체험용 예시' }].slice(0, 3 - (i % 2)), summary: null })),
     happycalls: [{ id: 'demo-h1', member_id: ME, insurer: '미래에셋생명', policy_no: policies[policies.length - 12].policy_no, contractor: policies[policies.length - 12].contractor_name, status: 'open', deadline: new Date(Date.now() + 5 * 864e5).toISOString(), c_result: '모니터링미시도', i_result: '모니터링미시도', memo: null }],
+    edu_events: (() => {   // 교육 일정 (가짜) — 이번 달 첫 월요일부터
+      const d0 = new Date(); d0.setDate(1); while (d0.getDay() !== 1) d0.setDate(d0.getDate() + 1);
+      const at = (o) => { const d = new Date(d0); d.setDate(d.getDate() + o); return ds(d); };
+      const P = { '본부': '타임스퀘어 오피스A동 13층 신의지점', '지점': '세미콜론 N타워 13층 파워지점', '연수원': 'ABL연수원 · 경기 용인시 처인구', '실습': null };
+      const L = [[0, '10시', '지점OT', '지점'], [0, '13시', '본부OT', '본부'], [0, '15시', '3대자산', '본부'], [1, '8시', '생손차이', '지점'], [1, '13시', '생손', '본부'], [1, '15시', '전산', '본부'],
+        [2, '8시', '전산/갱비', '지점'], [2, '13시', '콜센터', '본부'], [2, '15시', '바인더', '본부'], [3, '13시', '의료수가', '본부'], [3, '15시', '프로세스', '본부'], [4, '8시', '저축&소알', '지점'], [4, '13시', '디비교육', '본부'], [4, '15시', '복지몰', '본부'],
+        [5, '10시', '알릴의무', '지점'], [7, '9시', '저축5가지', '지점'], [7, '13시', '탭교육', '본부'], [7, '15시', '저축총정리', '본부'], [8, '15시', '영업총정리', '본부'], [10, '8시', '바인더', '지점'], [11, '8시', '증권분석', '지점'], [15, '8시', '영업기초', '지점'], [22, '8시', '콜센터', '지점']];
+      return L.map(([o, t, n, k], i) => ({ id: 'demo-ev' + i, day_from: at(o), day_to: at(o), at_time: t, title: n, kind: k, place: P[k] }))
+        .concat([{ id: 'demo-evA', day_from: at(16), day_to: at(18), at_time: null, title: '신입연수원', kind: '연수원', place: P['연수원'], memo: '2박 3일 · 세면도구 챙기기' }, { id: 'demo-evB', day_from: at(23), day_to: at(25), at_time: null, title: '현장실습', kind: '실습', place: null }]); })(),
+    trainee_msgs: MODE_TR ? [{ id: 'demo-tm1', member_id: ME, from_id: 'demo-sm', body: '오늘 교육 끝나고 3시에 롤플레이 해요. 첫 만남 화법 3번 읽어 오세요', created_at: nowIso(), read_at: null }] : [],
+    trainee_plan_days: [],
     member_settings: [{ member_id: ME, key: 'daily_goal', value: { ta: 20 } }, ...(() => {   // 교육생 진행 (가짜)
       const done = (n, skip) => { const o = {}; for (let d = 1; d <= n; d++) for (let i = 0; i < 3; i++) if (!(skip || []).includes(`${d}:${i}`)) o[`${d}:${i}`] = ds(new Date()); return o; };
       if (MODE_TR) return [{ member_id: ME, key: 'trainee_done', value: Object.assign(done(7, ['5:2', '7:1']), { '8:0': ds(new Date()) }) },

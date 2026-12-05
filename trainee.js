@@ -77,9 +77,11 @@ const TR = (function () {
      ['사번이 나오면 앱에서 FC 전환 신청', 5, '이 화면 맨 아래 "FC 전환 신청"에 사번을 넣으면 SM이 승인해요.']],
   ];
   const DAYS = PLAN.length;
+  const KIND = { '본부': ['본부교육', '#1f4e9c', '#e4ebf7'], '지점': ['지점교육', '#b25d0e', '#fbe8d7'], '연수원': ['신입연수원', '#b3364f', '#f7dde2'], '실습': ['현장실습', '#1e7b62', '#d9efe7'], '기타': ['기타', '#4b5563', '#eceef2'] };
   const isWk = (d) => d.getDay() !== 0 && d.getDay() !== 6;
   const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const startOf = (p) => String(p.approved_at || p.created_at || '').slice(0, 10);
+  const canEdu = () => !!(S.me && (S.me.is_owner || S.me.can_edu));
   /* 오늘이 몇 번째 교육일인지 (평일만 셈, 승인한 날이 1일째) */
   function dayNo(p, at){
     const s = startOf(p); if (!s) return 1;
@@ -87,53 +89,74 @@ const TR = (function () {
     for (; d <= end; d.setDate(d.getDate() + 1)) if (isWk(d)) n++;
     return Math.max(1, n);
   }
+  /* n번째 교육일의 날짜 */
+  function dateOf(p, n){ const d = new Date((startOf(p) || ymd(new Date())) + 'T00:00:00'); while (!isWk(d)) d.setDate(d.getDate() + 1); let k = 1; while (k < n){ d.setDate(d.getDate() + 1); if (isWk(d)) k++; } return ymd(d); }
+  const mdw = (s) => { const d = new Date(s + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`; };
   const weekOf = (n) => Math.min(4, Math.ceil(n / 5));
-  async function load(mid){
-    const { data } = await sb.from('member_settings').select('key,value').eq('member_id', mid).in('key', [DONE, EXTRA]);
-    const g = (k) => (data || []).find(x => x.key === k)?.value;
-    return { done: g(DONE) || {}, extra: (g(EXTRA) || {}).items || [] };
+  /* 팀 일정(SM이 고친 날) — 없으면 지점 기본 */
+  async function teamPlan(teamId){
+    S.trTP = S.trTP || {}; const c = S.trTP[teamId]; if (c && c.at > Date.now() - 30000) return c.v;
+    const { data } = teamId ? await sb.from('trainee_plan_days').select('day,items').eq('team_id', teamId) : { data: [] };
+    const v = {}; (data || []).forEach(r => { v[r.day] = r.items || []; }); S.trTP[teamId] = { at: Date.now(), v }; return v;
   }
-  /* n일째 할 일 = 기본 일정 + SM이 그날로 얹은 것 */
+  const dayItems = (n, plan) => plan && plan[n] ? plan[n].map(x => [x.t, x.min || null, x.how || '']) : (PLAN[n - 1] || []);
+  async function load(p){
+    const [ms, plan] = await Promise.all([sb.from('member_settings').select('key,value').eq('member_id', p.id).in('key', [DONE, EXTRA]), teamPlan(p.team_id)]);
+    const g = (k) => (ms.data || []).find(x => x.key === k)?.value;
+    return { done: g(DONE) || {}, extra: (g(EXTRA) || {}).items || [], plan };
+  }
+  /* n일째 할 일 = 팀 일정(없으면 기본) + SM이 그 사람에게 얹은 것 */
   function tasksOf(n, st){
-    const base = (PLAN[n - 1] || []).map(([t, min, how], i) => ({ k: `${n}:${i}`, t, min, how }));
-    const ex = st.extra.filter(x => Number(x.day) === n).map(x => ({ k: `${n}:x${x.id}`, t: x.t, min: x.min || null, how: x.how || '', by: x.by_name || 'SM' }));
+    const base = dayItems(n, st.plan).map(([t, min, how], i) => ({ k: `${n}:${i}`, t, min, how }));
+    const ex = st.extra.filter(x => Number(x.day) === n).map(x => ({ k: `${n}:x${x.id}`, xid: x.id, t: x.t, min: x.min || null, how: x.how || '', by: x.by_name || 'SM' }));
     return base.concat(ex).map(x => ({ ...x, done: !!st.done[x.k] }));
   }
   function stats(p, st){
-    const n = Math.min(dayNo(p), DAYS); let due = 0, done = 0;
+    const N = dayNo(p), n = Math.min(N, DAYS); let due = 0, done = 0;
     for (let i = 1; i <= n; i++) tasksOf(i, st).forEach(x => { due++; if (x.done) done++; });
-    const today = tasksOf(dayNo(p), st);
-    const missed = []; for (let i = 1; i < Math.min(dayNo(p), DAYS + 1); i++) tasksOf(i, st).filter(x => !x.done).forEach(x => missed.push({ ...x, day: i }));
-    return { n: dayNo(p), due, done, today, missed };
+    const missed = []; for (let i = 1; i < Math.min(N, DAYS + 1); i++) tasksOf(i, st).filter(x => !x.done).forEach(x => missed.push({ ...x, day: i }));
+    return { n: N, due, done, today: tasksOf(N, st), missed };
   }
   const taskRow = (x, opt = {}) => `<div class="tr-task${x.done ? ' done' : ''}">
-      <button class="tr-chk" data-trk="${esc(x.k)}" aria-pressed="${x.done}" ${opt.ro ? 'disabled' : ''}>${x.done ? ic('check', 16) : ''}</button>
+      <button class="tr-chk" data-trk="${esc(x.k)}" aria-pressed="${x.done}" aria-label="완료" ${opt.ro ? 'disabled' : ''}>${x.done ? ic('check', 16) : ''}</button>
       <div class="tr-body"><div class="tr-t">${opt.day ? `<span class="sub">${opt.day}일째 · </span>` : ''}${esc(x.t)}${x.by ? ` <span class="tag t-warn">${esc(x.by)} SM</span>` : ''}</div>
-        <div class="tr-m">${x.min ? `${x.min}분` : ''}${x.min && x.how ? ' · ' : ''}${esc(x.how || '')}</div></div></div>`;
+        <div class="tr-m">${x.min ? `${x.min}분` : ''}${x.min && x.how ? ' · ' : ''}${esc(x.how || '')}</div></div>
+      ${opt.del && x.xid ? `<button class="btn small ghost" data-trdel="${esc(x.xid)}">빼기</button>` : ''}</div>`;
+  async function eventsIn(from, to){
+    const { data } = await sb.from('edu_events').select('*').lte('day_from', to).gte('day_to', from).order('day_from');
+    return (data || []).sort((a, b) => (a.day_from + (a.at_time || '')).localeCompare(b.day_from + (b.at_time || ''), 'ko', { numeric: true }));
+  }
+  const evChip = (e, long) => { const k = KIND[e.kind] || KIND['기타']; return `<div class="tr-ev" style="--c:${k[1]};--b:${k[2]}"><b>${esc(e.at_time || '')}</b> ${esc(e.title)}${long ? `<span class="tr-evk">${k[0]}${e.place ? ' · ' + esc(e.place) : ''}${e.day_to !== e.day_from ? ` · ${mdw(e.day_from)}~${mdw(e.day_to)}` : ''}</span>${e.memo ? `<span class="tr-evk">${esc(e.memo)}</span>` : ''}` : ''}</div>`; };
 
   /* ---------- 교육생 본인: 오늘 할 일 ---------- */
   async function view(){
     const v = $('view'); v.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
-    const st = await load(S.me.id), s = stats(S.me, st), over = s.n > DAYS;
+    const td = ymd(new Date());
+    const [st, evs, msgs] = await Promise.all([load(S.me), eventsIn(td, td), sb.from('trainee_msgs').select('*').eq('member_id', S.me.id).order('created_at', { ascending: false }).limit(5).then(r => r.data || [])]);
+    const s = stats(S.me, st), over = s.n > DAYS;
     const pct = Math.round(s.done / Math.max(1, s.due) * 100);
     const left = s.today.filter(x => !x.done).length, nextN = s.n + 1;
-    const wkend = !isWk(new Date());
+    const wkend = !isWk(new Date()), unread = msgs.filter(m => !m.read_at);
     v.innerHTML = `
+      ${unread.length ? `<div class="card" style="border-left:4px solid var(--accent)"><div class="card-h"><h2>SM 알림</h2><span class="sub">${unread.length}개</span></div>
+        ${unread.map(m => `<div class="tr-msg"><div>${esc(m.body)}</div><div class="sub">${new Date(m.created_at).getMonth() + 1}/${new Date(m.created_at).getDate()} ${String(new Date(m.created_at).getHours()).padStart(2, '0')}:${String(new Date(m.created_at).getMinutes()).padStart(2, '0')}</div></div>`).join('')}
+        <button class="btn small ghost" id="trRead" style="margin-top:8px">확인했어요</button></div>` : ''}
       <div class="card tr-head"><div class="row-b"><div><div class="sub">교육생 트랙</div><h2 style="margin:2px 0 0">${over ? '4주 일정을 다 마쳤어요' : `${weekOf(s.n)}주차 · ${s.n}일째`}</h2></div>
         <div style="text-align:right"><b style="font-size:20px">${pct}%</b><div class="sub">${s.done}/${s.due} 완료</div></div></div>
         <div class="bar" style="margin-top:10px"><i style="width:${pct}%"></i></div>
         <div class="sub" style="margin-top:8px">${over ? '위촉되어 사번이 나오면 아래에서 FC 전환을 신청하세요.' : `이번 주: ${W[weekOf(s.n) - 1]}`}</div></div>
+      ${evs.length ? `<div class="card"><div class="card-h"><h2>오늘 교육</h2><button class="btn small ghost" id="trToCal">교육 일정 보기</button></div>${evs.map(e => evChip(e, true)).join('')}
+        <div class="sub" style="margin-top:6px">교육이 끝나고 혼자 남는 시간에 아래 할 일을 하세요.</div></div>` : ''}
       ${over ? '' : `<div class="card"><div class="card-h"><h2>${wkend ? '이번 주 마지막 할 일' : '오늘 할 일'}</h2><span class="sub">${left ? `${left}개 남음` : '모두 끝!'}</span></div>
         ${wkend ? '<div class="sub" style="margin-bottom:6px">주말이에요. 못 한 게 있으면 마저 해도 좋아요.</div>' : ''}
         <div id="trToday">${s.today.map(x => taskRow(x)).join('')}</div>
-        ${!left && nextN <= DAYS ? `<div class="tr-next"><div class="sub" style="margin-bottom:4px">다음 할 일 미리 보기 (${nextN}일째)</div>${tasksOf(nextN, st).map(x => `<div class="tr-m">· ${esc(x.t)}${x.min ? ` (${x.min}분)` : ''}</div>`).join('')}</div>` : ''}</div>`}
+        ${!left && nextN <= DAYS ? `<div class="tr-next"><div class="sub" style="margin-bottom:4px">다음 할 일 미리 보기 (${nextN}일째 · ${mdw(dateOf(S.me, nextN))})</div>${tasksOf(nextN, st).map(x => `<div class="tr-m">· ${esc(x.t)}${x.min ? ` (${x.min}분)` : ''}</div>`).join('')}</div>` : ''}</div>`}
       ${s.missed.length ? `<details class="card fold"><summary class="card-h"><h2>지난 할 일 중 못 한 것</h2><span class="sub">${s.missed.length}개</span></summary>
         <div id="trMissed">${s.missed.map(x => taskRow(x, { day: x.day })).join('')}</div></details>` : ''}
-      <details class="card fold"><summary class="card-h"><h2>4주 일정 전체</h2><span class="sub">평일 ${DAYS}일</span></summary>
-        ${W.map((w, wi) => `<div class="tr-wk"><b>${wi + 1}주차 · ${w}</b>${PLAN.slice(wi * 5, wi * 5 + 5).map((d, di) => { const n = wi * 5 + di + 1, L = tasksOf(n, st), dn = L.filter(x => x.done).length;
-          return `<div class="row-b tr-plan${n === s.n ? ' now' : ''}"><span>${n}일째 · ${esc(L[0].t)}${L.length > 1 ? ` 외 ${L.length - 1}개` : ''}</span><span class="sub">${n > s.n ? '' : `${dn}/${L.length}`}</span></div>`; }).join('')}</div>`).join('')}
-      </details>
+      <details class="card fold"><summary class="card-h"><h2>4주 일정 전체</h2><span class="sub">평일 ${DAYS}일</span></summary>${planList(S.me, st, s.n)}</details>
       <div id="trConv"></div>`;
+    if ($('trRead')) $('trRead').onclick = async () => { await sb.from('trainee_msgs').update({ read_at: new Date().toISOString() }).eq('member_id', S.me.id).is('read_at', null); view(); };
+    if ($('trToCal')) $('trToCal').onclick = () => { S.tab = 'trcal'; renderShell(); scrollTo(0, 0); };
     v.querySelectorAll('[data-trk]').forEach(b => b.onclick = async () => {
       const k = b.dataset.trk, d = Object.assign({}, st.done); if (d[k]) delete d[k]; else d[k] = iso(new Date());
       b.disabled = true; const { error } = await sb.from('member_settings').upsert({ member_id: S.me.id, key: DONE, value: d });
@@ -142,7 +165,61 @@ const TR = (function () {
     });
     convCard($('trConv'));
   }
+  const planList = (p, st, cur) => W.map((w, wi) => `<div class="tr-wk"><b>${wi + 1}주차 · ${w}</b>${Array.from({ length: 5 }, (_, di) => { const n = wi * 5 + di + 1, L = tasksOf(n, st), dn = L.filter(x => x.done).length;
+      return L.length ? `<div class="row-b tr-plan${n === cur ? ' now' : ''}"><span>${n}일째 <span class="sub">${mdw(dateOf(p, n))}</span> · ${esc(L[0].t)}${L.length > 1 ? ` 외 ${L.length - 1}개` : ''}</span><span class="sub">${n > cur ? '' : `${dn}/${L.length}`}</span></div>` : ''; }).join('')}</div>`).join('');
 
+  /* ---------- 교육 일정 달력 (모두 봄, 서정원·지정된 사람만 고침) ---------- */
+  async function cal(el){
+    el = el || $('view'); if (!el) return;
+    const now = new Date(); S.trCalM = S.trCalM || ymd(now).slice(0, 7); S.trCalSel = S.trCalSel || ymd(now);
+    const [y, m] = S.trCalM.split('-').map(Number), first = new Date(y, m - 1, 1), last = new Date(y, m, 0);
+    const gs = new Date(first); gs.setDate(1 - first.getDay()); const ge = new Date(last); ge.setDate(last.getDate() + (6 - last.getDay()));
+    el.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
+    const evs = await eventsIn(ymd(gs), ymd(ge)), edit = canEdu(), td = ymd(now);
+    const on = (d) => evs.filter(e => e.day_from <= d && e.day_to >= d);
+    const cells = []; for (const d = new Date(gs); d <= ge; d.setDate(d.getDate() + 1)) cells.push(ymd(d));
+    const places = []; evs.forEach(e => { if (e.place && !places.some(x => x[0] === e.kind && x[1] === e.place)) places.push([e.kind, e.place]); });
+    const sel = on(S.trCalSel);
+    el.innerHTML = `<div class="card tr-cal"><div class="row-b"><button class="btn small ghost" data-cm="-1" aria-label="지난달">이전</button><h2 style="margin:0">${y}년 ${m}월 교육 일정</h2><button class="btn small ghost" data-cm="1" aria-label="다음달">다음</button></div>
+        <div class="tr-leg">${Object.entries(KIND).filter(([k]) => k !== '기타').map(([, v]) => `<span><i style="background:${v[1]}"></i>${v[0]}</span>`).join('')}</div>
+        <div class="tr-grid">${'일월화수목금토'.split('').map((w, i) => `<div class="tr-dow${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('')}
+          ${cells.map(d => { const L = on(d), dt = new Date(d + 'T00:00:00'), out = dt.getMonth() !== m - 1, wd = dt.getDay();
+            return `<button class="tr-day${out ? ' out' : ''}${d === td ? ' today' : ''}${d === S.trCalSel ? ' sel' : ''}" data-cd="${d}"><span class="tr-dn${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}">${dt.getDate()}</span>
+              ${L.slice(0, 3).map(e => { const k = KIND[e.kind] || KIND['기타']; return `<span class="tr-bar" style="--c:${k[1]};--b:${k[2]}">${e.day_to !== e.day_from || !e.at_time ? '' : `<em>${esc(e.at_time)} </em>`}${esc(e.title)}</span>`; }).join('')}${L.length > 3 ? `<span class="tr-plus">+${L.length - 3}</span>` : ''}</button>`; }).join('')}</div>
+        ${places.length ? `<div class="tr-places"><b>장소 안내</b>${places.map(([k, pl]) => `<div><span class="tag" style="background:${(KIND[k] || KIND['기타'])[1]};color:#fff">${(KIND[k] || KIND['기타'])[0]}</span> ${esc(pl)}</div>`).join('')}</div>` : ''}</div>
+      <div class="card"><div class="card-h"><h2>${mdw(S.trCalSel)}</h2>${edit ? '<button class="btn small" id="evAdd">일정 넣기</button>' : ''}</div>
+        ${sel.length ? sel.map(e => `<div class="row-b" style="gap:8px;align-items:flex-start">${evChip(e, true)}${edit ? `<button class="btn small ghost" data-ev="${e.id}">고치기</button>` : ''}</div>`).join('') : '<div class="empty">이날은 교육이 없어요.</div>'}
+        ${edit ? '' : '<div class="sub" style="margin-top:8px">교육 일정은 서정원 부지점장과 담당 SM이 관리해요.</div>'}</div>`;
+    el.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => { const d = new Date(y, m - 1 + Number(b.dataset.cm), 1); S.trCalM = ymd(d).slice(0, 7); S.trCalSel = ymd(d); cal(el); });
+    el.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => { S.trCalSel = b.dataset.cd; cal(el); });
+    if ($('evAdd')) $('evAdd').onclick = () => evSheet(null, evs, () => cal(el));
+    el.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => evSheet(evs.find(e => e.id === b.dataset.ev), evs, () => cal(el)));
+  }
+  function evSheet(e, evs, after){
+    document.getElementById('ldSheet')?.remove();
+    const d0 = e ? e.day_from : S.trCalSel, lastPlace = (k) => (evs.find(x => x.kind === k && x.place) || {}).place || '';
+    const d = document.createElement('div'); d.id = 'ldSheet'; d.className = 'nt-wrap';
+    d.innerHTML = `<div class="nt-card" role="dialog" aria-modal="true"><div class="row-b"><h2 style="margin:0">${e ? '교육 일정 고치기' : '교육 일정 넣기'}</h2><button class="icon-btn" id="ldX" aria-label="닫기">${ic('x')}</button></div>
+      <div class="grid2"><div><label>시작일</label><input type="date" id="evF" value="${d0}" /></div><div><label>끝나는 날</label><input type="date" id="evT" value="${e ? e.day_to : d0}" /></div></div>
+      <div class="grid2"><div><label>시간</label><input id="evH" value="${esc(e?.at_time || '')}" placeholder="예: 8시, 13:30" /></div>
+        <div><label>종류</label><select id="evK">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${(e?.kind || '지점') === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div></div>
+      <label>교육 이름 *</label><input id="evN" maxlength="60" value="${esc(e?.title || '')}" placeholder="예: 생손차이, 신입연수원" />
+      <label>장소</label><input id="evP" maxlength="100" value="${esc(e ? e.place || '' : lastPlace('지점'))}" placeholder="예: 세미콜론 N타워 13층 파워지점" />
+      <label>메모 <span class="sub">— 준비물 등</span></label><input id="evM" maxlength="300" value="${esc(e?.memo || '')}" />
+      <button class="btn block" id="evSave" style="margin-top:12px">저장</button>${e ? '<button class="btn ghost block" id="evDel" style="margin-top:8px">지우기</button>' : ''}</div>`;
+    document.body.appendChild(d);
+    const close = () => d.remove(); $('ldX').onclick = close; d.onclick = (x) => { if (x.target === d) close(); };
+    $('evK').onchange = () => { if (!e && !$('evP').dataset.touched) $('evP').value = lastPlace($('evK').value); };
+    $('evP').oninput = () => { $('evP').dataset.touched = '1'; };
+    $('evSave').onclick = async () => {
+      const row = { day_from: $('evF').value, day_to: $('evT').value || $('evF').value, at_time: $('evH').value.trim() || null, kind: $('evK').value, title: $('evN').value.trim(), place: $('evP').value.trim() || null, memo: $('evM').value.trim() || null };
+      if (!row.title || !row.day_from) return toast('날짜와 교육 이름을 넣어 주세요');
+      if (row.day_to < row.day_from) return toast('끝나는 날이 시작일보다 빨라요');
+      const { error } = e ? await sb.from('edu_events').update(row).eq('id', e.id) : await sb.from('edu_events').insert(row);
+      if (error) return toast('저장 실패: ' + error.message); toast('저장했어요'); close(); after();
+    };
+    if ($('evDel')) $('evDel').onclick = async () => { if (!confirm('이 일정을 지울까요?')) return; const { error } = await sb.from('edu_events').delete().eq('id', e.id); if (error) return toast(error.message); toast('지웠어요'); close(); after(); };
+  }
   /* ---------- FC 전환 신청 (본인) ---------- */
   function convCard(el){
     if (!el) return; const me = S.me, team = S.teams.find(t => t.id === me.team_id)?.name || '';
@@ -176,53 +253,121 @@ const TR = (function () {
     };
   }
 
-  /* ---------- SM: 우리 팀 교육생 ---------- */
+
+  /* ---------- SM: 우리 팀 교육생 (현황 · 교육 일정 · 4주 일정 고치기) ---------- */
   async function hub(){
-    const h = $('hub'); if (!h) return; h.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
+    const h = $('hub'); if (!h) return;
+    const views = [['list', '현황'], ['cal', '교육 일정'], ['plan', '4주 일정']];
+    S.trHub = S.trHub || 'list';
+    h.innerHTML = `<div class="card" style="padding:10px 12px"><div class="seg seg-pill" style="margin:0">${views.map(([k, l]) => `<button data-th="${k}" class="${S.trHub === k ? 'on' : ''}">${l}</button>`).join('')}</div></div><div id="trHubIn"></div>`;
+    h.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { S.trHub = b.dataset.th; hub(); });
+    const box = $('trHubIn');
+    if (S.trHub === 'cal') return cal(box);
+    if (S.trHub === 'plan') return planEdit(box);
+    return hubList(box);
+  }
+  async function hubList(box){
+    box.innerHTML = '<div class="card"><div class="empty loading">불러오는 중…</div></div>';
     const all = S.me.is_owner || S.me.grade === 'BM';
     let q = sb.from('profiles').select('*').eq('active', true).eq('grade', '교육생').order('name'); if (!all) q = q.eq('team_id', S.me.team_id);
-    const { data: ppl, error } = await q; if (error) return (h.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
+    const { data: ppl, error } = await q; if (error) return (box.innerHTML = `<div class="card err">${esc(error.message)}</div>`);
     let pq = sb.from('profiles').select('id').eq('active', false).is('left_at', null).is('approved_at', null).eq('requested_grade', '교육생'); if (!all) pq = pq.eq('team_id', S.me.team_id);
     const { data: pend } = await pq;
-    const L = await Promise.all((ppl || []).map(async p => { const st = await load(p.id); return { p, st, s: stats(p, st) }; }));
+    const L = await Promise.all((ppl || []).map(async p => { const st = await load(p); return { p, st, s: stats(p, st) }; }));
     const teamName = (id) => S.teams.find(t => t.id === id)?.name || '-';
-    h.innerHTML = `<div class="card"><div class="card-h"><h2>교육생</h2><span class="sub">${L.length}명</span></div>
-        <div class="muted" style="font-size:13px">교육생은 앱에서 '오늘 할 일'만 봐요. 지점 기본 4주 일정에 SM이 할 일을 더 얹을 수 있어요.</div>
+    box.innerHTML = `<div class="card"><div class="card-h"><h2>교육생</h2><span class="sub">${L.length}명</span></div>
+        <div class="muted" style="font-size:13px">교육생은 앱에서 '오늘 할 일'과 '교육 일정'만 봐요. 사람마다 할 일을 더하거나, 폰으로 알림을 보낼 수 있어요. 팀 전체 일정은 '4주 일정 고치기'에서 바꿔요.</div>
         ${(pend || []).length ? `<button class="btn small" id="trPend" style="margin-top:10px">교육생 가입 승인 대기 ${pend.length}명 보기</button>` : ''}</div>
-      ${L.length ? L.map(({ p, st, s }) => { const tdn = s.today.filter(x => x.done).length, pct = Math.round(s.done / Math.max(1, s.due) * 100);
+      ${L.length ? L.map(({ p, st, s }) => { const tdn = s.today.filter(x => x.done).length, pct = Math.round(s.done / Math.max(1, s.due) * 100), over = s.n > DAYS;
+        const dayOpts = Array.from({ length: Math.max(0, DAYS - Math.min(s.n, DAYS) + 1) }, (_, i) => Math.min(s.n, DAYS) + i).map((n, i) => `<option value="${n}">${i === 0 ? '오늘' : i === 1 ? '다음 교육일' : n + '일째'} · ${mdw(dateOf(p, n))}</option>`).join('');
         return `<div class="card" data-trp="${p.id}"><div class="row-b"><div><b>${esc(p.name)}</b> <span class="tag t-sub">교육생</span>${all ? ` <span class="sub">${esc(teamName(p.team_id))}</span>` : ''}</div>
-            <span class="sub">${s.n > DAYS ? '4주 끝' : `${weekOf(s.n)}주차 ${s.n}일째`}</span></div>
-          <div class="kpi" style="margin-top:8px"><div><b>${s.n > DAYS ? '-' : `${tdn}/${s.today.length}`}</b><span>오늘</span></div><div><b>${pct}%</b><span>지금까지</span></div><div><b>${s.missed.length}</b><span>밀린 할 일</span></div></div>
+            <span class="sub">${over ? '4주 끝' : `${weekOf(s.n)}주차 ${s.n}일째`}</span></div>
+          <div class="kpi" style="margin-top:8px"><div><b>${over ? '-' : `${tdn}/${s.today.length}`}</b><span>오늘</span></div><div><b>${pct}%</b><span>지금까지</span></div><div><b>${s.missed.length}</b><span>밀린 할 일</span></div></div>
           ${p.convert_emp_no ? `<div class="tr-conv"><div><b>FC 전환 신청</b> · 사번 ${esc(p.convert_emp_no)}${p.convert_meritz_no ? ` · 메리츠 ${esc(p.convert_meritz_no)}` : ''}</div>
             <div class="sub">승인하면 직급 FC, 위촉일 오늘, 신입 트랙 시작. 로그인 아이디가 사번으로 바뀌어요(비밀번호 그대로).</div>
             <div class="row" style="margin-top:8px"><button class="btn small" data-trc="ok">전환 승인</button><button class="btn small ghost" data-trc="no">반려</button></div></div>` : ''}
-          <details style="margin-top:8px"><summary class="sub">오늘 할 일 보기 · 할 일 더하기</summary>
-            ${s.n > DAYS ? '' : s.today.map(x => taskRow(x, { ro: true })).join('')}
-            <div class="grid2" style="margin-top:8px"><div><label>할 일</label><input data-tra="t" placeholder="예: 암보험 약관 3장 읽기" /></div>
-              <div><label>언제</label><select data-tra="day">${[s.n, s.n + 1].filter(n => n <= DAYS).map((n, i) => `<option value="${n}">${i ? '다음 교육일' : '오늘'} (${n}일째)</option>`).join('') || `<option value="${s.n}">오늘</option>`}</select></div></div>
-            <button class="btn small" data-tra="go" style="margin-top:8px">할 일 더하기</button></details></div>`; }).join('')
+          <div class="row" style="margin-top:10px;gap:8px"><button class="btn small" data-trmsg="1">알림 보내기</button><button class="btn small ghost" data-tropen="1">할 일 보기 · 정하기</button></div>
+          <div class="tr-msgbox" hidden><label>교육생 폰으로 보낼 말</label><textarea data-trm="body" rows="2" maxlength="300" placeholder="예: 오늘 3시에 롤플레이 해요. 화법 3번 읽어 오세요"></textarea>
+            <button class="btn small" data-trm="go" style="margin-top:6px">보내기</button></div>
+          <div class="tr-more" hidden>
+            ${over ? '' : `<div class="sub" style="margin-top:10px">오늘 (${mdw(dateOf(p, s.n))})</div>${s.today.map(x => taskRow(x, { ro: true, del: true })).join('')}`}
+            ${st.extra.filter(x => Number(x.day) > s.n).length ? `<div class="sub" style="margin-top:10px">앞으로 얹어 둔 할 일</div>${st.extra.filter(x => Number(x.day) > s.n).map(x => taskRow({ k: '', xid: x.id, t: x.t, min: x.min, how: x.how, by: x.by_name }, { ro: true, del: true, day: x.day })).join('')}` : ''}
+            ${dayOpts ? `<div class="grid2" style="margin-top:10px"><div><label>할 일</label><input data-tra="t" maxlength="80" placeholder="예: 암보험 약관 3장 읽기" /></div>
+              <div><label>언제</label><select data-tra="day">${dayOpts}</select></div></div>
+              <div class="grid2"><div><label>몇 분</label><input data-tra="min" inputmode="numeric" placeholder="30" /></div><div><label>어떻게 <span class="sub">— 선택</span></label><input data-tra="how" maxlength="120" /></div></div>
+              <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" data-tra="push" checked style="width:auto" /> 교육생 폰으로 알림도 보내기</label>
+              <button class="btn small" data-tra="go" style="margin-top:8px">할 일 더하기</button>` : ''}</div></div>`; }).join('')
         : '<div class="card"><div class="empty">지금 교육 중인 교육생이 없어요.<br><span class="sub">교육생이 휴대폰 번호로 가입하면 팀원 › 승인 대기에 떠요.</span></div></div>'}`;
+    const card = (b) => b.closest('[data-trp]'), rec = (b) => L.find(x => x.p.id === card(b).dataset.trp);
     if ($('trPend')) $('trPend').onclick = () => { S.hubSec = 'people'; S.manageFilter = 'pending'; viewHub(); };
-    h.querySelectorAll('[data-trc]').forEach(b => b.onclick = async () => {
-      const id = b.closest('[data-trp]').dataset.trp, p = L.find(x => x.p.id === id).p, ok = b.dataset.trc === 'ok';
-      if (!confirm(ok ? `${p.name}님을 사번 ${p.convert_emp_no}(으)로 FC 전환할까요?` : `${p.name}님 FC 전환 신청을 반려할까요? 본인이 사번을 다시 넣을 수 있어요.`)) return;
-      const { error } = await sb.rpc('trainee_convert', { p_member: id, p_ok: ok });
-      if (error) return toast('실패: ' + error.message);
-      if (window.PF_DEMO){ const x = (await sb.from('profiles').select('*').eq('id', id).maybeSingle()).data; if (x) Object.assign(x, ok ? { grade: 'FC', emp_no: x.convert_emp_no, appointed_at: iso(new Date()), rookie: true } : {}, { convert_emp_no: null, convert_meritz_no: null }); }
-      toast(ok ? `${p.name}님을 FC로 바꿨어요. 신입 트랙이 시작돼요` : '반려했어요'); S.people = null; hub();
+    const sendMsg = async (id, body) => { const { error } = await sb.from('trainee_msgs').insert({ member_id: id, from_id: S.me.id, body }); return error; };
+    box.querySelectorAll('[data-trmsg]').forEach(b => b.onclick = () => { const x = card(b).querySelector('.tr-msgbox'); x.hidden = !x.hidden; if (!x.hidden) x.querySelector('textarea').focus(); });
+    box.querySelectorAll('[data-tropen]').forEach(b => b.onclick = () => { const x = card(b).querySelector('.tr-more'); x.hidden = !x.hidden; });
+    box.querySelectorAll('[data-trm="go"]').forEach(b => b.onclick = async () => {
+      const t = card(b).querySelector('[data-trm="body"]').value.trim(); if (!t) return toast('보낼 말을 적어 주세요');
+      b.disabled = true; const err = await sendMsg(rec(b).p.id, t); b.disabled = false;
+      if (err) return toast('보내기 실패: ' + err.message); toast(`${rec(b).p.name}님 폰으로 보냈어요`); card(b).querySelector('.tr-msgbox').hidden = true; card(b).querySelector('textarea').value = '';
     });
-    h.querySelectorAll('[data-tra="go"]').forEach(b => b.onclick = async () => {
-      const c = b.closest('[data-trp]'), id = c.dataset.trp, t = c.querySelector('[data-tra="t"]').value.trim(), day = Number(c.querySelector('[data-tra="day"]').value);
+    box.querySelectorAll('[data-trc]').forEach(b => b.onclick = async () => {
+      const p = rec(b).p, ok = b.dataset.trc === 'ok';
+      if (!confirm(ok ? `${p.name}님을 사번 ${p.convert_emp_no}(으)로 FC 전환할까요?` : `${p.name}님 FC 전환 신청을 반려할까요? 본인이 사번을 다시 넣을 수 있어요.`)) return;
+      const { error } = await sb.rpc('trainee_convert', { p_member: p.id, p_ok: ok });
+      if (error) return toast('실패: ' + error.message);
+      if (window.PF_DEMO){ const x = (await sb.from('profiles').select('*').eq('id', p.id).maybeSingle()).data; if (x) Object.assign(x, ok ? { grade: 'FC', emp_no: x.convert_emp_no, appointed_at: iso(new Date()), rookie: true } : {}, { convert_emp_no: null, convert_meritz_no: null }); }
+      toast(ok ? `${p.name}님을 FC로 바꿨어요. 신입 트랙이 시작돼요` : '반려했어요'); S.people = null; hubList(box);
+    });
+    const saveExtra = async (r, items) => sb.from('member_settings').upsert({ member_id: r.p.id, key: EXTRA, value: { items } });
+    box.querySelectorAll('[data-trdel]').forEach(b => b.onclick = async () => {
+      const r = rec(b); if (!confirm('이 할 일을 뺄까요?')) return;
+      const { error } = await saveExtra(r, r.st.extra.filter(x => x.id !== b.dataset.trdel)); if (error) return toast(error.message); toast('뺐어요'); hubList(box);
+    });
+    box.querySelectorAll('[data-tra="go"]').forEach(b => b.onclick = async () => {
+      const c = card(b), r = rec(b), g = (k) => c.querySelector(`[data-tra="${k}"]`);
+      const t = g('t').value.trim(), day = Number(g('day').value), min = Number(g('min').value) || null, how = g('how').value.trim();
       if (!t) return toast('할 일을 적어 주세요');
-      const cur = L.find(x => x.p.id === id).st.extra.slice(); cur.push({ id: Date.now().toString(36), day, t, by_name: S.me.name, at: iso(new Date()) });
-      const { error } = await sb.from('member_settings').upsert({ member_id: id, key: EXTRA, value: { items: cur } });
+      const { error } = await saveExtra(r, r.st.extra.concat([{ id: Date.now().toString(36), day, t, min, how, by_name: S.me.name, at: iso(new Date()) }]));
       if (error) return toast('저장 실패: ' + error.message);
-      toast('더했어요. 교육생 오늘 할 일에 떠요'); hub();
+      if (g('push').checked){ const when = day === r.s.n ? '오늘' : mdw(dateOf(r.p, day)); const e2 = await sendMsg(r.p.id, `${when} 할 일이 추가됐어요: ${t}`); if (e2) toast('알림 실패: ' + e2.message); }
+      toast('더했어요'); hubList(box);
     });
   }
 
-  /* 내 정보(교육생): 이름·휴대폰·비밀번호·알림만 */
-  const tabs = () => [['tr', ic('check', 22), '오늘 할 일']];
-  return { view, hub, tabs, convCard, PLAN, DAYS, dayNo };
+  /* ---------- SM: 팀 4주 일정 고치기 (지점 기본 일정에서 날짜별로) ---------- */
+  async function planEdit(box){
+    const all = S.me.is_owner || S.me.grade === 'BM';
+    S.trPlanTeam = S.trPlanTeam || S.me.team_id || S.teams[0]?.id; if (!all) S.trPlanTeam = S.me.team_id;
+    S.trTP = {}; const plan = await teamPlan(S.trPlanTeam);
+    S.trPlanDay = S.trPlanDay || 1; const n = S.trPlanDay;
+    const items = dayItems(n, plan).map(([t, min, how]) => ({ t, min, how }));
+    box.innerHTML = `<div class="card"><div class="card-h"><h2>4주 일정 고치기</h2>${all ? `<select id="tpTeam" style="max-width:140px">${S.teams.map(t => `<option value="${t.id}" ${t.id === S.trPlanTeam ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}</div>
+        <div class="muted" style="font-size:13px">여기서 바꾼 날은 ${all ? '이 팀' : '우리 팀'} 교육생 모두에게 적용돼요. 바꾸지 않은 날은 지점 기본 일정이 나가요.</div>
+        <div class="tr-days">${Array.from({ length: DAYS }, (_, i) => i + 1).map(d => `<button data-tpd="${d}" class="${d === n ? 'on' : ''}${plan[d] ? ' mod' : ''}">${d}</button>`).join('')}</div>
+        <div class="sub">${weekOf(n)}주차 · ${W[weekOf(n) - 1]} · ${plan[n] ? '<b style="color:var(--warn)">팀에서 고친 날</b>' : '지점 기본'}</div></div>
+      <div class="card"><div class="card-h"><h2>${n}일째 할 일</h2><span class="sub">${items.length}개</span></div>
+        <div id="tpRows">${items.map((x, i) => tpRow(x, i)).join('')}</div>
+        <button class="btn small ghost" id="tpAdd" style="margin-top:8px">할 일 추가</button>
+        <button class="btn block" id="tpSave" style="margin-top:12px">${n}일째 저장</button>
+        ${plan[n] ? '<button class="btn ghost block" id="tpReset" style="margin-top:8px">지점 기본으로 되돌리기</button>' : ''}</div>`;
+    if ($('tpTeam')) $('tpTeam').onchange = (e) => { S.trPlanTeam = e.target.value; planEdit(box); };
+    box.querySelectorAll('[data-tpd]').forEach(b => b.onclick = () => { S.trPlanDay = Number(b.dataset.tpd); planEdit(box); });
+    const bindDel = () => box.querySelectorAll('[data-tpx]').forEach(b => b.onclick = () => b.closest('.tp-row').remove());
+    bindDel();
+    $('tpAdd').onclick = () => { $('tpRows').insertAdjacentHTML('beforeend', tpRow({ t: '', min: '', how: '' }, $('tpRows').children.length)); bindDel(); };
+    $('tpSave').onclick = async () => {
+      const rows = [...box.querySelectorAll('.tp-row')].map(r => ({ t: r.querySelector('[data-tp="t"]').value.trim(), min: Number(r.querySelector('[data-tp="min"]').value) || null, how: r.querySelector('[data-tp="how"]').value.trim() })).filter(x => x.t);
+      if (!rows.length) return toast('할 일을 하나 이상 넣어 주세요');
+      const { error } = await sb.from('trainee_plan_days').upsert({ team_id: S.trPlanTeam, day: n, items: rows, updated_by: S.me.id, updated_at: new Date().toISOString() });
+      if (error) return toast('저장 실패: ' + error.message); toast(`${n}일째 일정을 저장했어요`); planEdit(box);
+    };
+    if ($('tpReset')) $('tpReset').onclick = async () => { if (!confirm(`${n}일째를 지점 기본 일정으로 되돌릴까요?`)) return;
+      const { error } = await sb.from('trainee_plan_days').delete().eq('team_id', S.trPlanTeam).eq('day', n); if (error) return toast(error.message); toast('되돌렸어요'); planEdit(box); };
+  }
+  const tpRow = (x, i) => `<div class="tp-row"><div class="row-b"><b class="sub">${i + 1}</b><button class="btn small ghost" data-tpx="1">빼기</button></div>
+    <input data-tp="t" maxlength="80" value="${esc(x.t || '')}" placeholder="할 일" />
+    <div class="grid2" style="margin-top:6px"><input data-tp="min" inputmode="numeric" value="${x.min || ''}" placeholder="몇 분" /><input data-tp="how" maxlength="120" value="${esc(x.how || '')}" placeholder="어떻게 (선택)" /></div></div>`;
+
+  /* 교육생 탭: 오늘 할 일 · 교육 일정 (내 정보는 위쪽 버튼) */
+  const tabs = () => [['tr', ic('check', 22), '오늘 할 일'], ['trcal', ic('cal', 22), '교육 일정']];
+  return { view, cal, hub, tabs, convCard, PLAN, DAYS, dayNo, canEdu };
 })();
 const isTrainee = () => !!(S.me && S.me.active && S.me.grade === '교육생');

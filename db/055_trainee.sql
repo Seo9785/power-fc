@@ -149,3 +149,103 @@ begin
 end $$;
 revoke execute on function public.trainee_convert(uuid, boolean) from public, anon;
 grant execute on function public.trainee_convert(uuid, boolean) to authenticated;
+
+-- ================================================================ 6) 교육 일정 캘린더 (서정원 2026-12-05)
+--  · 지점 교육 일정(본부교육·지점교육·신입연수원·현장실습)을 달력으로. 교육생·SM이 봄
+--  · 고치는 사람: 운영자(서정원) + 'can_edu' 지정된 사람(처음엔 추승민 SM). 지정은 운영자만
+alter table public.profiles add column if not exists can_edu boolean not null default false;
+update public.profiles set can_edu = true where replace(name, ' ', '') = '추승민' and grade = 'SM' and active;
+
+create or replace function app.can_edu() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and active and (is_owner or can_edu))
+$$;
+grant execute on function app.can_edu() to authenticated;
+
+create or replace function app.tg_can_edu_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and new.can_edu is distinct from old.can_edu and not app.is_owner() then
+    raise exception '교육 일정 관리 지정은 운영자(서정원)만 할 수 있어요';
+  end if;
+  return new;
+end $$;
+drop trigger if exists zz_can_edu_guard on public.profiles;
+create trigger zz_can_edu_guard before update on public.profiles for each row execute function app.tg_can_edu_guard();
+
+create table if not exists public.edu_events (
+  id         uuid primary key default gen_random_uuid(),
+  day_from   date not null,
+  day_to     date not null,
+  at_time    text,                     -- '8시', '13:30' 처럼 적힌 그대로
+  title      text not null check (length(title) between 1 and 60),
+  kind       text not null default '지점' check (kind in ('본부', '지점', '연수원', '실습', '기타')),
+  place      text check (length(place) <= 100),
+  memo       text check (length(memo) <= 300),
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  check (day_to >= day_from and day_to - day_from <= 31)
+);
+create index if not exists edu_events_day on public.edu_events (day_from);
+alter table public.edu_events enable row level security;
+grant select, insert, update, delete on public.edu_events to authenticated;
+drop policy if exists edu_read on public.edu_events;
+create policy edu_read on public.edu_events for select to authenticated using (app.is_member());
+drop policy if exists edu_write on public.edu_events;
+create policy edu_write on public.edu_events for all to authenticated using (app.can_edu()) with check (app.can_edu());
+
+-- ================================================================ 7) 팀별 4주 일정 (SM이 고침)
+--  · 지점 기본 일정(앱 trainee.js)에서 그 팀 SM이 날짜별로 바꿈. 하루 = [{t, min, how}]
+create table if not exists public.trainee_plan_days (
+  team_id    uuid not null references public.teams(id) on delete cascade,
+  day        int  not null check (day between 1 and 40),
+  items      jsonb not null default '[]',
+  updated_by uuid default auth.uid(),
+  updated_at timestamptz not null default now(),
+  primary key (team_id, day)
+);
+alter table public.trainee_plan_days enable row level security;
+grant select, insert, update, delete on public.trainee_plan_days to authenticated;
+drop policy if exists tpd_read on public.trainee_plan_days;
+create policy tpd_read on public.trainee_plan_days for select to authenticated using (app.is_member());
+drop policy if exists tpd_write on public.trainee_plan_days;
+create policy tpd_write on public.trainee_plan_days for all to authenticated
+  using (app.is_bm() or app.is_owner() or exists (select 1 from public.profiles m where m.id = auth.uid() and m.active and m.grade = 'SM' and m.team_id = trainee_plan_days.team_id))
+  with check (app.is_bm() or app.is_owner() or exists (select 1 from public.profiles m where m.id = auth.uid() and m.active and m.grade = 'SM' and m.team_id = trainee_plan_days.team_id));
+
+-- ================================================================ 8) SM → 교육생 알림 (폰 푸시)
+create table if not exists public.trainee_msgs (
+  id         uuid primary key default gen_random_uuid(),
+  member_id  uuid not null references public.profiles(id) on delete cascade,
+  from_id    uuid not null default auth.uid(),
+  body       text not null check (length(body) between 1 and 300),
+  created_at timestamptz not null default now(),
+  read_at    timestamptz
+);
+create index if not exists trainee_msgs_member on public.trainee_msgs (member_id, created_at desc);
+alter table public.trainee_msgs enable row level security;
+grant select, insert, update on public.trainee_msgs to authenticated;
+drop policy if exists tm_read on public.trainee_msgs;
+create policy tm_read on public.trainee_msgs for select to authenticated using (app.can_see_core(member_id));
+drop policy if exists tm_ins on public.trainee_msgs;
+create policy tm_ins on public.trainee_msgs for insert to authenticated
+  with check (from_id = auth.uid() and member_id <> auth.uid() and (app.can_manage(member_id) or app.is_bm()));
+drop policy if exists tm_upd on public.trainee_msgs;
+create policy tm_upd on public.trainee_msgs for update to authenticated using (member_id = auth.uid()) with check (member_id = auth.uid());
+
+create or replace function app.tg_trainee_msg_push() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform app.rate_hit('tmsg:' || new.from_id, 60, interval '1 hour', '알림을 너무 많이 보냈어요. 조금 뒤에 다시 보내 주세요');
+  begin
+    perform net.http_post(
+      url := 'https://kiyirpyqcophryhzdsfy.supabase.co/functions/v1/daily-notify',
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', (select v from public.push_config where k = 'cron_secret')),
+      body := jsonb_build_object('kind', 'event', 'event', 'trainee_msg', 'id', new.id),
+      timeout_milliseconds := 30000);
+  exception when others then null;
+  end;
+  return null;
+end $$;
+drop trigger if exists trainee_msg_push on public.trainee_msgs;
+create trigger trainee_msg_push after insert on public.trainee_msgs for each row execute function app.tg_trainee_msg_push();

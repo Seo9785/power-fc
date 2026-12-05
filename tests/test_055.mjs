@@ -55,4 +55,20 @@ await t('identities 메일도', async () => (await q(`select identity_data->>'em
 await t('기록 남음', async () => (await q(`select count(*) n from audit_log where action='trainee_to_fc'`)).rows[0].n, '1');
 await t('전환 뒤 표시 꺼짐: SM이 사번 바꾸기 막힘', () => as(U.sm3, () => q(`update profiles set emp_no='1' where id=$1`, [U.fc]).then(() => 'ok')), /ERR/);
 await t('FC 가입 신청은 예전처럼 FC', () => as(U.tr2, async () => { await q(`insert into profiles(id,name,team_id,requested_grade) values ($1,'최FC',$2,'FC')`, [U.tr2, T['3팀']]); await as(U.sm3, () => q('update profiles set active=true where id=$1', [U.tr2])); return (await row(U.tr2)).grade; }), 'FC');
+
+// 교육 일정 캘린더 · 팀 일정 · 알림
+await t('SM이 우리 팀원을 교육 일정 관리로 지정 막힘', () => as(U.sm3, () => q('update profiles set can_edu=true where id=$1', [U.fc]).then(() => 'ok')), /ERR/);
+await t('운영자가 박SM 지정', () => as(U.owner, async () => { await q('update profiles set can_edu=true where id=$1', [U.sm4]); return 'ok'; }), 'ok');
+await t('지정된 SM 일정 넣기', () => as(U.sm4, async () => { await q(`insert into edu_events(day_from,day_to,at_time,title,kind,place) values ('2026-12-07','2026-12-07','8시','생손차이','지점','파워지점')`); return 'ok'; }), 'ok');
+await t('지정 안 된 SM 일정 넣기 막힘', () => as(U.sm3, () => q(`insert into edu_events(day_from,day_to,title) values ('2026-12-08','2026-12-08','x')`).then(() => 'ok')), /ERR/);
+await t('FC도 일정은 봄', () => as(U.fc, async () => (await q('select count(*) n from edu_events')).rows[0].n), '1');
+await t('운영자 일정 고치기', () => as(U.owner, async () => (await q(`update edu_events set title='생손 차이' returning id`)).rows.length), '1');
+await t('FC 일정 지우기 안 됨', () => as(U.fc, async () => (await q('delete from edu_events returning id')).rows.length), '0');
+await t('3팀 SM 3팀 일정 고침', () => as(U.sm3, async () => { await q(`insert into trainee_plan_days(team_id,day,items) values ($1,1,'[{"t":"x"}]')`, [T['3팀']]); return 'ok'; }), 'ok');
+await t('3팀 SM 4팀 일정 막힘', () => as(U.sm3, () => q(`insert into trainee_plan_days(team_id,day,items) values ($1,1,'[]')`, [T['4팀']]).then(() => 'ok')), /ERR/);
+await t('FC 팀 일정 막힘', () => as(U.fc, () => q(`insert into trainee_plan_days(team_id,day,items) values ($1,2,'[]')`, [T['3팀']]).then(() => 'ok')), /ERR/);
+await t('SM → 우리 팀원 알림', () => as(U.sm3, async () => { await q(`insert into trainee_msgs(member_id, body) values ($1,'오늘 3시 롤플레이')`, [U.tr2]); return 'ok'; }), 'ok');
+await t('다른 팀 SM 알림 막힘', () => as(U.sm4, () => q(`insert into trainee_msgs(member_id, body) values ($1,'x')`, [U.tr2]).then(() => 'ok')), /ERR/);
+await t('받은 사람은 봄', () => as(U.tr2, async () => (await q('select count(*) n from trainee_msgs')).rows[0].n), '1');
+await t('다른 FC는 못 봄', () => as(U.fc, async () => (await q('select count(*) n from trainee_msgs')).rows[0].n), '0');
 console.log(r.join('\n')); console.log(bad ? `\n${bad}개 실패` : '\n모두 통과'); process.exit(bad ? 1 : 0);
