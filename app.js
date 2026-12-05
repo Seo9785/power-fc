@@ -243,8 +243,53 @@ const ICONS = {
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 10h.01"/><path d="M12 10h.01"/><path d="M16 10h.01"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h4"/>',
   doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  /* 카드 표시 아이콘 (2026-12-05) — 한 가지 색 선 그림. 이모지는 폰마다 모양이 달라서 안 씀 */
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  pulse: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  clip: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/>',
+  coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/>',
+  car: '<path d="M5 17H3v-5l2.2-5.2A2 2 0 0 1 7 5.6h10a2 2 0 0 1 1.8 1.2L21 12v5h-2"/><path d="M3 12h18"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+  mega: '<path d="m3 11 18-5v12L3 14z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  userplus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/>',
+  trend: '<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
+  monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+  folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  todo: '<path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  swap: '<path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+  compass: '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36z"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
+  pct: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  wallet: '<rect x="2" y="5" width="20" height="15" rx="2"/><path d="M2 10h20"/><path d="M16 15h2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  star: '<path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M8 17v-4"/><path d="M13 17V8"/><path d="M18 17v-7"/>',
 };
 const ic = (n, sz = 18) => `<svg class="ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+/* 카드·타일 제목 글자로 아이콘 고르기 — 위에서부터 처음 맞는 것. 제목이 바뀌어도 낱말만 맞으면 그대로 붙음 */
+const CARD_IC = [
+  [/메리츠/, 'meritz'],   // 메리츠 일은 메리츠 로고 (서정원 2026-12-05)
+  [/꼭 확인|알림|공지/, 'bell'], [/보장/, 'shield'], [/동의서/, 'pen'], [/고지|병력|설계 조언/, 'pulse'], [/청구/, 'clip'], [/예상 보험금|병원서류/, 'coins'],
+  [/자동차|다이렉트/, 'car'], [/비서|요청/, 'send'], [/정보전달|문구/, 'mega'], [/리쿠르팅|함께할|위촉/, 'userplus'], [/시뮬|소득/, 'trend'],
+  [/전산|콜센터/, 'monitor'], [/자료실|서류/, 'folder'], [/내일/, 'cal'], [/할 일|프로세스/, 'todo'], [/통화|TA|해피콜/, 'phone'],
+  [/미납|실효/, 'alert'], [/실손/, 'swap'], [/목표/, 'target'], [/시책|시상|3W/, 'gift'], [/영업방향/, 'compass'], [/이슈/, 'zap'],
+  [/수당율|환산율|유지율/, 'pct'], [/급여/, 'wallet'], [/조회|어드바이스/, 'sun'], [/예상 계약|MVP/, 'star'], [/올리기/, 'upload'], [/검색/, 'search'],
+  [/랭킹|순위|컨벤션/, 'rank'], [/실적|계약 현황|CANP|이번 달|이번달/, 'chart'], [/팀|사람별|팀원/, 'manage'], [/가망|고객/, 'userplus'],
+  [/비밀번호/, 'lock'], [/내 정보/, 'more'], [/의견/, 'chat'], [/계약/, 'doc'],
+];
+const icFor = (t) => (CARD_IC.find(([r]) => r.test(String(t || ''))) || [])[1] || null;
+/* 카드 표시는 이모지로 (서정원 2026-12-05 선택, 선 아이콘 대신). 메리츠 일은 메리츠 로고 */
+const CARD_EMOJI = { bell: '🔔', shield: '🛡️', pen: '✍️', pulse: '🩺', clip: '📋', coins: '💰', car: '🚗', send: '📨', mega: '📣', userplus: '🤝', trend: '📈', monitor: '💻', folder: '📁', cal: '📅', todo: '✅', phone: '📞', alert: '⚠️', swap: '🔄', target: '🎯', gift: '🎁', compass: '🧭', zap: '⚡', pct: '💯', wallet: '👛', sun: '☀️', star: '⭐', upload: '📤', search: '🔍', rank: '🏆', chart: '📊', manage: '👥', lock: '🔒', more: '👤', chat: '💬', doc: '📄' };
+const icBadge = (n, cls = '') => n === 'meritz' ? `<span class="cic logo${cls ? ' ' + cls : ''}" aria-hidden="true"><img src="logo-meritz.png" alt=""></span>`
+  : n && CARD_EMOJI[n] ? `<span class="cic emo${cls ? ' ' + cls : ''}" aria-hidden="true">${CARD_EMOJI[n]}</span>` : '';
 
 /* ---------------- 본 화면 ---------------- */
 const isManager = () => S.me && (S.me.is_owner || S.me.grade === 'BM' || S.me.grade === 'SM');
@@ -465,7 +510,16 @@ function openMenu(opt = {}){
 /* 긴 카드 접기·펼치기 — 제목이 있는 카드에 '접기' 버튼. 접은 상태는 이 폰에 기억 */
 const FOLD_KEY = 'pf_folds';
 const foldGet = () => { try { return JSON.parse(lsGet(FOLD_KEY) || '{}'); } catch (_) { return {}; } };
-function foldKeyOf(card){ const h = card.querySelector(':scope > .card-h h2, :scope > h2'); if (!h) return null; const t = (h.childNodes[0]?.textContent || h.textContent).replace(/[\d,.%·()/\-–:]+/g, '').replace(/\s+/g, ' ').trim(); return t ? S.tab + '|' + t : null; }
+function foldKeyOf(card){ const h = card.querySelector(':scope > .card-h h2, :scope > h2'); if (!h) return null; const n0 = [...h.childNodes].find(x => !(x.classList && x.classList.contains('cic'))); const t = (n0?.textContent || h.textContent).replace(/[\d,.%·()/\-–:]+/g, '').replace(/\s+/g, ' ').trim(); return t ? S.tab + '|' + t : null; }
+/* 카드 제목 앞에 작은 아이콘 — 제목 글자로 골라 자동으로 붙임 (맞는 낱말이 없으면 안 붙임) */
+function enhanceIcons(root){
+  root.querySelectorAll('.card > .card-h > h2:not([data-ic]), .card > h2:not([data-ic])').forEach(h => {
+    h.dataset.ic = '1'; if (h.querySelector('.cic')) return;
+    const n0 = [...h.childNodes].find(x => x.nodeType === 3 && x.textContent.trim()) || h;
+    const n = icFor(n0.textContent); if (!n) return;
+    h.insertAdjacentHTML('afterbegin', icBadge(n)); h.classList.add('has-ic');
+  });
+}
 function enhanceFolds(root){
   const F = foldGet();
   root.querySelectorAll('.card').forEach(card => {
@@ -504,7 +558,7 @@ document.addEventListener('click', (e) => {   // 사람이 직접 누른 것만 
 });
 (function(){
   let pend = false;
-  new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; const v = $('view'); if (v) enhanceFolds(v); }); })
+  new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; const v = $('view'); if (v){ enhanceIcons(v); enhanceFolds(v); } }); })
     .observe(document.getElementById('app'), { childList: true, subtree: true });
 })();
 
@@ -935,9 +989,9 @@ async function viewToday(){
         <div class="foot">매일 기본 목표예요. SM도 리딩 화면에서 고칠 수 있어요.</div></details>`;
   const wgFavs = () => { const G = menuItems(); let ks = favGet(G); if (!ks.length) ks = ['tools|보험금 청구서', 'tools|메리츠 동의서', 'tools|보장분석', 'tools|고지사항 분석'];
     return ks.map(k => favFind(G, k)).filter(Boolean).slice(0, 6); };
-  const wgBox = (key, k, val, sub, cls = '') => `<button class="wg ${cls}" data-wg="${key}"><span class="k">${k}</span><b>${val}</b><span class="wg-f"><span class="s">${sub}</span><span class="wg-go">보기</span></span></button>`;
+  const wgBox = (key, k, val, sub, cls = '') => `<button class="wg ${cls}" data-wg="${key}"><span class="k">${icBadge(icFor(k), 'sm')}${k}</span><b>${val}</b><span class="wg-f"><span class="s">${sub}</span><span class="wg-go">보기</span></span></button>`;
   const widgets = !W ? '' : `<div class="wgs">
-      <div class="wg wide"><span class="k">오늘 통화 · ${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' (SM 설정)' : ''}</span>
+      <div class="wg wide"><span class="k">${icBadge('phone', 'sm')}오늘 통화 · ${today.slice(5).replace('-', '.')} · 목표 ${G}통${goal.by && goal.by !== me.id ? ' (SM 설정)' : ''}</span>
         <div class="wg-ta"><b>${d.ta_done || 0}<small> / ${G}</small></b><div class="wg-mid"><span>${(d.ta_done || 0) >= G ? '오늘 목표 달성' : `목표까지 ${G - (d.ta_done || 0)}통`}</span><div class="bar"><i style="width:${pct}%"></i></div></div>${edit ? '<button class="btn" data-ta="1">+1 통화</button>' : ''}</div>
         ${edit ? `<div class="wg-ta2"><button class="btn small ghost" data-ta="5">+5</button><button class="btn small ghost" data-ta="-1">-1</button></div>${taGoalBox}` : ''}</div>
       ${wgBox('tasks', '오늘 할 일', `${tasks.length - doneN}<small>개 남음</small>`, tasks.length ? `${doneN}/${tasks.length} 완료` : '할 일을 적어 보세요', 'hot')}
@@ -948,7 +1002,7 @@ async function viewToday(){
       ${wgBox('tmr', '내일 할 일', `${tTasks.length}<small>개</small>`, d.closed_at ? '오늘 마무리함' : '저녁에 마무리하기')}
     </div>
     <div class="wg-h"><b>바로 가기</b><button class="btn small ghost" id="wgFavEd">바꾸기</button></div>
-    <div class="wg-tiles">${wgFavs().map(({ g, it }, i) => `<button class="wg-tile" data-wf="${i}"><b>${esc(it[0])}</b><span class="wg-f"><span class="s">${esc(g.label)}</span><span class="wg-go">열기</span></span></button>`).join('')}</div>`;
+    <div class="wg-tiles">${wgFavs().map(({ g, it }, i) => `<button class="wg-tile" data-wf="${i}"><span class="wg-tt">${icBadge(icFor(it[0]))}<b>${esc(it[0])}</b></span><span class="wg-f"><span class="s">${esc(g.label)}</span><span class="wg-go">열기</span></span></button>`).join('')}</div>`;
   box.innerHTML = widgets + `
     <div class="card" id="todayTasks"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
       ${tasks.length ? tasks.map((x, i) => `<label class="exp-item" style="justify-content:flex-start;cursor:pointer"><input type="checkbox" data-tk="${i}" ${x.d ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px;flex:none" />
@@ -2238,13 +2292,13 @@ function viewTools(){
   const TL = toolList();
   const cur = TL.find(t => t[0] === S.toolSel);
   if (!cur){ S.toolSel = null;
-    v.innerHTML = `<div id="tlAlert"></div>${TOOL_GROUPS.map(g => { const L = TL.filter(t => t[4] === g); return L.length ? `<div class="tl-sec"><div class="tl-sh">${g}</div><div class="tl-grid">${L.map(t => `<button class="tl-card" type="button" data-tool="${t[0]}"><b>${t[1]}</b><span>${t[2]}</span></button>`).join('')}</div></div>` : ''; }).join('')}`;
+    v.innerHTML = `<div id="tlAlert"></div>${TOOL_GROUPS.map(g => { const L = TL.filter(t => t[4] === g); return L.length ? `<div class="tl-sec"><div class="tl-sh">${g}</div><div class="tl-grid">${L.map(t => `<button class="tl-card" type="button" data-tool="${t[0]}">${icBadge(icFor(t[1]), 'lg')}<b>${t[1]}</b><span>${t[2]}</span></button>`).join('')}</div></div>` : ''; }).join('')}`;
     v.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { S.toolSel = b.dataset.tool; viewTools(); scrollTo(0, 0); });
     toolAlerts($('tlAlert'));
     return;
   }
   const box = (id) => cur[3] === id;
-  v.innerHTML = `<div class="tl-back"><button class="btn small ghost" id="tlBack" type="button">업무 목록</button><b>${cur[1]}</b></div>
+  v.innerHTML = `<div class="tl-back"><button class="btn small ghost" id="tlBack" type="button">업무 목록</button>${icBadge(icFor(cur[1]))}<b>${cur[1]}</b></div>
     ${box('secReqBox') ? '<div id="secReqBox"></div>' : ''}${box('infoBox') ? '<div id="infoBox"></div>' : ''}${box('rcToolBox') ? '<div id="rcToolBox"></div>' : ''}
     ${box('simBox') ? `<div class="card" id="simBox"><div class="row-b"><div><b>예상 소득 시뮬레이터</b><div class="muted" style="font-size:12px">월 계약 건수·보험료로 1년 소득 미리 보기</div></div><a class="btn small ghost" href="sim.html" target="_blank" rel="noopener">열기</a></div></div>` : ''}${box('carBox') ? '<div id="carBox"></div>' : ''}
     ${box('insBox') ? `<div class="card"><h2>보험사 전산 · 콜센터</h2>
