@@ -72,6 +72,14 @@ def read_meritz(q):
     return bojang_meritz.read(q)
 
 
+def _where(e):
+    """고객 정보 없이 오류 종류와 위치(파일:줄)만 — 앱 화면과 PC 창에 같이 보임"""
+    import traceback
+    tb = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith(".py")]
+    at = f"{os.path.basename(tb[-1].filename)}:{tb[-1].lineno}" if tb else "?"
+    return f"({type(e).__name__} @ {at})"
+
+
 def one_bojang(P, key, tok):
     """보장분석 불러오기 요청 1건 처리. 처리했으면 True"""
     rows = P.http("POST", "/rest/v1/rpc/bojang_next", {}, tok) or []
@@ -92,7 +100,7 @@ def one_bojang(P, key, tok):
             P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": st, "p_msg": str(res)[:120]}, tok)
             say(f"보장분석 {st}: {res}")
     except Exception as e:
-        why = str(e)[:120] if isinstance(e, RuntimeError) else "읽기 실패"
+        why = str(e)[:120] if isinstance(e, RuntimeError) else "읽기 실패 " + _where(e)
         if "InvalidTag" in type(e).__name__:
             why = "PC 키가 바뀌었어요. 다시 눌러 주세요"
         P.http("POST", "/rest/v1/rpc/bojang_set", {"p_id": r["id"], "p_status": "fail", "p_msg": why}, tok)
@@ -106,11 +114,17 @@ def one_bojang(P, key, tok):
 KEEP_EVERY = int(os.environ.get("MZ_KEEP_EVERY", "8")) * 60   # 메리츠 sessionCheck 11분보다 짧게
 
 
-def mz_alert():
-    """메리츠 로그인 풀림 → 운영자·동기화 권한자 폰 알림 (az.py 없이 직접, 같은 알림은 1시간에 한 번)."""
+MZ_MSG = {
+    "mz_login": "메리츠 로그인이 풀렸어요. 공용 PC에서 영업포탈 다시 로그인 (동의서·보장분석 대기 중)",
+    "mz_idle": "메리츠 자동로그아웃 10분 전이에요. 공용 PC 화면의 '연장'을 눌러 주세요",
+}
+
+
+def mz_alert(kind="mz_login", gap=3600):
+    """메리츠 로그인 풀림·자동로그아웃 안내 → 운영자·동기화 권한자 폰 알림 (az.py 없이 직접, 같은 알림은 gap초에 한 번)."""
     import urllib.request
     now = time.time()
-    if now - _last_alert[0] < 3600:
+    if now - _last_alert.get(kind, 0.0) < gap:
         return
     try:
         import powerfc_sync as P
@@ -118,19 +132,38 @@ def mz_alert():
         if not token:
             say("알림 못 보냄: 앱 로그인 필요"); return
         c = P.cfg()
-        body = json.dumps({"action": "sync_alert", "kind": "mz_login",
-                           "detail": "메리츠 로그인이 풀렸어요. 공용 PC에서 영업포탈 다시 로그인 (동의서·보장분석 대기 중)"}, ensure_ascii=False).encode("utf-8")
+        body = json.dumps({"action": "sync_alert", "kind": kind, "detail": MZ_MSG[kind]}, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(c["url"].rstrip("/") + "/functions/v1/daily-notify", data=body, method="POST",
                                      headers={"apikey": c["key"], "Authorization": "Bearer " + token, "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=30) as r:
             r.read()
-        _last_alert[0] = now
-        say("메리츠 로그인 풀림 알림 보냄")
+        _last_alert[kind] = now
+        say(f"메리츠 알림 보냄 ({kind})")
     except Exception as e:
         say(f"알림 못 보냄: {type(e).__name__}")
 
 
-_last_alert = [0.0]
+_last_alert = {}
+
+# 메리츠 쪽 사정(로그인 풀림·안내 창·화면 느림)으로 실패한 요청은 실패로 끝내지 않고 서버에 그대로 둔다.
+# 서버(consent_next)가 10분 뒤 다시 줄 세우므로 고객이 다시 서명하지 않아도 된다. 같은 요청은 3번까지.
+RETRY_MAX = 3
+_tries = {}
+
+
+def mz_ready():
+    """요청을 가져가기 직전 확인: 메리츠 창이 켜져 있고 자동로그아웃 안내가 없을 때만 True."""
+    try:
+        import consent_meritz
+        d = str(consent_meritz._mz_dir())
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        from mz_common import port_open, MATRIX_PORT
+        if not port_open(MATRIX_PORT):
+            return False
+        return not consent_meritz.idle_popup()
+    except Exception:
+        return False
 
 
 def keep_meritz(state):
@@ -154,10 +187,25 @@ def keep_meritz(state):
         if state != "ok":
             say("메리츠 로그인 정상")
         return "ok"
-    if state == "ok":
+    if state in ("ok", "unknown"):   # 켤 때 로그아웃 상태여도 알림
         say("메리츠 로그인이 풀렸어요. 메리츠에 다시 로그인해 주세요.")
         mz_alert()
     return st
+
+
+IDLE_EVERY = 60   # 자동로그아웃 안내 창은 10분 뒤 포탈을 닫으므로 1분마다 본다
+
+
+def check_idle_popup():
+    try:
+        import consent_meritz
+        if consent_meritz.idle_popup():
+            say("메리츠 자동로그아웃 안내가 떠 있어요. 공용 PC에서 '연장'을 눌러 주세요 (그동안 요청은 대기)")
+            mz_alert("mz_idle", gap=300)   # 10분 안에 두 번 알림
+            return True
+    except Exception as e:
+        say(f"자동로그아웃 안내 확인 실패: {type(e).__name__}")
+    return False
 
 
 # 감시: 메리츠 창이나 인터넷이 멈춰 한 작업이 너무 오래 서 있으면 프로그램을 끝내고
@@ -185,13 +233,22 @@ def run():
     P.http("POST", "/rest/v1/rpc/pc_key_set", {"p_name": "meritz", "p_pubkey": SB.pub_jwk(key)}, tok)
     say("동의서 · 보장분석 요청 처리 시작 (Ctrl+C 로 끝) — 메리츠 창은 이 프로그램 하나만 한 건씩 씀")
     idle, last_tok = 0, time.time()
-    last_keep, mz_state = time.time(), "ok"
+    last_keep, mz_state = 0.0, "unknown"   # 켜자마자 메리츠 로그인부터 확인 (풀려 있으면 요청을 가져가지 않음)
+    last_idle, idle_up = time.time(), False
+    last_ready = 0.0
     _watchdog()
     while True:
         _beat[0] = time.time()
         try:
             if time.time() - last_keep > KEEP_EVERY:
                 mz_state, last_keep = keep_meritz(mz_state), time.time()
+            if mz_state == "ok" and time.time() - last_idle > (20 if idle_up else IDLE_EVERY):
+                idle_up = check_idle_popup()
+                last_idle = time.time()
+            if idle_up:
+                # 자동로그아웃 안내 창이 떠 있으면 동의서가 가려 실패하므로 요청을 가져가지 않는다 ('연장' 누르면 이어서 처리)
+                time.sleep(5)
+                continue
             if time.time() - last_tok > 1800:
                 tok, last_tok = P.login(), time.time()
             if mz_state != "ok":
@@ -199,6 +256,13 @@ def run():
                 time.sleep(20)
                 mz_state, last_keep = keep_meritz(mz_state), time.time()
                 continue
+            if time.time() - last_ready > 15:
+                ready, last_ready = mz_ready(), time.time()
+                if not ready:
+                    # 창이 꺼졌거나 안내 창이 떠 있으면 요청을 가져가지 않고 로그인 상태부터 다시 본다
+                    mz_state, last_keep = keep_meritz(mz_state), time.time()
+                    idle_up, last_idle = mz_state == "ok", 0.0   # 안내 창이면 위에서 대기
+                    continue
             rows = P.http("POST", "/rest/v1/rpc/consent_next", {}, tok) or []
             if not rows:
                 try:
@@ -216,6 +280,7 @@ def run():
             idle = 0
             r = rows[0]
             req = None
+            mz_side = False
             try:
                 req = json.loads(SB.open_(key, r["id"], r["sealed"], INFO_IN))
                 why = check(req)
@@ -223,6 +288,7 @@ def run():
                     raise RuntimeError(why)
                 if r.get("requester_meritz_no") and str(req.get("fcCode")) != str(r["requester_meritz_no"]):
                     raise RuntimeError("취급자 코드 불일치")
+                mz_side = True   # 여기부터의 실패는 메리츠 쪽 사정
                 # 메리츠 화면이 잠깐 느려 시간초과가 나면 고객이 다시 서명하지 않도록 한 번 더 해 본다
                 for attempt in (1, 2):
                     try:
@@ -233,12 +299,22 @@ def run():
                             raise
                         say(f"동의서 만들기 다시 시도 ({type(e1).__name__})")
                         time.sleep(10)
+                mz_side = False
                 P.http("POST", "/rest/v1/rpc/consent_set", {"p_id": r["id"], "p_status": "done", "p_payload": SB.seal(r["pubkey"], r["id"], pdf, INFO_OUT)}, tok)
+                _tries.pop(r["id"], None)
                 say(f"동의서 1건 보냄 ({r.get('requester_name') or ''} FC, 남은 대기 {max(0, (r.get('waiting') or 1) - 1)}건)")
             except Exception as e:
                 why = str(e)[:120] if isinstance(e, RuntimeError) else "생성 실패"
                 if "InvalidTag" in type(e).__name__:
                     why = "PC 키가 바뀌었어요. 다시 요청해 주세요"
+                if mz_side:
+                    n = _tries[r["id"]] = _tries.get(r["id"], 0) + 1
+                    if n < RETRY_MAX:
+                        # 실패로 끝내지 않음: 서버가 10분 뒤 다시 줄 세움 (잠긴 고객 정보는 서버에 그대로, 이 PC엔 안 남김)
+                        say(f"동의서 못 만듦({why}) → 10분 뒤 자동 재시도 ({n}/{RETRY_MAX - 1})")
+                        last_keep, last_ready = 0.0, 0.0   # 바로 메리츠 상태부터 다시 확인
+                        continue
+                    _tries.pop(r["id"], None)
                 P.http("POST", "/rest/v1/rpc/consent_set", {"p_id": r["id"], "p_status": "fail", "p_msg": why}, tok)
                 say(f"동의서 못 만듦: {why}")
             finally:

@@ -27,7 +27,7 @@ async function mzcSweep(){   // 3일 지난 PDF·키 지우기
 const mzcMask = (n) => { n = String(n || ''); return n.length <= 1 ? n : n[0] + '○'.repeat(n.length - 2) + n.slice(-1); };
 const mzcTime = (t) => { const d = new Date(t); return `${d.getMonth() + 1}.${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
-/* 도구 탭 카드 */
+/* 업무 탭 카드 */
 async function renderMzc(){
   const box = $('mzcBox'); if (!box) return;
   const list = mzcLocal(); mzcSaveLocal(list);
@@ -189,7 +189,7 @@ function mzcDraw(){
   } else if (M.step === 'sent'){
     h = `<div class="mzc-body" style="padding-top:60px;text-align:center"><div class="mzc-okc">${ic('check', 30)}</div><div style="font-size:20px;font-weight:800;margin-top:14px">제출했어요</div>
       <div class="muted" style="margin-top:8px;line-height:1.6">${esc(M.name)} 님, 감사합니다.<br>폰을 담당 FC에게 돌려주세요.</div>
-      <div class="card" style="text-align:left;margin-top:24px;font-size:13px">PC가 동의서를 만들어 이 폰으로 보내요. 도구 탭 '메리츠 동의서'에 PDF가 뜨면 <b>모바일 팩스로 ${MZC_FAX}</b>에 보내 주세요.</div>${copy}</div>`
+      <div class="card" style="text-align:left;margin-top:24px;font-size:13px">PC가 동의서를 만들어 이 폰으로 보내요. 업무 탭 '메리츠 동의서'에 PDF가 뜨면 <b>모바일 팩스로 ${MZC_FAX}</b>에 보내 주세요.</div>${copy}</div>`
       + foot('확인', true);
   }
   d.innerHTML = h; d.scrollTop = M.keepScroll || 0; M.keepScroll = 0;

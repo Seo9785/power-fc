@@ -117,7 +117,7 @@ Deno.serve(async (req) => {
       const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const { data: u } = await sb.auth.getUser(token);
       if (!u?.user) return json({ error: "로그인이 필요해요" }, 401);
-      const r = await sendTo([u.user.id], () => ({ title: "파워지점 알림 테스트", body: "이 폰으로 랭킹 알림이 와요.\n매주 화 12시 위클리 · 매월 1일 먼슬리 · 15일 확정", url: APP + "?tab=rank", tag: "test" }));
+      const r = await sendTo([u.user.id], () => ({ title: "파워지점 알림 테스트", body: "이 폰으로 랭킹 알림이 와요.\n매주 화 12시 위클리 · 매월 1일 먼슬리 · 20일 확정", url: APP + "?tab=rank", tag: "test" }));
       return json(r);
     }
     if (req.headers.get("x-cron-secret") !== c.cron_secret) return json({ error: "forbidden" }, 403);

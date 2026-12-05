@@ -367,6 +367,23 @@ def refresh_nav():
             M.close_windows(page, lambda w: AG in w, AG)
 
 
+def idle_popup():
+    """메리츠 '자동로그아웃 안내'(EP-01-007, 60분 동안 PC 입력 없음 → 10분 뒤 포탈 닫힘) 창이 떠 있는지 보기만 한다.
+    '연장'은 누르지 않는다: 메리츠 보안 장치라 사람이 PC 앞에서 직접 눌러야 함."""
+    d = _mz_dir()
+    if str(d) not in sys.path:
+        sys.path.insert(0, str(d))
+    from playwright.sync_api import sync_playwright
+    import mz_consent as M
+    from mz_common import port_open, MATRIX_PORT
+    if not port_open(MATRIX_PORT):
+        return False
+    with sync_playwright() as pw:
+        ctx = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{MATRIX_PORT}", timeout=20000).contexts[0]
+        page = M.matrix_page(ctx)
+        return bool(M.find(page, "[id*='EP01007']:visible"))
+
+
 def shared_code():
     """공용 메리츠 코드(로그인 아이디 9자리). POWERFC_SHARED_CODE, 없으면 MZ_ID (사용자 환경변수)."""
     for k in ("POWERFC_SHARED_CODE", "MZ_ID"):
