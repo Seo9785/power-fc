@@ -1011,7 +1011,7 @@ async function viewToday(){
     </div>
     <div class="wg-h"><b>바로 가기</b><button class="btn small ghost" id="wgFavEd">바꾸기</button></div>
     <div class="wg-tiles">${wgFavs().map(({ g, it }, i) => `<button class="wg-tile" data-wf="${i}"><span class="wg-tt">${icBadge(icFor(it[0]))}<b>${esc(it[0])}</b></span><span class="wg-f"><span class="s">${esc(g.label)}</span><span class="wg-go">열기</span></span></button>`).join('')}</div>`;
-  box.innerHTML = widgets + `
+  box.innerHTML = (edit && typeof MEET !== 'undefined' ? MEET.quickBtn() : '') + widgets + `
     <div class="card" id="todayTasks"><div class="card-h"><h2>오늘 할 일</h2><span class="sub">${doneN}/${tasks.length} 완료${d.closed_at ? ' · 마무리함' : ''}</span></div>
       ${tasks.length ? tasks.map((x, i) => `<label class="exp-item" style="justify-content:flex-start;cursor:pointer"><input type="checkbox" data-tk="${i}" ${x.d ? 'checked' : ''} ${edit ? '' : 'disabled'} style="width:20px;height:20px;flex:none" />
         <span class="t1" style="flex:1;${x.d ? 'text-decoration:line-through;color:var(--sub)' : ''}">${esc(x.t)}</span>${edit ? `<button class="icon-btn" data-tdel="${i}" aria-label="삭제">${ic('x')}</button>` : ''}</label>`).join('')
