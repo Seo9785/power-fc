@@ -308,6 +308,28 @@
   .sec-ttl{font-size:20px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
   .sec-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
   @media (max-width:900px){ .sec-grid{grid-template-columns:1fr} }
+  /* 공용 상담자료실 (counsel.js) */
+  .cd-topics{display:flex;gap:6px;overflow-x:auto;margin-top:10px;padding-bottom:2px;scrollbar-width:none}
+  .cd-topics button{flex:none;border:1px solid var(--line);background:#fff;color:var(--text);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;white-space:nowrap}
+  .cd-topics button.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+  .cd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
+  @media (min-width:700px){ .cd-grid{grid-template-columns:repeat(3,minmax(0,1fr))} }
+  .cd-item{display:flex;flex-direction:column;gap:3px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px;cursor:pointer;font:inherit;color:var(--text)}
+  .cd-item b{font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px}
+  .cd-th{display:flex;align-items:center;justify-content:center;aspect-ratio:3/4;width:100%;border-radius:10px;overflow:hidden;background:var(--soft)}
+  .cd-th img{width:100%;height:100%;object-fit:cover;object-position:top}
+  .cd-pdf{font-weight:800;font-size:15px;color:#c2410c;background:#fff1e8;border-radius:8px;padding:8px 12px}
+  .cd-pdf.big{display:block;text-align:center;font-size:22px;padding:40px 0;margin:0}
+  .cd-big{margin-top:12px;border-radius:12px;overflow:hidden;background:var(--soft)}
+  .cd-big img{display:block;width:100%;max-height:60vh;object-fit:contain;background:#fff}
+  .cd-view{max-width:520px}
+  .cd-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .cd-tags span{font-size:12px;color:var(--accent);background:#eef3fd;border-radius:999px;padding:3px 9px}
+  .cu-row{padding:12px 0;border-bottom:1px solid var(--line)}
+  .cu-row:last-child{border-bottom:0}
+  .cu-pre{display:flex;gap:12px;align-items:flex-start}
+  .cu-pre .cd-th{flex:none;width:84px}
+  .cu-warn{margin-top:6px;padding:8px 10px;border-radius:8px;background:#fdecec;color:var(--bad);font-size:13px;line-height:1.5}
   /* 교육생 트랙 (trainee.js) */
   .tr-task{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
   .tr-task:last-child{border-bottom:0}
@@ -569,6 +591,7 @@ document.write(/[?&]demo=/.test(location.search) ? '<script src="demo-data.js"><
 <script src="perfsheet.js"></script>
 <script src="chongmu.js"></script>
 <script src="trainee.js"></script>
+<script src="counsel.js"></script>
 <script src="app.js"></script>
 <script src="setup.js"></script>
 <script src="mzc.js"></script>
