@@ -416,5 +416,33 @@
     if (f.sender) { L.push(''); L.push(`보낸 사람: ${f.sender}`); }
     return L.join('\n');
   }
-  root.HEALTH = { parse, analyze, readPdf, kcd, readScanned, gridOf, scanPage, rowsFromScan, generalList, simpleCheck, planAdvice, catOf, COVS, senderItems, managerText };
+  // 질병별 해설 (2026-12-05 지점원 의견 '병력 분석 해설') — 쉬운 말 분류 · 언제부터 안 알려도 되는지 · 고객에게 물어볼 것
+  const CHAPTER = [[/^[AB]/, '감염성 질환'], [/^C|^D[0-4]/, '종양(혹·암 관련)'], [/^D[5-8]/, '혈액·면역 질환'], [/^E/, '내분비·대사 질환(갑상선·당뇨·고지혈 등)'], [/^F/, '정신·행동(우울·불면 등)'],
+    [/^G/, '신경계 질환(두통·신경통 등)'], [/^H[0-5]/, '눈 질환'], [/^H[6-9]/, '귀 질환'], [/^I/, '순환기 질환(혈압·심장·혈관)'], [/^J/, '호흡기 질환(감기·비염·폐)'], [/^K/, '소화기 질환(위·장·간·치아)'],
+    [/^L/, '피부 질환'], [/^M/, '근골격 질환(디스크·관절·근육)'], [/^N/, '비뇨·생식기 질환'], [/^O/, '임신·출산'], [/^Q/, '선천성 질환'], [/^R/, '증상(검사로 원인 확인 전)'], [/^[ST]/, '다침·사고'], [/^Z/, '검진·예방'], [/^U/, '한방 진단']];
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  function explain(a) {
+    const why = new Map(generalList(a).map(e => [e.g.key, e.why]));
+    const pick = a.list.filter(g => g.in5y && (why.has(g.key) || g.major || g.inpatient5y || g.bigCost5y));
+    return pick.map(g => {
+      const visits = g.visits.filter(v => !v.pharmacy).map(v => v.date).sort();
+      const ends = [];
+      if (g.in3m) ends.push(['3개월 내 진료', addDays(g.last, 91)]);
+      if (g.repeat1y && visits.length >= 2) ends.push(['1년 내 2번 이상', addDays(visits[visits.length - 2], 366)]);
+      const inp = g.visits.filter(v => /입원/.test(v.type)).map(v => v.date).sort().pop();
+      if (g.inpatient5y && inp) ends.push(['5년 내 입원', addDays(inp, 365 * 5 + 1)]);
+      if ((g.treat7 || g.bigCost5y || g.major) && g.in5y) ends.push([g.major ? '5년 내 10대 질병' : g.bigCost5y ? '5년 내 수술 가능성' : '5년 내 7일↑ 치료', addDays(g.last, 365 * 5 + 1)]);
+      const end = ends.map(x => x[1]).sort().pop() || null;
+      const ask = [];
+      if (g.in3m) ask.push('의사가 추가검사(재검사)나 수술이 필요하다고 했나요?');
+      if (g.bigCost5y) ask.push('수술을 받으셨나요? 받았다면 수술 이름과 날짜를 알려 주세요.');
+      if (g.inpatient5y) ask.push('입원은 며칠 하셨고, 수술도 같이 하셨나요?');
+      if (g.repeat1y) ask.push('같은 병으로 다시 검사받으라는 말을 들었나요?');
+      if (g.pharmCount) ask.push('약을 30일 넘게 계속 드셨나요? 지금도 드시나요?');
+      if (g.major) ask.push('지금도 치료나 약 복용 중인가요? 최근 수치(혈압·혈당 등)는 어떤가요?');
+      const code = (g.codes[0] || g.key).toUpperCase();
+      return { g, kind: (CHAPTER.find(([re]) => re.test(code)) || [null, '기타'])[1], why: why.get(g.key) || [], end, ends, ask: ask.length ? ask : ['지금은 다 나았나요? 다시 병원에 가라는 말은 없었나요?'] };
+    }).sort((x, y) => String(x.end || '').localeCompare(String(y.end || '')));
+  }
+  root.HEALTH = { explain, parse, analyze, readPdf, kcd, readScanned, gridOf, scanPage, rowsFromScan, generalList, simpleCheck, planAdvice, catOf, COVS, senderItems, managerText };
 })(typeof window !== 'undefined' ? window : globalThis);
